@@ -116,15 +116,10 @@ impl<'a> DataMasker<'a> {
         }
 
         let name_lower = field.name.to_ascii_lowercase();
-        if name_lower.contains("ssn")
+        name_lower.contains("ssn")
             || name_lower.contains("password")
             || name_lower.contains("creditcard")
             || name_lower.contains("secret")
-        {
-            return true;
-        }
-
-        false
     }
 
     /// Generates a masked value appropriate for the field type.
