@@ -50,3 +50,8 @@ pub use runtime::{SyncEngine, SyncEngineBuilder};
 pub use store::pg::{
     AppendResult, CheckpointState, DeadLetter, LeasedTask, PgStore, SyncConflict, SyncLink, migrate,
 };
+
+/// Re-export of [`jiff`], the date/time library used in this crate's public API
+/// (`ChangeEnvelope::observed_at`, `LeasedTask::lease_until`, task retry times),
+/// so callers don't need to keep a matching `jiff` version in their own manifest.
+pub use jiff;

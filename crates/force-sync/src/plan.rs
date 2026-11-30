@@ -214,7 +214,7 @@ mod tests {
     use super::*;
     use crate::identity::SyncKey;
     use crate::model::{ChangeEnvelope, ChangeOperation, SourceSystem};
-    use chrono::Utc;
+    use jiff::Timestamp;
     use serde_json::json;
 
     fn test_object_sync() -> ObjectSync {
@@ -236,7 +236,7 @@ mod tests {
         let Ok(sync_key) = SyncKey::new("tenant", "Account", "ext-001") else {
             panic!("failed to create test sync key");
         };
-        ChangeEnvelope::new(sync_key, source, operation, Utc::now(), payload)
+        ChangeEnvelope::new(sync_key, source, operation, Timestamp::now(), payload)
     }
 
     fn test_context(object: &ObjectSync, current_payload: Option<Value>) -> PlannerContext {

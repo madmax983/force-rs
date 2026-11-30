@@ -26,12 +26,14 @@ use arrow_array::builder::{
 };
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{DataType, SchemaRef, TimeUnit};
-use chrono::{NaiveDate, NaiveTime, Timelike};
+use jiff::Timestamp;
+use jiff::civil::{Date, Time};
 use serde_json::Value;
 
 use crate::error::{LakeError, Result};
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
+const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Builds a [`RecordBatch`] from Salesforce JSON records against an Arrow schema.
 ///
@@ -261,26 +263,22 @@ fn parse_date32(name: &str, value: &Value) -> Result<i32> {
     })?;
     let date = match parse_ymd_fast(text.as_bytes()) {
         Some(date) => date,
-        None => NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        None => text
+            .parse::<Date>()
             .map_err(|e| LakeError::record_mapping(name, format!("invalid date `{text}`: {e}")))?,
     };
-    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)
-        .ok_or_else(|| LakeError::record_mapping(name, "epoch date construction failed"))?;
-    let days = (date - epoch).num_days();
-    i32::try_from(days)
+    i32::try_from(days_since_epoch(date))
         .map_err(|_| LakeError::record_mapping(name, format!("date `{text}` out of range")))
 }
 
 /// Fast path for the fixed `YYYY-MM-DD` shape Salesforce always emits for
-/// Date fields. `NaiveDate::parse_from_str` re-tokenizes its format string
-/// (`"%Y-%m-%d"`) into a fresh `StrftimeItems` sequence on every call, which
-/// shows up as real, non-trivial cost when parsing thousands of dates in a
-/// batch. Parsing the known-fixed shape directly via byte slicing skips that
-/// tokenization entirely. Returns `None` for anything that doesn't match
+/// Date fields. Parsing the known-fixed shape directly via byte slicing skips
+/// the general ISO 8601 parser, which shows up as real, non-trivial cost when
+/// parsing thousands of dates in a batch. Returns `None` for anything that doesn't match
 /// this exact shape (including a not-actually-valid calendar date) so the
 /// caller falls back to the general parser, which preserves the exact
 /// original error behavior for irregular input.
-fn parse_ymd_fast(bytes: &[u8]) -> Option<NaiveDate> {
+fn parse_ymd_fast(bytes: &[u8]) -> Option<Date> {
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return None;
     }
@@ -292,10 +290,18 @@ fn parse_ymd_fast(bytes: &[u8]) -> Option<NaiveDate> {
     {
         return None;
     }
-    let year: i32 = std::str::from_utf8(&bytes[0..4]).ok()?.parse().ok()?;
-    let month: u32 = std::str::from_utf8(&bytes[5..7]).ok()?.parse().ok()?;
-    let day: u32 = std::str::from_utf8(&bytes[8..10]).ok()?.parse().ok()?;
-    NaiveDate::from_ymd_opt(year, month, day)
+    let year: i16 = std::str::from_utf8(&bytes[0..4]).ok()?.parse().ok()?;
+    let month: i8 = std::str::from_utf8(&bytes[5..7]).ok()?.parse().ok()?;
+    let day: i8 = std::str::from_utf8(&bytes[8..10]).ok()?.parse().ok()?;
+    Date::new(year, month, day).ok()
+}
+
+/// Whole days between the Unix epoch and `date` (negative before 1970).
+///
+/// Civil days are exactly 24 hours, so the division is exact.
+fn days_since_epoch(date: Date) -> i64 {
+    const UNIX_EPOCH: Date = Date::constant(1970, 1, 1);
+    date.duration_since(UNIX_EPOCH).as_secs() / SECONDS_PER_DAY
 }
 
 /// Parses a Salesforce time (`HH:MM:SS(.fff)?Z?`) into microseconds past midnight.
@@ -304,11 +310,12 @@ fn parse_time_micros(name: &str, value: &Value) -> Result<i64> {
         LakeError::record_mapping(name, format!("expected time string, got {value}"))
     })?;
     let trimmed = text.trim_end_matches('Z');
-    let time = NaiveTime::parse_from_str(trimmed, "%H:%M:%S%.f")
-        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M:%S"))
+    let time = trimmed
+        .parse::<Time>()
         .map_err(|e| LakeError::record_mapping(name, format!("invalid time `{text}`: {e}")))?;
-    let secs = i64::from(time.num_seconds_from_midnight());
-    let micros = i64::from(time.nanosecond() / 1_000);
+    let secs =
+        i64::from(time.hour()) * 3600 + i64::from(time.minute()) * 60 + i64::from(time.second());
+    let micros = i64::from(time.subsec_nanosecond() / 1_000);
     Ok(secs * MICROS_PER_SECOND + micros)
 }
 
@@ -320,25 +327,23 @@ fn parse_timestamp_micros(name: &str, value: &Value) -> Result<i64> {
     if let Some(micros) = parse_sf_datetime_fast(text) {
         return Ok(micros);
     }
-    let parsed = chrono::DateTime::parse_from_rfc3339(text)
-        .or_else(|_| chrono::DateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f%z"))
+    // jiff accepts both RFC 3339 (`Z` / `+HH:MM`) and the Salesforce
+    // `+HHMM` offset form, normalizing to UTC.
+    let parsed = text
+        .parse::<Timestamp>()
         .map_err(|e| LakeError::record_mapping(name, format!("invalid datetime `{text}`: {e}")))?;
-    Ok(parsed.timestamp_micros())
+    Ok(parsed.as_microsecond())
 }
 
 /// Fast path for the fixed `YYYY-MM-DDTHH:MM:SS.mmm+HHMM` (or `-HHMM`) shape
 /// the Salesforce REST/Bulk APIs emit for datetime fields (millisecond
-/// precision, sign-and-4-digit UTC offset, no colon in the offset). This
-/// shape fails `DateTime::parse_from_rfc3339` (which requires a colon in the
-/// offset, or `Z`) and falls through to `DateTime::parse_from_str`, which
-/// re-tokenizes its format string into a fresh `StrftimeItems` sequence on
-/// every call -- real, non-trivial cost when parsing thousands of timestamps
-/// in a batch. Parsing the known-fixed shape directly via byte slicing skips
-/// both the failed RFC 3339 attempt and the tokenization. Returns `None` for
-/// anything that doesn't match this exact shape so the caller falls back to
-/// the general two-step parser above, which preserves the exact original
-/// error behavior (and handles `Z`-suffixed / colon-offset input, which the
-/// RFC 3339 fast path already parses efficiently on its own).
+/// precision, sign-and-4-digit UTC offset, no colon in the offset). Parsing
+/// the known-fixed shape directly via byte slicing skips the general
+/// ISO 8601 parser -- real, non-trivial cost when parsing thousands of
+/// timestamps in a batch. Returns `None` for anything that doesn't match this
+/// exact shape (or is out of range) so the caller falls back to the general
+/// parser above, which owns the error reporting (and handles `Z`-suffixed /
+/// colon-offset input).
 fn parse_sf_datetime_fast(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
     if bytes.len() != 28
@@ -363,9 +368,9 @@ fn parse_sf_datetime_fast(text: &str) -> Option<i64> {
         b'-' => -1,
         _ => return None,
     };
-    let hour: u32 = std::str::from_utf8(&bytes[11..13]).ok()?.parse().ok()?;
-    let minute: u32 = std::str::from_utf8(&bytes[14..16]).ok()?.parse().ok()?;
-    let second: u32 = std::str::from_utf8(&bytes[17..19]).ok()?.parse().ok()?;
+    let hour: i64 = std::str::from_utf8(&bytes[11..13]).ok()?.parse().ok()?;
+    let minute: i64 = std::str::from_utf8(&bytes[14..16]).ok()?.parse().ok()?;
+    let second: i64 = std::str::from_utf8(&bytes[17..19]).ok()?.parse().ok()?;
     let millis: i64 = std::str::from_utf8(&bytes[20..23]).ok()?.parse().ok()?;
     let offset_hh: i64 = std::str::from_utf8(&bytes[24..26]).ok()?.parse().ok()?;
     let offset_mm: i64 = std::str::from_utf8(&bytes[26..28]).ok()?.parse().ok()?;
@@ -373,8 +378,13 @@ fn parse_sf_datetime_fast(text: &str) -> Option<i64> {
         return None;
     }
 
-    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
-    let local_micros = date.and_time(time).and_utc().timestamp_micros();
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) {
+        return None;
+    }
+    let local_seconds = days_since_epoch(date)
+        .checked_mul(SECONDS_PER_DAY)?
+        .checked_add(hour * 3600 + minute * 60 + second)?;
+    let local_micros = local_seconds.checked_mul(MICROS_PER_SECOND)?;
     let offset_micros = sign
         .checked_mul(
             offset_hh
@@ -547,10 +557,10 @@ mod tests {
         // Shape-valid but not a real calendar date.
         assert_eq!(parse_ymd_fast(b"2024-02-30"), None);
         assert_eq!(parse_ymd_fast(b"2024-13-01"), None);
-        // Shape-valid, real date: matches what NaiveDate::parse_from_str would produce.
+        // Shape-valid, real date: matches what the general parser produces.
         assert_eq!(
             parse_ymd_fast(b"2024-01-15"),
-            NaiveDate::from_ymd_opt(2024, 1, 15)
+            "2024-01-15".parse::<Date>().ok()
         );
     }
 
@@ -575,6 +585,59 @@ mod tests {
             parse_sf_datetime_fast("2024-01-15T10:30:00.000+0000"),
             Some(1_705_314_600_000_000)
         );
+    }
+
+    #[test]
+    fn fast_datetime_path_agrees_with_general_parser() {
+        for text in [
+            "2024-01-15T10:30:00.000+0000",
+            "2024-01-15T10:30:00.123-0700",
+            "2024-02-29T23:59:59.999+0530",
+            "1969-12-31T23:59:59.001+0000",
+            "1900-03-01T00:00:00.000-1200",
+        ] {
+            let general = text
+                .parse::<Timestamp>()
+                .map(Timestamp::as_microsecond)
+                .ok();
+            assert!(general.is_some(), "general parser rejected {text}");
+            assert_eq!(parse_sf_datetime_fast(text), general, "{text}");
+        }
+        // Out-of-range clock fields fall back instead of wrapping.
+        assert_eq!(parse_sf_datetime_fast("2024-01-15T24:00:00.000+0000"), None);
+        assert_eq!(parse_sf_datetime_fast("2024-01-15T10:60:00.000+0000"), None);
+        assert_eq!(parse_sf_datetime_fast("2024-01-15T10:30:60.000+0000"), None);
+    }
+
+    #[test]
+    fn general_datetime_parser_handles_rfc3339_forms() {
+        let value = json!("2024-01-15T10:30:00.5Z");
+        assert_eq!(
+            parse_timestamp_micros("CreatedDate", &value).ok(),
+            Some(1_705_314_600_500_000)
+        );
+        let value = json!("2024-01-15T03:30:00-07:00");
+        assert_eq!(
+            parse_timestamp_micros("CreatedDate", &value).ok(),
+            Some(1_705_314_600_000_000)
+        );
+        assert!(parse_timestamp_micros("CreatedDate", &json!("2024-01-15T10:30:00")).is_err());
+    }
+
+    #[test]
+    fn date_and_time_parsing_cover_edges() {
+        assert_eq!(parse_date32("D", &json!("1970-01-01")).ok(), Some(0));
+        assert_eq!(parse_date32("D", &json!("1969-12-31")).ok(), Some(-1));
+        assert_eq!(parse_date32("D", &json!("2024-01-15")).ok(), Some(19_737));
+        assert!(parse_date32("D", &json!("2024-02-30")).is_err());
+        assert!(parse_date32("D", &json!(20_240_115)).is_err());
+
+        assert_eq!(parse_time_micros("T", &json!("00:00:00")).ok(), Some(0));
+        assert_eq!(
+            parse_time_micros("T", &json!("10:30:00.123Z")).ok(),
+            Some(37_800_123_000)
+        );
+        assert!(parse_time_micros("T", &json!("25:00:00")).is_err());
     }
 
     #[test]

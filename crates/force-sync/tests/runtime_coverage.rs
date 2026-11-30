@@ -95,7 +95,7 @@ async fn insert_journal_and_task(
         sync_key(external_id),
         source,
         operation,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         payload,
     )
     .with_cursor(cursor);

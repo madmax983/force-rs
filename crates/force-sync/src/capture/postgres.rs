@@ -4,6 +4,8 @@ use futures::FutureExt;
 use serde_json::Value;
 use tokio_postgres::GenericClient;
 
+use crate::store::pg::time::PgTimestamp;
+
 use crate::{
     error::ForceSyncError,
     identity::SyncKey,
@@ -20,7 +22,7 @@ struct OutboxRow {
     op: String,
     tombstone: bool,
     payload_text: String,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: jiff::Timestamp,
 }
 
 fn outbox_operation(op: &str, tombstone: bool) -> Result<ChangeOperation, ForceSyncError> {
@@ -145,7 +147,7 @@ where
             op: row.get("op"),
             tombstone: row.get("tombstone"),
             payload_text: row.get("payload_text"),
-            created_at: row.get("created_at"),
+            created_at: row.get::<_, PgTimestamp>("created_at").into(),
         };
 
         match outbox_envelope(&outbox_row) {

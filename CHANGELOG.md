@@ -11,8 +11,18 @@ Durable sync on autumn-harvest. See [ADR-036](docs/adr/036-durable-sync-on-autum
 
 ### Breaking
 
-#### `force-pubsub`
+#### `force`, `force-marketingcloud`
+- Dates and times use [`jiff`](https://crates.io/crates/jiff) instead of `chrono`, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)). See [ADR-038](docs/adr/038-jiff-date-time.md). `force::auth::AccessToken::issued_at`/`expires_at`, `force_marketingcloud::AccessToken::hard_expires_at` and `SoapHandler::get_server_timestamp` return `jiff::Timestamp`, not `DateTime<Utc>`. `AccessToken::is_expired_with_buffer` takes a `jiff::SignedDuration`, and no longer panics on an out-of-range buffer. Both crates re-export `jiff`.
+
+#### `force-sync`
+- Times are `jiff::Timestamp` instead of `DateTime<Utc>`: `ChangeEnvelope::new`/`observed_at`, `LeasedTask::lease_until`, and the `next_attempt_at` argument of `PgStore::retry_task`, `retry_task_for_worker` and `retry_task_in_tx`. The crate re-exports `jiff`. Stored `timestamptz` values are unchanged (ADR-038).
+
 - `PubSubEvent::KeepAlive` is now `KeepAlive { latest_replay_id: Option<ReplayId> }`. It carries the latest replay ID that Salesforce sends with each keepalive, so a client can resume a quiet channel with no gap. Match it as `PubSubEvent::KeepAlive { .. }`.
+
+### Security
+
+- Dropped `chrono` from `force`, `force-marketingcloud`, `force-pubsub` and `force-sync` (default features). It remains only as a transitive dependency of the Iceberg tree (`force-lake`) and autumn-harvest (`force-sync` `durable`), so RUSTSEC-2026-0543 (chrono) and RUSTSEC-2026-0555 (chrono-tz) are ignored in `.cargo/audit.toml` with that rationale. Removed the stale RUSTSEC-2025-0134 (rustls-pemfile) ignore and the `deny.toml` ignores that cargo-deny never sees (it only reports unmaintained crates that are direct dependencies).
+- The `Security Audit` workflow now fails when `cargo audit --deny warnings` finds an advisory. It always passed before, whatever it found.
 
 ### Fixed
 

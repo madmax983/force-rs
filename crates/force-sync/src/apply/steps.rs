@@ -260,7 +260,7 @@ pub(crate) fn parse_salesforce_id(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
     use serde_json::json;
 
     use super::*;
@@ -274,7 +274,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("unexpected sync key error: {error}")),
             source,
             operation,
-            Utc::now(),
+            Timestamp::now(),
             json!({"Name": "Acme"}),
         )
     }

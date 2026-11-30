@@ -423,7 +423,7 @@ where
         )?,
         SourceSystem::Salesforce,
         event.operation,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         event.body,
     )
     .with_cursor(SourceCursor::SalesforceReplayId(replay_position)))

@@ -2,7 +2,9 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
+
+use crate::store::pg::time::PgTimestamp;
 use force::{auth::Authenticator, client::ForceClient};
 use serde_json::Value;
 
@@ -436,7 +438,7 @@ impl<A: Authenticator> SyncEngine<A> {
                     .retry_task_for_worker(
                         lease_owner,
                         task_id,
-                        Utc::now() + chrono::Duration::seconds(30),
+                        Timestamp::now() + jiff::SignedDuration::from_secs(30),
                         message,
                     )
                     .await?;
@@ -607,7 +609,7 @@ fn build_apply_task_context(row: &tokio_postgres::Row) -> Result<ApplyTaskContex
     let external_id: String = row.get("external_id");
     let source: String = row.get("source");
     let source_cursor: String = row.get("source_cursor");
-    let observed_at: DateTime<Utc> = row.get("observed_at");
+    let observed_at: Timestamp = row.get::<_, PgTimestamp>("observed_at").into();
     let operation: String = row.get("operation");
     let payload_json: String = row.get("payload_json");
     let current_payload_json: Option<String> = row.get("current_payload_json");
@@ -711,7 +713,7 @@ fn parse_source_cursor(value: &str) -> Result<SourceCursor, ForceSyncError> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
     use serde_json::json;
 
     use super::{
@@ -730,7 +732,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("unexpected sync key construction error: {error}")),
             SourceSystem::Salesforce,
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             payload,
         )
     }

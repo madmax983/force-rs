@@ -50,8 +50,8 @@ use autumn_harvest::policy::{RetryPolicy, Schedule, WorkflowSchedule};
 use autumn_harvest::scheduler::{SchedulerRuntime, compile_dag_catalog};
 use autumn_harvest::types::ExecutionId;
 use autumn_harvest::worker::{DbPool, Worker, WorkerRuntimeConfig};
-use chrono::Utc;
 use force::auth::Authenticator;
+use jiff::Timestamp;
 
 use crate::{
     SyncEngine,
@@ -315,7 +315,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
     ) -> Result<(), ForceSyncError> {
         for task_id in task_ids {
             self.store()
-                .retry_task_for_worker(lease_owner, *task_id, Utc::now(), reason)
+                .retry_task_for_worker(lease_owner, *task_id, Timestamp::now(), reason)
                 .await?;
         }
         Ok(())

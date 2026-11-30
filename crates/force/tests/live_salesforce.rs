@@ -109,7 +109,7 @@ impl Authenticator for EnvAuthenticator {
             access_token: secrecy::SecretString::new(self.access_token.clone().into()),
             instance_url: self.instance_url.clone(),
             token_type: "Bearer".to_string(),
-            issued_at: chrono::Utc::now().timestamp_millis().to_string(),
+            issued_at: jiff::Timestamp::now().as_millisecond().to_string(),
             expires_in: Some(7_200),
             refresh_token: None,
             signature: "live-test".to_string(),
@@ -1584,7 +1584,7 @@ mod bulk_roundtrip_tests {
             return Ok(());
         };
 
-        let prefix = format!("FRSSI_{}", chrono::Utc::now().timestamp_millis());
+        let prefix = format!("FRSSI_{}", jiff::Timestamp::now().as_millisecond());
 
         // Use a small local buffer and a tiny upload ceiling so the test
         // exercises SmartIngest's multi-job logic in a live context.
@@ -1708,7 +1708,7 @@ mod bulk_roundtrip_tests {
             return Ok(());
         };
 
-        let prefix = format!("FRSCONV_{}", chrono::Utc::now().timestamp_millis());
+        let prefix = format!("FRSCONV_{}", jiff::Timestamp::now().as_millisecond());
         let record_count = 10;
 
         eprintln!(

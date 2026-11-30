@@ -33,7 +33,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
 # Time handling
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1.0", features = ["serde"] }
 
 # Errors
 thiserror = "2.0"
@@ -59,7 +59,7 @@ async-trait = "0.1"
 bytes = "1.9"
 blake3 = "1.5"
 deadpool-postgres = "0.14"
-tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_json-1"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 # Durable workflow engine (feature-gated: force-sync `durable`)
 autumn-harvest = "0.7"
 

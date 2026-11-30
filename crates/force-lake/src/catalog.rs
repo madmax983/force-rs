@@ -291,7 +291,7 @@ impl LakeCatalog for S3TablesCatalog {
 /// pulling in a UUID dependency. Combines the current wall-clock time (nanos)
 /// with the record count and payload length to avoid collisions across commits.
 fn data_file_name(data: &SnapshotData) -> String {
-    let nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
+    let nanos = jiff::Timestamp::now().as_nanosecond();
     format!("{nanos}-{}-{}", data.record_count, data.parquet.len())
 }
 
@@ -309,6 +309,21 @@ mod tests {
         ))
         .expect("describe");
         iceberg_schema_from_describe(&describe).expect("iceberg schema")
+    }
+
+    #[test]
+    fn data_file_name_combines_time_count_and_size() {
+        let before = jiff::Timestamp::now().as_nanosecond();
+        let name = data_file_name(&SnapshotData::new("Account", vec![0; 7], 3));
+        let after = jiff::Timestamp::now().as_nanosecond();
+
+        let (nanos, rest) = name.split_once('-').expect("nanos prefix");
+        assert_eq!(rest, "3-7");
+        let nanos: i128 = nanos.parse().expect("numeric nanos");
+        assert!(
+            (before..=after).contains(&nanos),
+            "{nanos} not in [{before}, {after}]"
+        );
     }
 
     #[tokio::test]

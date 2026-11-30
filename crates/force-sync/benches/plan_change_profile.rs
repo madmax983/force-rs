@@ -40,11 +40,11 @@
 //! ```
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
-use chrono::Utc;
 use force_sync::{
     ApplyLane, ChangeEnvelope, ChangeOperation, ObjectSync, Owner, PlannerContext, SourceSystem,
     SyncKey, plan_change,
 };
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 /// Change envelopes planned in one profiling run -- a realistic leased
@@ -135,7 +135,7 @@ fn main() {
             sync_key,
             source_for(i),
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             incoming_payload(i),
         );
 

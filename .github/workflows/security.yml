@@ -90,6 +90,14 @@ jobs:
               body: comment
             });
 
+      - name: Fail on vulnerabilities
+        # The steps above record the result without failing so the report,
+        # summary and PR comment still run; this step makes the job gate.
+        if: steps.check.outputs.status != 'passed'
+        run: |
+          echo "::error::cargo audit found unignored advisories (see job summary)"
+          exit 1
+
   cargo-deny:
     name: License and Dependency Check
     runs-on: ubuntu-latest
