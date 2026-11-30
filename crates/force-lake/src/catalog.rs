@@ -311,6 +311,21 @@ mod tests {
         iceberg_schema_from_describe(&describe).expect("iceberg schema")
     }
 
+    #[test]
+    fn data_file_name_combines_time_count_and_size() {
+        let before = jiff::Timestamp::now().as_nanosecond();
+        let name = data_file_name(&SnapshotData::new("Account", vec![0; 7], 3));
+        let after = jiff::Timestamp::now().as_nanosecond();
+
+        let (nanos, rest) = name.split_once('-').expect("nanos prefix");
+        assert_eq!(rest, "3-7");
+        let nanos: i128 = nanos.parse().expect("numeric nanos");
+        assert!(
+            (before..=after).contains(&nanos),
+            "{nanos} not in [{before}, {after}]"
+        );
+    }
+
     #[tokio::test]
     async fn mock_records_ensure_and_commit() {
         let catalog = MockCatalog::new();

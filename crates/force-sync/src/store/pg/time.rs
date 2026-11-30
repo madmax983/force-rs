@@ -18,12 +18,6 @@ type BoxError = Box<dyn Error + Sync + Send>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct PgTimestamp(pub(crate) Timestamp);
 
-impl From<Timestamp> for PgTimestamp {
-    fn from(value: Timestamp) -> Self {
-        Self(value)
-    }
-}
-
 impl From<PgTimestamp> for Timestamp {
     fn from(value: PgTimestamp) -> Self {
         value.0

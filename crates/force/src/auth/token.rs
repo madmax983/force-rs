@@ -583,6 +583,30 @@ mod tests {
     }
 
     #[test]
+    fn test_missing_issued_at_defaults_to_now() {
+        let before = Timestamp::now();
+        let response: TokenResponse = serde_json::from_value(serde_json::json!({
+            "access_token": "00Dxx!jwt",
+            "instance_url": "https://example.my.salesforce.com",
+            "expires_in": 3600
+        }))
+        .must();
+        let after = Timestamp::now();
+
+        // The default is epoch milliseconds, so compare at millisecond precision.
+        let issued_at = parse_issued_at(&response.issued_at).must();
+        assert!(issued_at.as_millisecond() >= before.as_millisecond());
+        assert!(issued_at.as_millisecond() <= after.as_millisecond());
+
+        let token = AccessToken::from_response(response);
+        assert_eq!(token.issued_at(), issued_at);
+        assert_eq!(
+            token.expires_at(),
+            Some(issued_at + SignedDuration::from_hours(1))
+        );
+    }
+
+    #[test]
     fn test_access_token_from_response_invalid_issued_at() {
         let response = TokenResponse {
             access_token: SecretString::new("test_token".to_string().into()),

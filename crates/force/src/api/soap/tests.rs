@@ -643,6 +643,20 @@ async fn test_get_server_timestamp_success() {
 }
 
 #[tokio::test]
+async fn test_get_server_timestamp_rejects_unparseable_value() {
+    let (server, client) = setup().await;
+    let inner = r#"<getServerTimestampResponse><result><timestamp>not-a-time</timestamp></result></getServerTimestampResponse>"#;
+    mount_soap(&server, 200, &envelope(inner)).await;
+
+    let err = client.soap().get_server_timestamp().await.err().must();
+    assert!(
+        matches!(&err, crate::error::ForceError::InvalidInput(msg)
+            if msg.contains("invalid server timestamp 'not-a-time'")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
 async fn test_get_server_timestamp_normalizes_offset_to_utc() {
     let (server, client) = setup().await;
     let inner = r#"<getServerTimestampResponse><result><timestamp>2026-07-13T11:22:41.250-07:00</timestamp></result></getServerTimestampResponse>"#;

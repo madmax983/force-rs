@@ -279,6 +279,17 @@ mod tests {
     }
 
     #[test]
+    fn hard_expiry_is_issue_time_plus_lifetime() {
+        let before = Timestamp::now();
+        let token = AccessToken::from_response(sample_response(1080)).unwrap();
+        let after = Timestamp::now();
+
+        let lifetime = SignedDuration::from_secs(1080);
+        assert!(token.hard_expires_at() >= before + lifetime);
+        assert!(token.hard_expires_at() <= after + lifetime);
+    }
+
+    #[test]
     fn oversized_lifetime_is_clamped() {
         let token = AccessToken::from_response(sample_response(u64::MAX)).unwrap();
         // Should not panic and should be far in the future.
