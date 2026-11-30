@@ -1,6 +1,8 @@
 //! Journal write helpers for the `PostgreSQL` sync store.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
+
+use super::time::PgTimestamp;
 use serde_json::Value;
 use tokio_postgres::GenericClient;
 
@@ -31,7 +33,7 @@ struct JournalValues<'a> {
     external_id: &'a str,
     source: &'static str,
     source_cursor: String,
-    observed_at: DateTime<Utc>,
+    observed_at: Timestamp,
     operation: &'static str,
     tombstone: bool,
     payload: &'a Value,
@@ -95,7 +97,7 @@ where
                 &values.external_id,
                 &values.source,
                 &values.source_cursor,
-                &values.observed_at,
+                &PgTimestamp(values.observed_at),
                 &values.operation,
                 &values.tombstone,
                 &values.payload,
@@ -149,7 +151,7 @@ where
                 &values.external_id,
                 &values.source,
                 &values.source_cursor,
-                &values.observed_at,
+                &PgTimestamp(values.observed_at),
                 &values.operation,
                 &values.tombstone,
                 &values.payload,
@@ -234,7 +236,7 @@ impl PgStore {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
     use serde_json::json;
 
     use crate::{
@@ -246,7 +248,7 @@ mod tests {
 
     #[test]
     fn journal_values_keep_observed_at_as_datetime() {
-        let observed_at = Utc::now();
+        let observed_at = Timestamp::now();
         let envelope = ChangeEnvelope::new(
             SyncKey::new("tenant", "Account", "external-1")
                 .unwrap_or_else(|error| panic!("unexpected sync key construction error: {error}")),
@@ -260,7 +262,7 @@ mod tests {
         let values = journal_values(&envelope)
             .unwrap_or_else(|error| panic!("unexpected journal values error: {error}"));
 
-        let _: chrono::DateTime<chrono::Utc> = values.observed_at;
+        let _: jiff::Timestamp = values.observed_at;
         let _: &serde_json::Value = values.payload;
         assert_eq!(values.observed_at, observed_at);
         assert_eq!(*values.payload, json!({"Name": "Acme"}));

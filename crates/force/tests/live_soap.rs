@@ -17,7 +17,7 @@ use common::LIVE_TEST_PREFIX;
 
 /// Unique suffix so parallel runs / retries never collide.
 fn unique_suffix() -> String {
-    chrono::Utc::now().timestamp_millis().to_string()
+    jiff::Timestamp::now().as_millisecond().to_string()
 }
 
 // ─── SOAP: getServerTimestamp (zero side effects) ──────────────────────────

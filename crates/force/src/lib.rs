@@ -45,6 +45,11 @@ pub mod session;
 pub(crate) mod test_utils;
 pub mod types;
 
+/// Re-export of [`jiff`], the date/time library used in this crate's public API
+/// (for example token expiry timestamps), so callers don't need to keep a
+/// matching `jiff` version in their own manifest.
+pub use jiff;
+
 /// Force crate placeholder - foundation being built
 #[must_use]
 pub const fn version() -> &'static str {

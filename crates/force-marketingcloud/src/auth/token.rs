@@ -6,7 +6,7 @@
 //! `soap_instance_url` base URLs that every subsequent API call must use.
 
 use crate::error::{MarketingCloudError, Result};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use reqwest::header::HeaderValue;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -63,10 +63,10 @@ pub struct AccessToken {
     soap_instance_url: String,
 
     /// Absolute time at which the token becomes invalid server-side.
-    hard_expires_at: DateTime<Utc>,
+    hard_expires_at: Timestamp,
 
     /// Absolute time at which the token should be proactively re-fetched.
-    soft_expires_at: DateTime<Utc>,
+    soft_expires_at: Timestamp,
 }
 
 impl AccessToken {
@@ -81,12 +81,11 @@ impl AccessToken {
             build_auth_header(&response.token_type, response.access_token.expose_secret())
                 .ok_or(MarketingCloudError::InvalidAuthHeader)?;
 
-        let now = Utc::now();
-        let lifetime = Duration::try_seconds(clamp_lifetime(response.expires_in))
-            .unwrap_or_else(|| Duration::seconds(0));
-        let hard_expires_at = now.checked_add_signed(lifetime).unwrap_or(now);
+        let now = Timestamp::now();
+        let lifetime = SignedDuration::from_secs(clamp_lifetime(response.expires_in));
+        let hard_expires_at = now.checked_add(lifetime).unwrap_or(now);
         let soft_expires_at = hard_expires_at
-            .checked_sub_signed(Duration::seconds(SOFT_EXPIRY_BUFFER_SECONDS))
+            .checked_sub(SignedDuration::from_secs(SOFT_EXPIRY_BUFFER_SECONDS))
             .unwrap_or(hard_expires_at);
 
         Ok(Self {
@@ -104,12 +103,12 @@ impl AccessToken {
     pub(crate) fn new_for_test(
         token: &str,
         rest_instance_url: &str,
-        hard_expires_at: DateTime<Utc>,
+        hard_expires_at: Timestamp,
     ) -> Result<Self> {
         let auth_header =
             build_auth_header("Bearer", token).ok_or(MarketingCloudError::InvalidAuthHeader)?;
         let soft_expires_at = hard_expires_at
-            .checked_sub_signed(Duration::seconds(SOFT_EXPIRY_BUFFER_SECONDS))
+            .checked_sub(SignedDuration::from_secs(SOFT_EXPIRY_BUFFER_SECONDS))
             .unwrap_or(hard_expires_at);
         Ok(Self {
             token: SecretString::new(token.to_string().into()),
@@ -151,14 +150,14 @@ impl AccessToken {
 
     /// Returns the absolute hard-expiry time.
     #[must_use]
-    pub const fn hard_expires_at(&self) -> DateTime<Utc> {
+    pub const fn hard_expires_at(&self) -> Timestamp {
         self.hard_expires_at
     }
 
     /// Returns `true` once the token is fully expired (past its hard expiry).
     #[must_use]
     pub fn is_expired(&self) -> bool {
-        Utc::now() >= self.hard_expires_at
+        Timestamp::now() >= self.hard_expires_at
     }
 
     /// Returns `true` when the token should be proactively re-fetched.
@@ -166,7 +165,7 @@ impl AccessToken {
     /// This is true within the 60-second safety buffer before hard expiry.
     #[must_use]
     pub fn needs_refresh(&self) -> bool {
-        Utc::now() >= self.soft_expires_at
+        Timestamp::now() >= self.soft_expires_at
     }
 }
 
@@ -239,7 +238,7 @@ mod tests {
 
     #[test]
     fn expired_token_reports_expired_and_needs_refresh() {
-        let past = Utc::now() - Duration::seconds(5);
+        let past = Timestamp::now() - SignedDuration::from_secs(5);
         let token =
             AccessToken::new_for_test("expired", "https://x.rest.marketingcloudapis.com/", past)
                 .unwrap();
@@ -250,7 +249,7 @@ mod tests {
     #[test]
     fn token_in_soft_window_needs_refresh_but_not_hard_expired() {
         // Hard-expires in 30s, which is inside the 60s soft buffer.
-        let soon = Utc::now() + Duration::seconds(30);
+        let soon = Timestamp::now() + SignedDuration::from_secs(30);
         let token =
             AccessToken::new_for_test("soon", "https://x.rest.marketingcloudapis.com/", soon)
                 .unwrap();
@@ -260,7 +259,7 @@ mod tests {
 
     #[test]
     fn healthy_token_neither_expired_nor_needing_refresh() {
-        let later = Utc::now() + Duration::minutes(10);
+        let later = Timestamp::now() + SignedDuration::from_mins(10);
         let token =
             AccessToken::new_for_test("fresh", "https://x.rest.marketingcloudapis.com/", later)
                 .unwrap();

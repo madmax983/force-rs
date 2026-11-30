@@ -97,17 +97,17 @@ impl TokenManager {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use chrono::{Duration, Utc};
+    use jiff::{SignedDuration, Timestamp};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Debug)]
     struct CountingAuth {
         calls: AtomicUsize,
-        lifetime: Duration,
+        lifetime: SignedDuration,
     }
 
     impl CountingAuth {
-        fn new(lifetime: Duration) -> Self {
+        fn new(lifetime: SignedDuration) -> Self {
             Self {
                 calls: AtomicUsize::new(0),
                 lifetime,
@@ -123,14 +123,14 @@ mod tests {
             AccessToken::new_for_test(
                 &format!("{label}-token-{n}"),
                 "https://sub.rest.marketingcloudapis.com/",
-                Utc::now() + self.lifetime,
+                Timestamp::now() + self.lifetime,
             )
         }
     }
 
     #[tokio::test]
     async fn caches_token_across_calls() {
-        let auth = Arc::new(CountingAuth::new(Duration::hours(1)));
+        let auth = Arc::new(CountingAuth::new(SignedDuration::from_hours(1)));
         let manager = TokenManager::new(auth.clone());
 
         let t1 = manager.token(None).await.unwrap();
@@ -142,7 +142,7 @@ mod tests {
     #[tokio::test]
     async fn reauthenticates_when_token_needs_refresh() {
         // Soft-expired immediately: lifetime under the 60s buffer.
-        let auth = Arc::new(CountingAuth::new(Duration::seconds(30)));
+        let auth = Arc::new(CountingAuth::new(SignedDuration::from_secs(30)));
         let manager = TokenManager::new(auth.clone());
 
         let _ = manager.token(None).await.unwrap();
@@ -152,7 +152,7 @@ mod tests {
 
     #[tokio::test]
     async fn distinct_business_units_get_distinct_tokens() {
-        let auth = Arc::new(CountingAuth::new(Duration::hours(1)));
+        let auth = Arc::new(CountingAuth::new(SignedDuration::from_hours(1)));
         let manager = TokenManager::new(auth.clone());
 
         let default = manager.token(None).await.unwrap();
@@ -169,7 +169,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalidate_forces_reauthentication() {
-        let auth = Arc::new(CountingAuth::new(Duration::hours(1)));
+        let auth = Arc::new(CountingAuth::new(SignedDuration::from_hours(1)));
         let manager = TokenManager::new(auth.clone());
 
         let _ = manager.token(None).await.unwrap();
@@ -180,7 +180,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_requests_single_flight() {
-        let auth = Arc::new(CountingAuth::new(Duration::hours(1)));
+        let auth = Arc::new(CountingAuth::new(SignedDuration::from_hours(1)));
         let manager = Arc::new(TokenManager::new(auth.clone()));
 
         let mut handles = Vec::new();

@@ -1,12 +1,12 @@
 #![allow(missing_docs)]
-use chrono::{DateTime, Utc};
 use force::auth::{AccessToken, TokenResponse};
+use jiff::Timestamp;
 
 #[test]
 fn havoc_access_token_overflow() {
-    // Find the maximum valid timestamp for chrono
-    let max_time = DateTime::<Utc>::MAX_UTC;
-    let max_timestamp_ms = max_time.timestamp_millis();
+    // The maximum representable timestamp
+    let max_time = Timestamp::MAX;
+    let max_timestamp_ms = max_time.as_millisecond();
 
     // Create a TokenResponse with max valid issued_at
     let response = TokenResponse {

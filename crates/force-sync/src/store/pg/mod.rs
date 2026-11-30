@@ -9,6 +9,7 @@ pub(crate) mod migrate;
 pub(crate) mod record_map;
 pub(crate) mod store;
 pub(crate) mod task_queue;
+pub(crate) mod time;
 
 pub use checkpoint::CheckpointState;
 pub use conflict::SyncConflict;

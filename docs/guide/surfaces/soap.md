@@ -69,7 +69,7 @@ When `QueryResult::done == false`, pass `QueryResult::query_locator` to `query_m
 | Method | Returns |
 | --- | --- |
 | `get_user_info()` | `UserInfo` |
-| `get_server_timestamp()` | `chrono::DateTime<chrono::Utc>` |
+| `get_server_timestamp()` | `jiff::Timestamp` |
 
 ### Typed convenience layer
 
@@ -114,7 +114,7 @@ Read fields back with `record.get("LastName")` (first non-null match) or `record
 use force::api::soap::SObject;
 
 // Utility + describe (zero side effects)
-let _ts   = client.soap().get_server_timestamp().await?;   // DateTime<Utc>
+let _ts   = client.soap().get_server_timestamp().await?;   // jiff::Timestamp
 let info  = client.soap().get_user_info().await?;          // info.user_id, info.organization_id
 let acct  = client.soap().describe_sobject("Account").await?;
 

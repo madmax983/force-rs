@@ -639,7 +639,17 @@ async fn test_get_server_timestamp_success() {
     mount_soap(&server, 200, &envelope(inner)).await;
 
     let ts = client.soap().get_server_timestamp().await.must();
-    assert_eq!(ts.to_rfc3339(), "2026-07-13T18:22:41+00:00");
+    assert_eq!(ts.to_string(), "2026-07-13T18:22:41Z");
+}
+
+#[tokio::test]
+async fn test_get_server_timestamp_normalizes_offset_to_utc() {
+    let (server, client) = setup().await;
+    let inner = r#"<getServerTimestampResponse><result><timestamp>2026-07-13T11:22:41.250-07:00</timestamp></result></getServerTimestampResponse>"#;
+    mount_soap(&server, 200, &envelope(inner)).await;
+
+    let ts = client.soap().get_server_timestamp().await.must();
+    assert_eq!(ts.to_string(), "2026-07-13T18:22:41.25Z");
 }
 
 // ── faults ───────────────────────────────────────────────────────────

@@ -291,7 +291,7 @@ impl LakeCatalog for S3TablesCatalog {
 /// pulling in a UUID dependency. Combines the current wall-clock time (nanos)
 /// with the record count and payload length to avoid collisions across commits.
 fn data_file_name(data: &SnapshotData) -> String {
-    let nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
+    let nanos = jiff::Timestamp::now().as_nanosecond();
     format!("{nanos}-{}-{}", data.record_count, data.parquet.len())
 }
 

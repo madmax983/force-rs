@@ -69,6 +69,7 @@ ADRs follow this structure:
 | [035](035-winter-27-v68-adoption.md) | Winter '27 (API v68.0) Adoption | Accepted | 2026-10-28 |
 | [036](036-durable-sync-on-autumn-harvest.md) | Durable force-sync on autumn-harvest | Accepted | 2026-10-30 |
 | [037](037-cdc-sparse-change-events.md) | Sparse Salesforce change events in force-sync capture | Accepted | 2026-10-31 |
+| [038](038-jiff-date-time.md) | jiff for date and time, replacing chrono | Accepted | 2026-11-30 |
 
 ## Decision Process
 

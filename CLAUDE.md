@@ -815,6 +815,7 @@ Significant architectural decisions are documented in `docs/adr/`:
 - [ADR-035](docs/adr/035-winter-27-v68-adoption.md) - Winter '27 (API v68.0) adoption (v68 default, latest alias, new surfaces, DPoP guard)
 - [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md) - Durable force-sync on autumn-harvest (feature `durable`: per-task apply workflows, scheduled pump/reconcile)
 - [ADR-037](docs/adr/037-cdc-sparse-change-events.md) - Sparse Salesforce change events in force-sync capture (record-ID key resolution, null stripping)
+- [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing unmaintained chrono (`Timestamp`/`SignedDuration` in public APIs, Postgres via `SystemTime`)
 
 ## Contributing
 
