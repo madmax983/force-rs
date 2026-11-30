@@ -23,6 +23,7 @@ Durable sync on autumn-harvest. See [ADR-036](docs/adr/036-durable-sync-on-autum
 
 - Dropped `chrono` from `force`, `force-marketingcloud`, `force-pubsub` and `force-sync` (default features). It remains only as a transitive dependency of the Iceberg tree (`force-lake`) and autumn-harvest (`force-sync` `durable`), so RUSTSEC-2026-0543 (chrono) and RUSTSEC-2026-0555 (chrono-tz) are ignored in `.cargo/audit.toml` with that rationale. Removed the stale RUSTSEC-2025-0134 (rustls-pemfile) ignore and the `deny.toml` ignores that cargo-deny never sees (it only reports unmaintained crates that are direct dependencies).
 - The `Security Audit` workflow now fails when `cargo audit --deny warnings` finds an advisory. It always passed before, whatever it found.
+- Removed the vendored `aws-smithy-json` 0.63.0 `[patch.crates-io]` (`force-lake`). The AWS SDK crates now require 0.65, so the patch was no longer applied.
 
 ### Fixed
 
