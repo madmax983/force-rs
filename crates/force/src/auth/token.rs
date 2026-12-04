@@ -5,7 +5,7 @@
 //! - `AccessToken`: A secure, parsed representation with expiration tracking.
 
 use crate::error::{HttpError, Result};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use reqwest::header::HeaderValue;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -50,7 +50,7 @@ pub fn default_token_type() -> String {
 /// Default `issued_at` for flows that don't return it (e.g., JWT Bearer).
 /// Returns the current time as a Unix-epoch-milliseconds string.
 fn default_issued_at() -> String {
-    Utc::now().timestamp_millis().to_string()
+    Timestamp::now().as_millisecond().to_string()
 }
 
 /// A secure access token with expiration tracking.
@@ -63,10 +63,10 @@ pub struct AccessToken {
     token: SecretString,
 
     /// When the token was issued.
-    issued_at: DateTime<Utc>,
+    issued_at: Timestamp,
 
     /// Token expiration time (if known).
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
 
     /// Salesforce instance URL.
     instance_url: String,
@@ -93,7 +93,7 @@ impl AccessToken {
     /// A new `AccessToken` instance with expiration tracking.
     #[must_use]
     pub fn from_response(response: TokenResponse) -> Self {
-        let issued_at = parse_issued_at(&response.issued_at).unwrap_or_else(|_| Utc::now());
+        let issued_at = parse_issued_at(&response.issued_at).unwrap_or_else(|_| Timestamp::now());
         let expires_at = calculate_expiration(issued_at, response.expires_in);
         let auth_header =
             create_auth_header(&response.token_type, response.access_token.expose_secret());
@@ -116,12 +116,12 @@ impl AccessToken {
     /// * `instance_url` - The Salesforce instance URL
     /// * `expires_at` - Optional expiration time
     #[cfg(test)]
-    pub fn new(token: String, instance_url: String, expires_at: Option<DateTime<Utc>>) -> Self {
+    pub fn new(token: String, instance_url: String, expires_at: Option<Timestamp>) -> Self {
         let auth_header = create_auth_header("Bearer", &token);
 
         Self {
             token: SecretString::new(token.into()),
-            issued_at: Utc::now(),
+            issued_at: Timestamp::now(),
             expires_at,
             instance_url,
             token_type: "Bearer".to_string(),
@@ -172,7 +172,7 @@ impl AccessToken {
     /// This uses a 0-second buffer — the token must be past its expiration time.
     #[must_use]
     pub fn is_hard_expired(&self) -> bool {
-        self.is_expired_with_buffer(Duration::zero())
+        self.is_expired_with_buffer(SignedDuration::ZERO)
     }
 
     /// Checks if the token is "soft" expired, meaning it should be refreshed proactively.
@@ -181,7 +181,7 @@ impl AccessToken {
     /// If no expiration time is known, returns `false` (assume valid).
     #[must_use]
     pub fn is_soft_expired(&self) -> bool {
-        self.is_expired_with_buffer(Duration::seconds(60))
+        self.is_expired_with_buffer(SignedDuration::from_secs(60))
     }
 
     /// Checks if the token is expired with a custom buffer.
@@ -194,20 +194,26 @@ impl AccessToken {
     ///
     /// `true` if the token will expire within the buffer period.
     #[must_use]
-    pub fn is_expired_with_buffer(&self, buffer: Duration) -> bool {
-        self.expires_at
-            .is_some_and(|expires_at| Utc::now() + buffer >= expires_at)
+    pub fn is_expired_with_buffer(&self, buffer: SignedDuration) -> bool {
+        self.expires_at.is_some_and(|expires_at| {
+            // Never panic on an extreme buffer: one that overflows the
+            // representable range is either "already expired" (positive)
+            // or "never expires" (negative).
+            Timestamp::now()
+                .checked_add(buffer)
+                .map_or_else(|_| buffer.is_positive(), |deadline| deadline >= expires_at)
+        })
     }
 
     /// Returns when the token was issued.
     #[must_use]
-    pub const fn issued_at(&self) -> DateTime<Utc> {
+    pub const fn issued_at(&self) -> Timestamp {
         self.issued_at
     }
 
     /// Returns when the token expires (if known).
     #[must_use]
-    pub const fn expires_at(&self) -> Option<DateTime<Utc>> {
+    pub const fn expires_at(&self) -> Option<Timestamp> {
         self.expires_at
     }
 
@@ -230,12 +236,9 @@ impl AccessToken {
 }
 
 /// Calculates expiration time from issued_at + expires_in seconds.
-fn calculate_expiration(
-    issued_at: DateTime<Utc>,
-    expires_in: Option<u64>,
-) -> Option<DateTime<Utc>> {
+fn calculate_expiration(issued_at: Timestamp, expires_in: Option<u64>) -> Option<Timestamp> {
     expires_in.and_then(|seconds| {
-        // Cap duration to ~100 years (3B seconds) to prevent overflow in Duration::try_seconds
+        // Cap duration to ~100 years (3B seconds) to prevent overflow
         if seconds > 3_000_000_000 {
             return None;
         }
@@ -243,8 +246,9 @@ fn calculate_expiration(
         let Ok(seconds_i64) = i64::try_from(seconds) else {
             return None;
         };
-        let duration = Duration::try_seconds(seconds_i64)?;
-        issued_at.checked_add_signed(duration)
+        issued_at
+            .checked_add(SignedDuration::from_secs(seconds_i64))
+            .ok()
     })
 }
 
@@ -267,14 +271,14 @@ fn create_auth_header(token_type: &str, access_token: &str) -> Option<HeaderValu
 /// Parses the `issued_at` timestamp from Salesforce OAuth response.
 ///
 /// The `issued_at` field is a Unix timestamp in milliseconds as a string.
-fn parse_issued_at(issued_at: &str) -> Result<DateTime<Utc>> {
+fn parse_issued_at(issued_at: &str) -> Result<Timestamp> {
     let timestamp_ms = issued_at.parse::<i64>().map_err(|_| {
         crate::error::ForceError::Serialization(crate::error::SerializationError::InvalidFormat(
             format!("invalid issued_at timestamp: {issued_at}"),
         ))
     })?;
 
-    DateTime::from_timestamp_millis(timestamp_ms).ok_or_else(|| {
+    Timestamp::from_millisecond(timestamp_ms).map_err(|_| {
         crate::error::ForceError::Serialization(crate::error::SerializationError::InvalidFormat(
             format!("timestamp out of range: {timestamp_ms}"),
         ))
@@ -366,7 +370,7 @@ mod tests {
     #[test]
     fn test_access_token_is_expired() {
         // Token that expired 1 hour ago
-        let expires_at = Utc::now() - Duration::hours(1);
+        let expires_at = Timestamp::now() - SignedDuration::from_hours(1);
         let token = AccessToken::new(
             "expired_token".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -379,7 +383,7 @@ mod tests {
     #[test]
     fn test_access_token_not_expired() {
         // Token that expires in 2 hours
-        let expires_at = Utc::now() + Duration::hours(2);
+        let expires_at = Timestamp::now() + SignedDuration::from_hours(2);
         let token = AccessToken::new(
             "valid_token".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -392,7 +396,7 @@ mod tests {
     #[test]
     fn test_access_token_expiring_soon() {
         // Token that expires in 30 seconds (within 60s buffer)
-        let expires_at = Utc::now() + Duration::seconds(30);
+        let expires_at = Timestamp::now() + SignedDuration::from_secs(30);
         let token = AccessToken::new(
             "expiring_token".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -417,7 +421,7 @@ mod tests {
     #[test]
     fn test_access_token_custom_buffer() {
         // Token expires in 5 minutes
-        let expires_at = Utc::now() + Duration::minutes(5);
+        let expires_at = Timestamp::now() + SignedDuration::from_mins(5);
         let token = AccessToken::new(
             "token".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -425,16 +429,16 @@ mod tests {
         );
 
         // Should not be expired with 1 minute buffer
-        assert!(!token.is_expired_with_buffer(Duration::minutes(1)));
+        assert!(!token.is_expired_with_buffer(SignedDuration::from_mins(1)));
 
         // Should be expired with 10 minute buffer
-        assert!(token.is_expired_with_buffer(Duration::minutes(10)));
+        assert!(token.is_expired_with_buffer(SignedDuration::from_mins(10)));
     }
 
     #[test]
     fn test_access_token_hard_vs_soft_expiry() {
         // Token expires in 30 seconds
-        let expires_at = Utc::now() + Duration::seconds(30);
+        let expires_at = Timestamp::now() + SignedDuration::from_secs(30);
         let token = AccessToken::new(
             "token".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -448,7 +452,7 @@ mod tests {
         assert!(!token.is_hard_expired());
 
         // Completely expired token
-        let past_expiration = Utc::now() - Duration::seconds(1);
+        let past_expiration = Timestamp::now() - SignedDuration::from_secs(1);
         let expired_token = AccessToken::new(
             "expired".to_string(),
             "https://test.salesforce.com".to_string(),
@@ -485,8 +489,8 @@ mod tests {
         let dt = result.must();
         // Since parse_issued_at discards milliseconds and uses 0 for nanos,
         // -1000ms / 1000 = -1s.
-        // DateTime::from_timestamp(-1, 0) is 1969-12-31 23:59:59.
-        assert_eq!(dt.timestamp(), -1);
+        // Timestamp::from_second(-1) is 1969-12-31 23:59:59.
+        assert_eq!(dt.as_second(), -1);
     }
 
     #[test]
@@ -561,7 +565,45 @@ mod tests {
         let result = parse_issued_at(timestamp).must();
 
         // This fails if precision is lost (it becomes 0)
-        assert_eq!(result.timestamp_subsec_millis(), 500);
+        assert_eq!(result.subsec_millisecond(), 500);
+    }
+
+    #[test]
+    fn test_is_expired_with_extreme_buffer_does_not_panic() {
+        let expires_at = Timestamp::now() + SignedDuration::from_hours(1);
+        let token = AccessToken::new(
+            "test_token".to_string(),
+            "https://test.salesforce.com".to_string(),
+            Some(expires_at),
+        );
+
+        // A buffer past the representable range saturates instead of panicking.
+        assert!(token.is_expired_with_buffer(SignedDuration::MAX));
+        assert!(!token.is_expired_with_buffer(SignedDuration::MIN));
+    }
+
+    #[test]
+    fn test_missing_issued_at_defaults_to_now() {
+        let before = Timestamp::now();
+        let response: TokenResponse = serde_json::from_value(serde_json::json!({
+            "access_token": "00Dxx!jwt",
+            "instance_url": "https://example.my.salesforce.com",
+            "expires_in": 3600
+        }))
+        .must();
+        let after = Timestamp::now();
+
+        // The default is epoch milliseconds, so compare at millisecond precision.
+        let issued_at = parse_issued_at(&response.issued_at).must();
+        assert!(issued_at.as_millisecond() >= before.as_millisecond());
+        assert!(issued_at.as_millisecond() <= after.as_millisecond());
+
+        let token = AccessToken::from_response(response);
+        assert_eq!(token.issued_at(), issued_at);
+        assert_eq!(
+            token.expires_at(),
+            Some(issued_at + SignedDuration::from_hours(1))
+        );
     }
 
     #[test]
@@ -578,8 +620,8 @@ mod tests {
 
         let token = AccessToken::from_response(response);
         // Verify fallback to approximately now
-        let now = Utc::now();
-        let diff = (now - token.issued_at).num_seconds().abs();
+        let now = Timestamp::now();
+        let diff = now.duration_since(token.issued_at).as_secs().abs();
         assert!(
             diff < 5,
             "Should fallback to current time when issued_at is invalid"

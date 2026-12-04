@@ -71,3 +71,8 @@ pub use auth::{
 pub use client::{MarketingCloudClient, MarketingCloudClientBuilder};
 pub use error::{MarketingCloudError, Result};
 pub use types::{Attributes, Paged};
+
+/// Re-export of [`jiff`], the date/time library used in this crate's public API
+/// (for example token expiry timestamps), so callers don't need to keep a
+/// matching `jiff` version in their own manifest.
+pub use jiff;

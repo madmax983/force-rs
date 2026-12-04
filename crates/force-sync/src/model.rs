@@ -1,6 +1,6 @@
 //! Change envelope and cursor types for sync events.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::identity::SyncKey;
@@ -90,7 +90,7 @@ pub struct ChangeEnvelope {
     source: SourceSystem,
     operation: ChangeOperation,
     cursor: Option<SourceCursor>,
-    observed_at: DateTime<Utc>,
+    observed_at: Timestamp,
     payload: Value,
 }
 
@@ -101,7 +101,7 @@ impl ChangeEnvelope {
         sync_key: SyncKey,
         source: SourceSystem,
         operation: ChangeOperation,
-        observed_at: DateTime<Utc>,
+        observed_at: Timestamp,
         payload: Value,
     ) -> Self {
         Self {
@@ -147,7 +147,7 @@ impl ChangeEnvelope {
 
     /// Returns when the change was observed by the sync engine.
     #[must_use]
-    pub const fn observed_at(&self) -> DateTime<Utc> {
+    pub const fn observed_at(&self) -> Timestamp {
         self.observed_at
     }
 
@@ -221,7 +221,7 @@ fn hash_json_value(value: &Value, hasher: &mut blake3::Hasher) {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
     use serde_json::json;
 
     use crate::identity::SyncKey;
@@ -240,14 +240,14 @@ mod tests {
             sync_key.clone(),
             SourceSystem::Salesforce,
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             payload.clone(),
         );
         let second = ChangeEnvelope::new(
             sync_key,
             SourceSystem::Salesforce,
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             payload,
         );
 
@@ -288,7 +288,7 @@ mod tests {
             sync_key,
             SourceSystem::Salesforce,
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             json!({"Name": "Acme"}),
         )
         .with_cursor(SourceCursor::SalesforceReplayId(42));
@@ -310,7 +310,7 @@ mod tests {
             sync_key,
             SourceSystem::Salesforce,
             ChangeOperation::Upsert,
-            Utc::now(),
+            Timestamp::now(),
             json!({
                 "Name": "Acme",
                 "Description": "Keep"

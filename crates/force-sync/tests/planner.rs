@@ -1,6 +1,6 @@
 //! Planner and merge logic tests.
 
-use chrono::Utc;
+use jiff::Timestamp;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ fn envelope(payload: Value) -> ChangeEnvelope {
         sync_key(),
         SourceSystem::Salesforce,
         ChangeOperation::Upsert,
-        Utc::now(),
+        Timestamp::now(),
         payload,
     )
 }

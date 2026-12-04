@@ -4,8 +4,8 @@ mod support;
 
 use std::time::Duration;
 
-use chrono::Utc;
 use futures::FutureExt;
+use jiff::Timestamp;
 use serde_json::json;
 
 use force_sync::{
@@ -22,7 +22,7 @@ fn test_envelope(cursor: i64) -> ChangeEnvelope {
         sync_key,
         SourceSystem::Salesforce,
         ChangeOperation::Upsert,
-        Utc::now(),
+        Timestamp::now(),
         json!({
             "Name": "Acme",
             "Cursor": cursor
@@ -144,7 +144,7 @@ async fn leasing_a_task_marks_owner_and_until() -> Result<(), force_sync::ForceS
         .await?;
     assert_eq!(leased.len(), 1);
     assert_eq!(leased[0].lease_owner, "worker-1");
-    assert!(leased[0].lease_until > Utc::now());
+    assert!(leased[0].lease_until > Timestamp::now());
 
     let row = pool
         .get()
@@ -184,7 +184,7 @@ async fn worker_guarded_task_updates_require_the_current_lease_and_clear_retry_s
         0
     );
 
-    let retry_at = Utc::now() + chrono::Duration::minutes(5);
+    let retry_at = Timestamp::now() + jiff::SignedDuration::from_mins(5);
     assert_eq!(
         store
             .retry_task_for_worker("worker-1", leased[0].task_id, retry_at, "boom")
@@ -201,7 +201,7 @@ async fn worker_guarded_task_updates_require_the_current_lease_and_clear_retry_s
         store
             .retry_task(
                 leased[0].task_id,
-                Utc::now() - chrono::Duration::seconds(1),
+                Timestamp::now() - jiff::SignedDuration::from_secs(1),
                 "boom"
             )
             .await?,
@@ -332,7 +332,7 @@ async fn retry_task_with_future_next_attempt_at_is_not_leasable_until_due()
     assert_eq!(leased.len(), 1);
 
     // Schedule retry 10 minutes in the future.
-    let future_retry = Utc::now() + chrono::Duration::minutes(10);
+    let future_retry = Timestamp::now() + jiff::SignedDuration::from_mins(10);
     let rows_affected = store
         .retry_task(leased[0].task_id, future_retry, "transient error")
         .await?;
@@ -345,7 +345,7 @@ async fn retry_task_with_future_next_attempt_at_is_not_leasable_until_due()
     assert_eq!(available, [] as [force_sync::LeasedTask; 0]);
 
     // Manually set next_attempt_at to the past so we can re-lease.
-    let past = Utc::now() - chrono::Duration::seconds(1);
+    let past = Timestamp::now() - jiff::SignedDuration::from_secs(1);
     store
         .retry_task(leased[0].task_id, past, "transient error")
         .await?;
@@ -468,7 +468,7 @@ async fn in_tx_retry_and_fail_round_trip() -> Result<(), force_sync::ForceSyncEr
     let task_id = leased[0].task_id;
 
     // Retry inside a transaction using _in_tx variant.
-    let past = Utc::now() - chrono::Duration::seconds(1);
+    let past = Timestamp::now() - jiff::SignedDuration::from_secs(1);
     let rows_affected = store
         .with_transaction(|tx| {
             async move { force_sync::PgStore::retry_task_in_tx(tx, task_id, past, "oops").await }
@@ -532,5 +532,76 @@ async fn failed_task_cannot_be_re_leased() -> Result<(), force_sync::ForceSyncEr
         .lease_ready_tasks("worker-1", 10, Duration::from_secs(60))
         .await?;
     assert_eq!(leased_again, [] as [force_sync::LeasedTask; 0]);
+    Ok(())
+}
+
+/// Seeds three apply tasks and returns their IDs.
+async fn seed_three_tasks(
+    store: &force_sync::PgStore,
+) -> Result<[i64; 3], force_sync::ForceSyncError> {
+    let mut ids = [0; 3];
+    for (slot, cursor) in ids.iter_mut().zip(1..) {
+        let journal_id = store.append_journal(&test_envelope(cursor)).await?;
+        *slot = store.enqueue_apply_task(journal_id, 0).await?;
+    }
+    Ok(ids)
+}
+
+async fn set_lease(
+    pool: &deadpool_postgres::Pool,
+    task_id: i64,
+    owner: &str,
+    expired: bool,
+) -> Result<(), force_sync::ForceSyncError> {
+    let client = pool.get().await?;
+    let offset = if expired { "-1 minute" } else { "1 hour" };
+    client
+        .execute(
+            "update sync_task
+             set status = 'leased', lease_owner = $2,
+                 lease_until = now() + $3::text::interval
+             where task_id = $1",
+            &[&task_id, &owner, &offset],
+        )
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn reclaiming_lease_takes_ready_and_own_expired_tasks_only()
+-> Result<(), force_sync::ForceSyncError> {
+    let pool = support::postgres::test_pool();
+    support::postgres::reset_schema(&pool).await?;
+    force_sync::migrate(&pool).await?;
+    let store = force_sync::PgStore::new(pool.clone());
+
+    let [own_expired, own_live, other_expired] = seed_three_tasks(&store).await?;
+    set_lease(&pool, own_expired, "durable", true).await?;
+    set_lease(&pool, own_live, "durable", false).await?;
+    set_lease(&pool, other_expired, "explicit", true).await?;
+    let ready_journal = store.append_journal(&test_envelope(4)).await?;
+    let ready = store.enqueue_apply_task(ready_journal, 0).await?;
+
+    let leased = store
+        .lease_ready_or_expired_tasks("durable", 10, Duration::from_secs(60))
+        .await?;
+    let mut leased_ids: Vec<i64> = leased.iter().map(|task| task.task_id).collect();
+    leased_ids.sort_unstable();
+
+    assert_eq!(leased_ids, vec![own_expired, ready]);
+    assert!(leased.iter().all(|task| task.lease_owner == "durable"));
+    assert!(
+        leased
+            .iter()
+            .all(|task| task.lease_until > Timestamp::now())
+    );
+
+    // The plain lease still never reclaims an expired lease.
+    set_lease(&pool, own_expired, "durable", true).await?;
+    let plain = store
+        .lease_ready_tasks("durable", 10, Duration::from_secs(60))
+        .await?;
+    assert!(plain.is_empty(), "plain lease reclaimed: {plain:?}");
     Ok(())
 }

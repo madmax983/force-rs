@@ -94,7 +94,7 @@ impl DataCloudTokenResponse {
             access_token: self.access_token,
             instance_url: self.instance_url,
             token_type: self.token_type,
-            issued_at: chrono::Utc::now().timestamp_millis().to_string(),
+            issued_at: jiff::Timestamp::now().as_millisecond().to_string(),
             signature: String::new(),
             expires_in: self.expires_in,
             refresh_token: None,

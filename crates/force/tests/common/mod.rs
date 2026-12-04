@@ -106,7 +106,7 @@ impl Authenticator for EnvAuthenticator {
             access_token: secrecy::SecretString::new(self.access_token.clone().into()),
             instance_url: self.instance_url.clone(),
             token_type: "Bearer".to_string(),
-            issued_at: chrono::Utc::now().timestamp_millis().to_string(),
+            issued_at: jiff::Timestamp::now().as_millisecond().to_string(),
             expires_in: Some(7_200),
             refresh_token: None,
             signature: "live-test".to_string(),

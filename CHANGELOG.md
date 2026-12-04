@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
+Durable force-sync on autumn-harvest with Salesforce CDC capture, and `jiff` in place of the
+unmaintained `chrono`. See [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md),
+[ADR-037](docs/adr/037-cdc-sparse-change-events.md), [ADR-038](docs/adr/038-jiff-date-time.md),
+and the [upgrade guide](docs/guide/06-upgrading.md) for a fix for each breaking change.
+
+### Breaking
+
+#### `force`, `force-marketingcloud`
+- Dates and times use [`jiff`](https://crates.io/crates/jiff) instead of `chrono`, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)). See [ADR-038](docs/adr/038-jiff-date-time.md). `force::auth::AccessToken::issued_at`/`expires_at`, `force_marketingcloud::AccessToken::hard_expires_at` and `SoapHandler::get_server_timestamp` return `jiff::Timestamp`, not `DateTime<Utc>`. `AccessToken::is_expired_with_buffer` takes a `jiff::SignedDuration`, and no longer panics on an out-of-range buffer. Both crates re-export `jiff`.
+
+#### `force-sync`
+- Times are `jiff::Timestamp` instead of `DateTime<Utc>`: `ChangeEnvelope::new`/`observed_at`, `LeasedTask::lease_until`, and the `next_attempt_at` argument of `PgStore::retry_task`, `retry_task_for_worker` and `retry_task_in_tx`. The crate re-exports `jiff`. Stored `timestamptz` values are unchanged (ADR-038).
+
+#### `force-pubsub`
+- `PubSubEvent::KeepAlive` is now `KeepAlive { latest_replay_id: Option<ReplayId> }`. It carries the latest replay ID that Salesforce sends with each keepalive, so a client can resume a quiet channel with no gap. Match it as `PubSubEvent::KeepAlive { .. }`.
+
+### Security
+
+- Dropped `chrono` from `force`, `force-marketingcloud`, `force-pubsub` and `force-sync` (default features). It remains only as a transitive dependency of the Iceberg tree (`force-lake`) and autumn-harvest (`force-sync` `durable`), so RUSTSEC-2026-0543 (chrono) and RUSTSEC-2026-0555 (chrono-tz) are ignored in `.cargo/audit.toml` with that rationale. Removed the stale RUSTSEC-2025-0134 (rustls-pemfile) ignore and the `deny.toml` ignores that cargo-deny never sees (it only reports unmaintained crates that are direct dependencies).
+- The `Security Audit` workflow now fails when `cargo audit --deny warnings` finds an advisory. It always passed before, whatever it found.
+- Removed the vendored `aws-smithy-json` 0.63.0 `[patch.crates-io]` (`force-lake`). The AWS SDK crates now require 0.65, so the patch was no longer applied.
+
+### Fixed
+
+#### `force`
+- First-run error messages now say how to fix the problem. `AuthenticationError::TokenRequestFailed` (`invalid_client`, `invalid_grant`, a missing Client Credentials "Run As" user) and `HttpError::StatusError` (`API_DISABLED_FOR_ORG`, `MALFORMED_QUERY`, `NOT_FOUND`/404) append a fix hint and a link to the new [troubleshooting guide](docs/guide/07-troubleshooting.md) when displayed. The stored message strings are unchanged, and an unrecognised error gets no hint.
+- `UsernamePassword::refresh` and `AuthorizationCode::refresh` no longer hide why a `refresh_token` grant failed. Each falls back to a fresh grant: a password login, or the single-use code exchange. When that fallback also fails with an authentication error, the result is `AuthenticationError::TokenRefreshFailed`, and its message names both failures. Before, only the fallback error came back, such as `invalid_grant: authentication failure`. A transport error of the fallback is still returned as it is, and the refresh error is logged at `warn`.
+
+#### `force-sync`
+- CDC capture now handles change events as Salesforce sends them. An update or delete event carries only the changed fields, so its external ID is usually null. Capture took the key from that field, so it sent almost every update and delete to `sync_dead_letter`. It now resolves the key from the record ID in `ChangeEventHeader.recordIds`, through a new `sync_salesforce_record` map (migration 3) and then `sync_link`. An update or delete drops its unchanged nulls, so a null never overwrites a known value. The journal no longer stores `ChangeEventHeader`, and the record ID joins the body as `Id`, so the applied change links the Salesforce ID. An applied change stores the merged record state in `sync_record_state`, and the planner reads it as the current state, so a field outside a sparse row is still known. A delete is planned before the payload check, so a sparse delete tombstones the link instead of becoming a no-op. Gap events, events that name several records, and sparse events for a record that force-sync never saw are quarantined with the new `ForceSyncError::UncapturableCdcEvent`. See [ADR-037](docs/adr/037-cdc-sparse-change-events.md).
+- Reading a Postgres `infinity` (or any other out-of-range) `timestamptz` returns an error instead of panicking on Windows. The `timestamptz` bridge now encodes and decodes the binary wire format (microseconds since 2000-01-01) itself with checked arithmetic, instead of going through `std::time::SystemTime`, whose range differs by platform. The stored values are unchanged.
+
+### Added
+
+#### `force-sync`
+- Several harvest shards: `DurableSync::new_sharded(engine, ShardedDbPool, ShardRouter)`. Each apply task starts on the shard that the router picks for its record (`[tenant, object, external_id]`), so every task of one record shares a shard and stays serialized, and each CDC stream on the shard picked for its workflow ID. An idempotent start therefore stays idempotent across shards. `start()` runs the worker and the scheduler across every shard. `durable::harvest_sharded_pool` builds one engine pool per shard DSN, and `durable` re-exports `ShardId`, `ShardRouter` and `ShardedDbPool`. `DurableSync::new` is unchanged: one database, shard 0.
+- Durable Salesforce Change Data Capture: `DurableSync::with_cdc(source, streams)` follows each `CdcStream` in one long-running `force_sync_cdc_stream` workflow (`force-sync-cdc-{stream}`), kept running by the `force_sync_cdc_supervisor` schedule. A restart resumes from the checkpoint with no lost or duplicate event. New config: `cdc_window`, `cdc_supervise_interval`, `cdc_windows_per_run`, `cdc_error_backoff`.
+- `capture_cdc_window` and `SyncEngine::run_cdc_window`: one bounded CDC capture window from the checkpoint. An event that can never be captured, such as one without the external ID field, goes to `sync_dead_letter` and the checkpoint moves past it.
+- CDC capture stores the latest replay ID of each keepalive as the checkpoint (`capture_cdc_window` and `capture_stream`). The first window of a `CdcStart::Latest` stream with no checkpoint stays open up to `FIRST_POSITION_WAIT` until it has a position, so a quiet stream never skips the events between windows.
+- Live CDC contract test, `force-sync/tests/live_cdc.rs`: a real create, sparse update and delete through `run_cdc_window` and the durable `with_cdc` runtime. Opt in with `SF_SYNC_CDC=1` and `FORCE_SYNC_TEST_DATABASE_URL`; it runs in the nightly live-contract workflow (ADR-033).
+- `CdcSource` trait, implemented for `force_pubsub::PubSubHandler`, with `CdcStream`, `CdcStart`, `CdcWindow`, `CdcWindowReport`, `CdcWindowEnd`, and `CdcEventStream`.
+- New opt-in `durable` feature: runs capture, apply and reconcile as [autumn-harvest](https://crates.io/crates/autumn-harvest) 0.7 workflows. Needs Rust 1.88 or later.
+  - `durable::DurableSync` with `start()` (a standalone harvest worker and scheduler on the `force-sync` queue) and `register(HarvestBuilder)` (add durable sync to an existing harvest app).
+  - `DurableSyncConfig`: pump and reconcile intervals, capture and dispatch batch sizes, dispatch lease, Salesforce retry policy, lease owner.
+  - One `force_sync_apply` workflow per `sync_task` row (`force-sync-apply-{task_id}`). Its Salesforce call is a recorded activity, so a restart after the call does not repeat it.
+  - At most one apply in flight per record (harvest concurrency key = sync key, limit 1).
+  - Transient Salesforce errors retry with the configured backoff. Exhausted retries fail the task with `Salesforce call retries exhausted: ...`.
+  - `durable::migrate_harvest` and `durable::harvest_pool` helpers.
+- `PgStore::apply_task_keys` returns the sync key of each apply task.
+- `PgStore::lease_ready_or_expired_tasks` leases ready tasks and reclaims expired leases of the same owner. The durable dispatch uses it, so a crash mid-dispatch cannot strand a task.
+- `ForceSyncError::Durable` variant.
+- `examples/durable_sync.rs`.
+
+### Changed
+
+#### workspace
+- The nightly CI job tests the workspace without `force-sync`, because autumn-harvest (`durable`, and a `force-sync` dev-dependency) does not compile on current nightly (E0275 trait overflow, in every release through 0.11). Stable still runs everything, including `durable`. The CI matrices no longer cancel sibling jobs when one fails.
+
+#### `force-sync`
+- `SyncEngine::run_apply_once` now runs the same prepare / execute / finalize phases as the durable runtime. Task states and error messages are unchanged.
+- The bulk lane picks REST up front when the linked Salesforce ID is invalid. It used to call Bulk and then REST.
+
+### Documentation
+- ADR-036 (durable sync on autumn-harvest), ADR-037 (sparse CDC change events) and ADR-038 (jiff for date and time).
+- New [troubleshooting guide](docs/guide/07-troubleshooting.md) for first-run errors, and a 0.5 → 0.6 section in the [upgrade guide](docs/guide/06-upgrading.md).
+
 ## [0.5.0] - 2026-10-28
 
 Winter '27 (API v68.0) adoption. See [ADR-035](docs/adr/035-winter-27-v68-adoption.md) and the
@@ -209,6 +277,8 @@ This release adds five new Salesforce API surfaces and two new workspace crates,
 - Refreshed workspace docs and examples for the final published crate layout.
 - Moved Vantage specs out of the repository root into `docs/vantage/` to keep release-facing docs focused on shipped crates.
 
+[Unreleased]: https://github.com/madmax983/force-rs/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/madmax983/force-rs/releases/tag/v0.6.0
 [0.5.0]: https://github.com/madmax983/force-rs/releases/tag/v0.5.0
 [0.4.0]: https://github.com/madmax983/force-rs/releases/tag/v0.4.0
 [0.3.0]: https://github.com/madmax983/force-rs/releases/tag/v0.3.0

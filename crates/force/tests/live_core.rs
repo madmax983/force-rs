@@ -21,7 +21,7 @@ use serde_json::json;
 
 /// Unique suffix so parallel runs / retries never collide.
 fn unique_suffix() -> String {
-    chrono::Utc::now().timestamp_millis().to_string()
+    jiff::Timestamp::now().as_millisecond().to_string()
 }
 
 // ─── REST: full CRUD lifecycle ─────────────────────────────────────────────

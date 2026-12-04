@@ -78,7 +78,7 @@ fn envelope(
         sync_key(external_id),
         source,
         operation,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         payload,
     )
     .with_cursor(cursor)

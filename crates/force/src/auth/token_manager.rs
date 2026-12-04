@@ -310,7 +310,7 @@ mod tests {
     use crate::auth::authenticator::Authenticator;
     use crate::test_utils::must::Must;
     use async_trait::async_trait;
-    use chrono::{Duration, Utc};
+    use jiff::{SignedDuration, Timestamp};
     use secrecy::SecretString;
     use std::sync::Arc as StdArc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -377,7 +377,7 @@ mod tests {
             Ok(AccessToken::new(
                 format!("auth_token_{}", self.auth_count()),
                 "https://test.salesforce.com".to_string(),
-                Some(Utc::now() + Duration::hours(2)),
+                Some(Timestamp::now() + SignedDuration::from_hours(2)),
             ))
         }
 
@@ -399,7 +399,7 @@ mod tests {
             Ok(AccessToken::new(
                 format!("refresh_token_{}", self.refresh_count()),
                 "https://test.salesforce.com".to_string(),
-                Some(Utc::now() + Duration::hours(2)),
+                Some(Timestamp::now() + SignedDuration::from_hours(2)),
             ))
         }
     }
@@ -447,7 +447,7 @@ mod tests {
                 *token = Arc::new(AccessToken::new(
                     "expired_token".to_string(),
                     "https://test.salesforce.com".to_string(),
-                    Some(Utc::now() - Duration::hours(1)),
+                    Some(Timestamp::now() - SignedDuration::from_hours(1)),
                 ));
             }
         }
@@ -542,7 +542,7 @@ mod tests {
             state.token = Some(Arc::new(AccessToken::new(
                 "expired".to_string(),
                 "https://test.salesforce.com".to_string(),
-                Some(Utc::now() - Duration::hours(1)),
+                Some(Timestamp::now() - SignedDuration::from_hours(1)),
             )));
         }
 
@@ -574,7 +574,7 @@ mod tests {
                 *token = Arc::new(AccessToken::new(
                     "expired_token".to_string(),
                     "https://test.salesforce.com".to_string(),
-                    Some(Utc::now() - Duration::hours(1)),
+                    Some(Timestamp::now() - SignedDuration::from_hours(1)),
                 ));
             }
         }
@@ -611,7 +611,7 @@ mod tests {
         let manager = TokenManager::new(auth);
 
         // 1. Manually set a token with a FUTURE issued_at to simulate a concurrent refresh finishing later
-        let future_ts = (Utc::now() + Duration::hours(1)).timestamp_millis();
+        let future_ts = (Timestamp::now() + SignedDuration::from_hours(1)).as_millisecond();
         let response = crate::auth::token::TokenResponse {
             access_token: SecretString::new("future_token".to_string().into()),
             instance_url: "https://test.salesforce.com".to_string(),
@@ -653,7 +653,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 
         // Concurrently inject a FUTURE token
-        let future_ts = (Utc::now() + Duration::hours(1)).timestamp_millis();
+        let future_ts = (Timestamp::now() + SignedDuration::from_hours(1)).as_millisecond();
         let response = crate::auth::token::TokenResponse {
             access_token: SecretString::new("future_token".to_string().into()),
             instance_url: "https://test.salesforce.com".to_string(),
@@ -692,7 +692,7 @@ mod tests {
         let soft_token = AccessToken::new(
             "soft_token".to_string(),
             "https://test.salesforce.com".to_string(),
-            Some(Utc::now() + Duration::seconds(30)),
+            Some(Timestamp::now() + SignedDuration::from_secs(30)),
         );
 
         {
@@ -708,7 +708,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 
         // 4. Concurrently inject a FUTURE token
-        let future_ts = (Utc::now() + Duration::hours(1)).timestamp_millis();
+        let future_ts = (Timestamp::now() + SignedDuration::from_hours(1)).as_millisecond();
         let future_response = crate::auth::token::TokenResponse {
             access_token: SecretString::new("future_token".to_string().into()),
             instance_url: "https://test.salesforce.com".to_string(),
@@ -754,7 +754,7 @@ mod tests {
         let dummy_token = AccessToken::new(
             "dummy".to_string(),
             "https://test.salesforce.com".to_string(),
-            Some(Utc::now() + Duration::hours(1)),
+            Some(Timestamp::now() + SignedDuration::from_hours(1)),
         );
         let result = manager
             .update_token_state(StdArc::new(dummy_token), 0)
@@ -780,7 +780,7 @@ mod tests {
         let soft_token = AccessToken::new(
             "still_valid_token".to_string(),
             "https://test.salesforce.com".to_string(),
-            Some(Utc::now() + Duration::seconds(30)), // 30s < 60s buffer = soft expired
+            Some(Timestamp::now() + SignedDuration::from_secs(30)), // 30s < 60s buffer = soft expired
         );
 
         {
@@ -803,7 +803,7 @@ mod tests {
         let soft_token = AccessToken::new(
             "soft_valid_token".to_string(),
             "https://test.salesforce.com".to_string(),
-            Some(Utc::now() + Duration::seconds(30)),
+            Some(Timestamp::now() + SignedDuration::from_secs(30)),
         );
 
         {
@@ -829,7 +829,7 @@ mod tests {
     #[tokio::test]
     async fn test_token_manager_equality_overwrites() {
         // We need the mock to generate a token with a specific timestamp to ensure equality.
-        // Wait, MockAuthenticator just uses `Utc::now()`.
+        // Wait, MockAuthenticator just uses `Timestamp::now()`.
         // If we inject a token that has a timestamp slightly in the past, the new token will be newer (>),
         // which tests the overwrite. But we specifically want to test EQUALITY (==).
         // Since `TokenResponse` parses `issued_at` exactly, let's force the authenticator to use
@@ -860,7 +860,7 @@ mod tests {
             }
         }
 
-        let fixed_ts = Utc::now().timestamp_millis();
+        let fixed_ts = Timestamp::now().as_millisecond();
         let eq_auth = EqAuth(fixed_ts);
         let eq_manager = TokenManager::new(eq_auth);
 

@@ -29,7 +29,7 @@ impl Authenticator for YieldingAuthenticator {
             access_token: secrecy::SecretString::new(format!("auth_{c}").into()),
             instance_url: "url".into(),
             token_type: "Bearer".into(),
-            issued_at: chrono::Utc::now().timestamp_millis().to_string(),
+            issued_at: jiff::Timestamp::now().as_millisecond().to_string(),
             signature: "sig".into(),
             expires_in: None,
             refresh_token: None,

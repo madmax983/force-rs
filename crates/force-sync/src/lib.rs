@@ -10,6 +10,9 @@ pub(crate) mod apply;
 pub(crate) mod capture;
 /// Object-level sync configuration and conflict policy types.
 pub(crate) mod config;
+/// Durable sync on the autumn-harvest workflow engine.
+#[cfg(feature = "durable")]
+pub mod durable;
 /// Error types for force-sync.
 pub(crate) mod error;
 /// Canonical identity types for synced records.
@@ -32,7 +35,10 @@ pub const fn version() -> &'static str {
 }
 
 pub use apply::{ApplyError, RestApplyResult, SalesforceApplier, project_sync_link};
-pub use capture::{capture_batch, capture_stream, load_replay_id};
+pub use capture::{
+    CdcEventStream, CdcSource, CdcStart, CdcStream, CdcWindow, CdcWindowEnd, CdcWindowReport,
+    FIRST_POSITION_WAIT, capture_batch, capture_cdc_window, capture_stream, load_replay_id,
+};
 pub use config::{ConflictPolicy, LaneThresholds, ObjectSync, Owner};
 pub use error::ForceSyncError;
 pub use identity::SyncKey;
@@ -44,3 +50,8 @@ pub use runtime::{SyncEngine, SyncEngineBuilder};
 pub use store::pg::{
     AppendResult, CheckpointState, DeadLetter, LeasedTask, PgStore, SyncConflict, SyncLink, migrate,
 };
+
+/// Re-export of [`jiff`], the date/time library used in this crate's public API
+/// (`ChangeEnvelope::observed_at`, `LeasedTask::lease_until`, task retry times),
+/// so callers don't need to keep a matching `jiff` version in their own manifest.
+pub use jiff;

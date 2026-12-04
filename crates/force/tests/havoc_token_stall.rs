@@ -4,11 +4,11 @@
 #![allow(clippy::expect_used)]
 
 use async_trait::async_trait;
-use chrono::Utc;
 use force::auth::Authenticator;
 use force::auth::TokenManager;
 use force::auth::{AccessToken, TokenResponse};
 use force::error::Result;
+use jiff::Timestamp;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::time::{Instant, sleep};
@@ -34,7 +34,7 @@ fn create_token(token_value: String, expires_in_seconds: u64) -> AccessToken {
         access_token: secrecy::SecretString::new(token_value.into()),
         instance_url: "https://test.salesforce.com".to_string(),
         token_type: "Bearer".to_string(),
-        issued_at: Utc::now().timestamp_millis().to_string(),
+        issued_at: Timestamp::now().as_millisecond().to_string(),
         signature: "sig".to_string(),
         expires_in: Some(expires_in_seconds),
         refresh_token: None,

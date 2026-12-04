@@ -3,12 +3,13 @@
 use std::convert::TryFrom;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use tokio_postgres::GenericClient;
 
 use crate::error::ForceSyncError;
 
 use super::PgStore;
+use super::time::PgTimestamp;
 
 /// A leased task returned from the task queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,11 +19,11 @@ pub struct LeasedTask {
     /// The worker that owns the lease.
     pub lease_owner: String,
     /// When the lease expires.
-    pub lease_until: DateTime<Utc>,
+    pub lease_until: Timestamp,
 }
 
 struct LeaseDeadline {
-    lease_until: DateTime<Utc>,
+    lease_until: Timestamp,
 }
 
 fn compute_lease_deadline(lease_for: Duration) -> Result<LeaseDeadline, ForceSyncError> {
@@ -30,17 +31,12 @@ fn compute_lease_deadline(lease_for: Duration) -> Result<LeaseDeadline, ForceSyn
         i64::try_from(lease_for.as_secs()).map_err(|_| ForceSyncError::InvalidLeaseDuration)?;
     let nanos = i64::from(lease_for.subsec_nanos());
 
-    let duration_secs =
-        chrono::Duration::try_seconds(secs).ok_or(ForceSyncError::InvalidLeaseDuration)?;
-    let duration_nanos = chrono::Duration::nanoseconds(nanos);
+    let nanos = i32::try_from(nanos).map_err(|_| ForceSyncError::InvalidLeaseDuration)?;
+    let duration = SignedDuration::new(secs, nanos);
 
-    let duration = duration_secs
-        .checked_add(&duration_nanos)
-        .ok_or(ForceSyncError::InvalidLeaseDuration)?;
-
-    let lease_until = Utc::now()
-        .checked_add_signed(duration)
-        .ok_or(ForceSyncError::InvalidLeaseDuration)?;
+    let lease_until = Timestamp::now()
+        .checked_add(duration)
+        .map_err(|_| ForceSyncError::InvalidLeaseDuration)?;
 
     Ok(LeaseDeadline { lease_until })
 }
@@ -96,7 +92,7 @@ where
             from claimed
             where sync_task.task_id = claimed.task_id
             returning sync_task.task_id",
-            &[&worker_id, &limit, &lease_until.lease_until],
+            &[&worker_id, &limit, &PgTimestamp(lease_until.lease_until)],
         )
         .await?;
 
@@ -115,7 +111,7 @@ async fn update_task_status_unguarded<C>(
     task_id: i64,
     status: &str,
     last_error: Option<&str>,
-    next_attempt_at: Option<DateTime<Utc>>,
+    next_attempt_at: Option<Timestamp>,
 ) -> Result<u64, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
@@ -130,7 +126,12 @@ where
                      lease_until = null,
                      updated_at = now()
                  where task_id = $1",
-            &[&task_id, &status, &last_error, &next_attempt_at],
+            &[
+                &task_id,
+                &status,
+                &last_error,
+                &next_attempt_at.map(PgTimestamp),
+            ],
         )
         .await?)
 }
@@ -140,7 +141,7 @@ async fn update_task_status_guarded<C>(
     task_id: i64,
     status: &str,
     last_error: Option<&str>,
-    next_attempt_at: Option<DateTime<Utc>>,
+    next_attempt_at: Option<Timestamp>,
     worker_id: &str,
 ) -> Result<u64, ForceSyncError>
 where
@@ -158,7 +159,13 @@ where
                  where task_id = $1
                    and status = 'leased'
                    and lease_owner = $5",
-            &[&task_id, &status, &last_error, &next_attempt_at, &worker_id],
+            &[
+                &task_id,
+                &status,
+                &last_error,
+                &next_attempt_at.map(PgTimestamp),
+                &worker_id,
+            ],
         )
         .await?)
 }
@@ -168,7 +175,7 @@ async fn update_task_status<C>(
     task_id: i64,
     status: &str,
     last_error: Option<&str>,
-    next_attempt_at: Option<DateTime<Utc>>,
+    next_attempt_at: Option<Timestamp>,
     expected_lease_owner: Option<&str>,
 ) -> Result<u64, ForceSyncError>
 where
@@ -223,6 +230,62 @@ impl PgStore {
         lease_ready_tasks_query(&**client, worker_id, limit, &lease_deadline).await
     }
 
+    /// Leases ready tasks, and reclaims expired leases that `worker_id` holds.
+    ///
+    /// [`Self::lease_ready_tasks`] never returns a `leased` row, so a worker
+    /// that crashes before it settles its batch strands those tasks. This
+    /// lease also takes back each `leased` row of `worker_id` whose lease has
+    /// expired. It never takes a row that another owner holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the lease duration is invalid or the database write fails.
+    pub async fn lease_ready_or_expired_tasks(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_for: Duration,
+    ) -> Result<Vec<LeasedTask>, ForceSyncError> {
+        let lease_until = compute_lease_deadline(lease_for)?.lease_until;
+        let client = self.pool().get().await?;
+        let rows = client
+            .query(
+                "with claimed as (
+                    select task_id
+                    from sync_task
+                    where (status = 'ready'
+                           and next_attempt_at <= now()
+                           and (lease_until is null or lease_until <= now()))
+                       or (status = 'leased'
+                           and lease_owner = $1
+                           and lease_until <= now())
+                    order by priority desc, next_attempt_at asc, task_id asc
+                    for update skip locked
+                    limit $2
+                )
+                update sync_task
+                set status = 'leased',
+                    lease_owner = $1,
+                    lease_until = $3::timestamptz,
+                    attempt_count = attempt_count + 1,
+                    updated_at = now()
+                from claimed
+                where sync_task.task_id = claimed.task_id
+                returning sync_task.task_id",
+                &[&worker_id, &limit, &PgTimestamp(lease_until)],
+            )
+            .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| LeasedTask {
+                task_id: row.get(0),
+                lease_owner: worker_id.to_owned(),
+                lease_until,
+            })
+            .collect())
+    }
+
     /// Acknowledges a completed task administratively, without lease-owner checks.
     ///
     /// # Errors
@@ -257,7 +320,7 @@ impl PgStore {
     pub async fn retry_task(
         &self,
         task_id: i64,
-        next_attempt_at: DateTime<Utc>,
+        next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
         let error = error.as_ref().to_owned();
@@ -284,7 +347,7 @@ impl PgStore {
         &self,
         worker_id: &str,
         task_id: i64,
-        next_attempt_at: DateTime<Utc>,
+        next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
         let error = error.as_ref().to_owned();
@@ -341,6 +404,49 @@ impl PgStore {
         .await
     }
 
+    /// Returns the sync key of each apply task in `task_ids`.
+    ///
+    /// The key is `(tenant, object_name, external_id)` from the journal row.
+    /// A task with no journal row is returned with no key. Rows come back in
+    /// ascending task ID order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails.
+    pub async fn apply_task_keys(
+        &self,
+        task_ids: &[i64],
+    ) -> Result<Vec<(i64, Option<(String, String, String)>)>, ForceSyncError> {
+        let client = self.pool().get().await?;
+        let rows = client
+            .query(
+                "select t.task_id, j.tenant, j.object_name, j.external_id
+                 from sync_task t
+                 left join sync_journal j
+                   on (t.payload->>'journal_id')::bigint = j.journal_id
+                 where t.task_id = any($1)
+                 order by t.task_id asc",
+                &[&task_ids],
+            )
+            .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let tenant: Option<String> = row.get(1);
+                let object_name: Option<String> = row.get(2);
+                let external_id: Option<String> = row.get(3);
+                let key = match (tenant, object_name, external_id) {
+                    (Some(tenant), Some(object_name), Some(external_id)) => {
+                        Some((tenant, object_name, external_id))
+                    }
+                    _ => None,
+                };
+                (row.get(0), key)
+            })
+            .collect())
+    }
+
     /// Enqueues an apply task inside an existing transaction.
     ///
     /// # Errors
@@ -395,7 +501,7 @@ impl PgStore {
     pub async fn retry_task_in_tx<C>(
         client: &C,
         task_id: i64,
-        next_attempt_at: DateTime<Utc>,
+        next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError>
     where
@@ -435,19 +541,19 @@ impl PgStore {
 mod tests {
     use std::time::Duration;
 
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     use super::compute_lease_deadline;
 
     #[test]
     fn lease_deadline_keeps_datetime_type() {
-        let before = Utc::now();
+        let before = Timestamp::now();
         let deadline = compute_lease_deadline(Duration::from_secs(5))
             .unwrap_or_else(|error| panic!("unexpected lease deadline error: {error}"));
-        let after = Utc::now();
+        let after = Timestamp::now();
 
-        let _: chrono::DateTime<chrono::Utc> = deadline.lease_until;
+        let _: jiff::Timestamp = deadline.lease_until;
         assert!(deadline.lease_until >= before);
-        assert!(deadline.lease_until <= after + chrono::Duration::seconds(5));
+        assert!(deadline.lease_until <= after + jiff::SignedDuration::from_secs(5));
     }
 }

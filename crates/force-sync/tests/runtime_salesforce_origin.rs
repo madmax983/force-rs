@@ -71,7 +71,7 @@ async fn insert_salesforce_journal_row(
         sync_key(),
         SourceSystem::Salesforce,
         ChangeOperation::Upsert,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         json!({
             "Id": "001000000000009AAA",
             "Name": "Incoming Salesforce"

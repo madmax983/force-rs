@@ -230,7 +230,7 @@ mod tests {
             Ok(AccessToken::new(
                 "expired_token".to_string(),
                 self.instance_url.clone(),
-                Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+                Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1)),
             ))
         }
 
@@ -239,7 +239,7 @@ mod tests {
             Ok(AccessToken::new(
                 "fresh_token".to_string(),
                 self.instance_url.clone(),
-                Some(chrono::Utc::now() + chrono::Duration::hours(2)),
+                Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2)),
             ))
         }
     }

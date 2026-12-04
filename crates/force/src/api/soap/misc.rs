@@ -3,7 +3,7 @@
 
 use super::{SoapHandler, UserInfo, parse};
 use crate::error::{ForceError, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 impl<A: crate::auth::Authenticator> SoapHandler<A> {
     /// Returns information about the current user and org.
@@ -24,13 +24,11 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     /// Returns [`ForceError`] on a transport failure,
     /// a SOAP fault, an XML parse error, or if the returned timestamp cannot be
     /// parsed as an RFC 3339 datetime.
-    pub async fn get_server_timestamp(&self) -> Result<DateTime<Utc>> {
+    pub async fn get_server_timestamp(&self) -> Result<Timestamp> {
         let xml = self.send("<urn:getServerTimestamp/>").await?;
         let timestamp = parse::parse_server_timestamp(&xml)?;
-        DateTime::parse_from_rfc3339(&timestamp)
-            .map(|dt| dt.with_timezone(&Utc))
-            .map_err(|err| {
-                ForceError::InvalidInput(format!("invalid server timestamp '{timestamp}': {err}"))
-            })
+        timestamp.parse::<Timestamp>().map_err(|err| {
+            ForceError::InvalidInput(format!("invalid server timestamp '{timestamp}': {err}"))
+        })
     }
 }

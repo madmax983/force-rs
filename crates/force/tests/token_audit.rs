@@ -1,7 +1,7 @@
 //! Audit tests for token expiration logic.
 
-use chrono::{Duration, Utc};
 use force::auth::{AccessToken, TokenResponse};
+use jiff::{SignedDuration, Timestamp};
 
 #[test]
 fn test_expires_in_inconsistency_repro() {
@@ -10,7 +10,7 @@ fn test_expires_in_inconsistency_repro() {
         access_token: secrecy::SecretString::new("overflow_token".to_string().into()),
         instance_url: "https://test.salesforce.com".to_string(),
         token_type: "Bearer".to_string(),
-        issued_at: Utc::now().timestamp_millis().to_string(),
+        issued_at: Timestamp::now().as_millisecond().to_string(),
         signature: "sig".to_string(),
         expires_in: Some(u64::MAX), // Should be capped
         refresh_token: None,
@@ -28,7 +28,7 @@ fn test_expires_in_inconsistency_repro() {
         access_token: secrecy::SecretString::new("large_token".to_string().into()),
         instance_url: "https://test.salesforce.com".to_string(),
         token_type: "Bearer".to_string(),
-        issued_at: Utc::now().timestamp_millis().to_string(),
+        issued_at: Timestamp::now().as_millisecond().to_string(),
         signature: "sig".to_string(),
         expires_in: Some(4_000_000_000), // > 3B cap
         refresh_token: None,
@@ -45,8 +45,8 @@ fn test_expires_in_inconsistency_repro() {
 #[test]
 fn test_invalid_issued_at_extends_validity_repro() {
     // Simulate a token issued 1 hour ago
-    let past = Utc::now() - Duration::hours(1);
-    let _ = past.timestamp_millis().to_string(); // Keep for context, but unused
+    let past = Timestamp::now() - SignedDuration::from_hours(1);
+    let _ = past.as_millisecond().to_string(); // Keep for context, but unused
 
     // But provide garbage "issued_at" string
     let response_garbage = TokenResponse {
@@ -64,9 +64,9 @@ fn test_invalid_issued_at_extends_validity_repro() {
     // Assert current behavior: issued_at defaults to NOW (not the past)
     // This effectively extends the token validity by 1 hour (since it was really issued 1 hour ago)
     let issued_at = token.issued_at();
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     // Check it's within 1 second of now
-    let diff = (now - issued_at).num_seconds().abs();
-    assert!(diff < 5, "Invalid issued_at defaults to Utc::now()");
+    let diff = (now - issued_at).as_secs().abs();
+    assert!(diff < 5, "Invalid issued_at defaults to Timestamp::now()");
 }

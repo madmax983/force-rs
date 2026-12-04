@@ -20,8 +20,8 @@ mod tests {
             .unwrap();
         let store = PgStore::new(pool);
 
-        // This used to panic inside chrono::Duration::seconds.
-        // The panic originates from chrono 0.4.44 `TimeDelta::seconds` when `secs` is very large but fits in i64.
+        // This used to panic inside the time library (chrono 0.4.44 `TimeDelta::seconds`)
+        // when `secs` is very large but fits in i64. jiff overflow is checked, not panicking.
         let result = store
             .lease_ready_tasks("worker", 10, Duration::from_secs(i64::MAX as u64))
             .await;
