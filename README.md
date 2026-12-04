@@ -7,7 +7,7 @@
 
 **A canonical Salesforce Platform API client for Rust** — built with production-grade safety, performance, and developer ergonomics.
 
-force-rs provides idiomatic Rust bindings to the Salesforce Platform APIs, enabling you to build high-performance integrations, data pipelines, and automation tools. With comprehensive coverage of 7 API surfaces, compile-time safe workflows, and memory-efficient streaming, force-rs is designed for real-world enterprise workloads.
+force-rs provides idiomatic Rust bindings to the Salesforce Platform APIs, enabling you to build high-performance integrations, data pipelines, and automation tools. With coverage of 17 feature-gated API surfaces plus four sibling crates, compile-time safe workflows, and memory-efficient streaming, force-rs is designed for real-world enterprise workloads.
 
 The workspace also includes [`force-sync`](crates/force-sync), a Postgres-first bidirectional sync engine built on top of `force` and `force-pubsub`.
 
@@ -384,20 +384,7 @@ All handlers share a common `Session<A>` (via `Arc`) containing the HTTP client,
 
 For the sync layer, see [`crates/force-sync`](crates/force-sync) and its design notes in [`docs/adr/026-force-sync-crate.md`](docs/adr/026-force-sync-crate.md).
 
-Architectural decisions are documented in [`docs/adr/`](docs/adr/):
-
-| ADR | Decision |
-|-----|----------|
-| [001](docs/adr/001-workspace-structure.md) | Workspace structure and module organization |
-| [002](docs/adr/002-authentication-strategy.md) | Authentication trait design and flow support |
-| [003](docs/adr/003-error-handling.md) | Error hierarchy with thiserror |
-| [004](docs/adr/004-feature-gates.md) | Feature flag strategy for API surfaces |
-| [005](docs/adr/005-compile-time-auth-safety.md) | Compile-time auth safety with phantom types |
-| [006](docs/adr/006-handler-pattern.md) | Handler pattern for API organization |
-| [007](docs/adr/007-rest-api-design.md) | REST API design decisions |
-| [019](docs/adr/019-tooling-api-design.md) | RestOperation trait and Tooling API |
-| [020](docs/adr/020-ui-api-design.md) | UI API handler design |
-| [021](docs/adr/021-graphql-api-design.md) | GraphQL API error handling strategy |
+Architectural decisions are documented in [`docs/adr/`](docs/adr/); see the [ADR index](docs/adr/README.md) for the full list. What's planned next is in the [roadmap](docs/ROADMAP.md).
 
 ## Testing
 
