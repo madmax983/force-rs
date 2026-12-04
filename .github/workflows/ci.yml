@@ -143,8 +143,19 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request'
     strategy:
+      fail-fast: false
       matrix:
-        rust: [stable, nightly]
+        include:
+          - rust: stable
+            all_features_args: "--workspace --all-features"
+          # autumn-harvest (force-sync `durable`) hits an E0275 trait-solver
+          # overflow on current nightly (rustc 1.102, 2026-11/12) in every
+          # published version, 0.7 through 0.11. Nightly keeps covering the
+          # rest of the workspace with all features; force-sync itself still
+          # runs on nightly with default features, and `durable` stays fully
+          # covered on stable. Drop the exclude once nightly builds it again.
+          - rust: nightly
+            all_features_args: "--workspace --all-features --exclude force-sync"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -166,16 +177,17 @@ jobs:
         run: cargo test --workspace
 
       - name: Run tests (all features)
-        run: cargo test --workspace --all-features -- --test-threads=1
+        run: cargo test ${{ matrix.all_features_args }} -- --test-threads=1
 
       - name: Run doc tests
-        run: cargo test --workspace --doc --all-features
+        run: cargo test ${{ matrix.all_features_args }} --doc
 
   cross-platform:
     name: Cross-Platform Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     if: github.event_name != 'pull_request'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest

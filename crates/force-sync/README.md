@@ -52,7 +52,7 @@ The opt-in `durable` feature runs the same pipeline on
 durable workflow engine. See [ADR-036](../../docs/adr/036-durable-sync-on-autumn-harvest.md).
 
 ```toml
-force-sync = { version = "0.5", features = ["durable"] }
+force-sync = { version = "0.6", features = ["durable"] }
 ```
 
 ```rust,ignore

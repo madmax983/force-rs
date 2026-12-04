@@ -168,6 +168,17 @@ UPGRADE_CLIENT_STUB = """
     let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 """
 UPGRADE_FRAGMENT_PREAMBLES: dict[str, str] = {
+    "upgrade_jiff_timestamps": """
+        let token = force::auth::AccessToken::from_response(force::auth::TokenResponse {
+            access_token: "stub-token".to_string().into(),
+            instance_url: "https://example.my.salesforce.com".to_string(),
+            token_type: "Bearer".to_string(),
+            issued_at: "1704067200000".to_string(),
+            signature: String::new(),
+            expires_in: Some(7200),
+            refresh_token: None,
+        });
+    """,
     "upgrade_org_limits": UPGRADE_CLIENT_STUB,
     "upgrade_object_infos": UPGRADE_CLIENT_STUB,
     "upgrade_query_raw": UPGRADE_CLIENT_STUB
