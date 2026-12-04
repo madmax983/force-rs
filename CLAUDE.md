@@ -8,10 +8,11 @@
 
 ## Project Status
 
-**v0.5.0 released** (2026-10-28) - REST, Bulk 2.0, Composite, Tooling, UI, GraphQL, Data Cloud, Apex REST,
-CPQ, Consent, Agentforce (Models + Agent API), Account Engagement, Analytics, and SOAP Partner API surfaces
-are implemented and live-contract tested. See the [Feature Roadmap](#feature-roadmap) below for what's still
-open and [CHANGELOG.md](CHANGELOG.md) for release history.
+**v0.6.0** (December 2026) - REST, Files, Bulk 2.0, Composite, Tooling, UI, GraphQL, Data Cloud, Apex REST,
+CPQ, Consent, Agentforce (Models + Agent API), Account Engagement, Analytics, SOAP Partner and API Catalog
+surfaces are implemented and live-contract tested, plus the `force-pubsub`, `force-sync` (with durable mode),
+`force-lake` and `force-marketingcloud` sibling crates. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next and
+[CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Architecture Overview
 
@@ -26,7 +27,7 @@ graph TB
         AT[Authenticator Trait]
         CC[ClientCredentials]
         JWT[JWT Bearer]
-        SAML[SAML Bearer]
+        AC[Auth Code + PKCE]
         TM[TokenManager]
     end
 
@@ -46,22 +47,24 @@ graph TB
 
     subgraph "API Surfaces (Feature-Gated)"
         REST[REST API]
-        BULK[Bulk API]
+        BULK[Bulk API 2.0]
         COMP[Composite]
         TOOL[Tooling API]
-        META[Metadata API]
-        GQL[GraphQL]
-        PS[Pub/Sub API]
-        STRM[Streaming API]
-        ANAL[Analytics]
-        CONN[Connect API]
-        APEX[Apex REST]
         UI[UI API]
-        SOAP[SOAP API]
+        GQL[GraphQL]
+        APEX[Apex REST + CPQ]
+        DC[Data Cloud]
+        AF[Agentforce]
+        ANAL[Analytics]
+        AE[Account Engagement]
+        SOAP[SOAP Partner]
     end
 
     FC --> AT
     FCB --> FC
+    AT --> CC
+    AT --> JWT
+    AT --> AC
     AT --> TM
     TM --> HTTP
     HTTP --> MW
@@ -114,7 +117,6 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
-- `pub_sub` - gRPC Pub/Sub API (separate `force-pubsub` crate)
 
 ### 2. Compile-Time Auth Safety (Phantom Type State Pattern)
 The builder uses phantom types to enforce authentication at compile time:
@@ -411,188 +413,11 @@ use force::testing::{MockForceClient, MockAuthenticator};
 
 ## Feature Roadmap
 
-### Phase 1: Foundation ✓ COMPLETE
-- [x] Workspace structure with lints
-- [x] Core types (SalesforceId, ApiVersion)
-- [x] Error hierarchy with thiserror
-- [x] Authenticator trait
-- [x] AccessToken & TokenManager
-- [x] HTTP layer with reqwest
-- [x] ForceClient with compile-time auth safety
-
-### Phase 2: Core Auth Flows
-- [x] Client credentials flow (OAuth 2.0)
-- [x] JWT bearer flow (feature: jwt)
-- [x] Authorization Code + PKCE flow (feature: auth_code) - See [ADR-027](docs/adr/027-authorization-code-pkce-auth.md)
-  - [x] PKCE helpers (code_verifier generation, S256 code_challenge derivation)
-  - [x] Authorize URL builder (AuthorizeUrlBuilder)
-  - [x] Authorization code → token exchange (public + confidential clients)
-  - [x] Refresh token storage, rotation, and graceful fallback
-  - [x] Token revocation (/services/oauth2/revoke)
-- [x] Username-password flow (feature: username_password) - See [ADR-025](docs/adr/025-username-password-auth.md)
-  - [x] Password grant with security_token concatenation
-  - [x] Refresh token storage and rotation
-  - [x] Graceful fallback to re-auth on revoked tokens
-- [ ] SAML bearer flow (feature: jwt)
-- [x] Refresh token support (in UsernamePassword authenticator)
-
-### Phase 3: REST API (Default Feature) - COMPLETE
-- [x] RestHandler foundation
-- [x] Org Limits API (see `examples/org_limits.rs`)
-- [x] Query types (QueryResult, DynamicSObject)
-- [x] Query (SOQL) - See `examples/soql_query.rs`
-- [x] QueryMore (pagination)
-- [x] CRUD operations - See `examples/basic_crud.rs`
-  - [x] Create
-  - [x] Read (Get)
-  - [x] Update
-  - [x] Delete
-  - [x] Upsert
-- [x] Search (SOSL) - See `examples/search.rs`
-- [x] Describe (metadata) - See `examples/describe.rs`
-  - [x] Describe Global
-  - [x] Describe SObject
-
-### Phase 4: Advanced APIs
-- [x] Bulk API 2.0 (feature: bulk)
-- [x] Composite API (feature: composite)
-- [x] Tooling API (feature: tooling) - See [ADR-019](docs/adr/019-tooling-api-design.md)
-  - [x] `RestOperation` trait extraction (shared CRUD/Query/Describe)
-  - [x] Execute Anonymous Apex
-  - [x] Run Tests (sync + async)
-  - [x] Code Completions
-- [x] UI API (feature: ui) - See [ADR-020](docs/adr/020-ui-api-design.md)
-  - [x] Record CRUD + record-ui aggregation + defaults (8 endpoints)
-  - [x] Object metadata (2 endpoints)
-  - [x] Page layouts (1 endpoint)
-  - [x] List views (4 endpoints)
-  - [x] Record actions (1 endpoint)
-  - [x] Lookup type-ahead (2 endpoints)
-  - [x] Favorites CRUD (4 endpoints)
-- [x] GraphQL API (feature: graphql) - See [ADR-021](docs/adr/021-graphql-api-design.md)
-  - [x] GraphqlHandler with custom deserialization pipeline
-  - [x] query<T> (typed, errors-as-Result)
-  - [x] query_with_errors<T> (full envelope for partial success)
-  - [x] query_raw (convenience string → Value)
-  - [x] GraphqlRequest builder (new + with_variables + with_operation_name)
-  - [x] GraphqlErrorResponse → ForceError::GraphQL conversion
-- [x] Data Cloud REST Connect API (feature: data_cloud) - See [ADR-022](docs/adr/022-data-cloud-api-design.md)
-  - [x] DataCloudAuthenticator decorator (two-step token exchange)
-  - [x] DataCloudHandler with `ssot/` URL prefix
-  - [x] SQL Query endpoint (query_sql)
-  - [x] Builder integration (.with_data_cloud())
-- [x] Apex REST API (feature: apex_rest) - See [ADR-023](docs/adr/023-apex-rest-cpq-design.md)
-  - [x] ApexRestHandler with public GET/POST/PATCH/PUT/DELETE methods
-  - [x] `resolve_apex_rest_url` on Session (version-less URL construction)
-  - [x] Generic access to any `/services/apexrest/{path}` endpoint
-- [x] CPQ API (feature: cpq, depends on apex_rest) - See [ADR-023](docs/adr/023-apex-rest-cpq-design.md)
-  - [x] CpqHandler with ServiceRouter dispatch (POST + PATCH)
-  - [x] Quote lifecycle: read_quote, save_quote, calculate_quote, add_products
-  - [x] Product loading: load_product
-  - [x] Configuration: load_config, validate_config
-  - [x] Document generation: generate_document
-  - [x] Contract amendment: amend_contract
-  - [x] Typed models: QuoteModel, QuoteLineModel, ProductModel, ConfigurationModel
-  - [x] ServiceRouterRequest with double-serialized JSON envelope
-- [x] Consent & Portability API (feature: consent) - See [ADR-024](docs/adr/024-consent-portability-api-design.md)
-  - [x] ConsentHandler with consent + portability URL resolution
-  - [x] Consent reads: read_consent (single action), read_consent_multi (multiple actions)
-  - [x] Portability: request_portability, check_portability_status
-  - [x] Typed ConsentValue enum (Yes/No/Unknown) with fail-safe deserialization
-- [x] Agentforce Models API (feature: models) - See [ADR-028](docs/adr/028-agentforce-api-design.md)
-  - [x] ModelsHandler on fixed `api.salesforce.com` host with `with_host` override (Gov Cloud/testing)
-  - [x] generate_text (POST /einstein/platform/v1/models/{model}/generations)
-  - [x] generate_chat (POST .../chat-generations)
-  - [x] generate_embeddings (POST .../embeddings)
-  - [x] Required `x-sfdc-app-context` + `x-client-feature-id` headers
-  - [x] ModelName open newtype with common-model constants; permissive Trust Layer typing
-- [x] Agentforce Agent API (feature: agent_api) - See [ADR-028](docs/adr/028-agentforce-api-design.md)
-  - [x] AgentHandler on fixed `api.salesforce.com` host with `with_host` override
-  - [x] start_session + start_session_default (POST /einstein/ai-agent/v1/agents/{agentId}/sessions)
-  - [x] send_message + send_text (POST sessions/{sessionId}/messages)
-  - [x] end_session with `x-session-end-reason` header (DELETE sessions/{sessionId}, 204)
-  - [x] Polymorphic AgentMessage (open String type), SessionEndReason enum
-  - [x] Streaming SSE endpoint (send_message_stream; size-limited decoder)
-- [x] Account Engagement (Pardot) API v5 (feature: account_engagement) - See [ADR-029](docs/adr/029-account-engagement-api-design.md)
-  - [x] AccountEngagementHandler on separate host (pi.pardot.com / pi.demo.pardot.com), env-derived + `with_host` override
-  - [x] Required `Pardot-Business-Unit-Id` header + `pardot_api` scope; mandatory `fields` param
-  - [x] Prospects (full CRUD)
-  - [x] Lists + List Memberships (full CRUD)
-  - [x] Campaigns (query/get/create)
-  - [x] Custom Fields (full CRUD)
-  - [x] Forms (query/get/create/delete)
-  - [x] Emails (query/get/send)
-  - [x] Generic escape hatch (get_raw/post_raw/patch_raw/delete_raw) for un-modeled objects
-  - [x] QueryResponse<T> pagination envelope; integer IDs; errors surface as ForceError::Http
-- [x] Reports & Dashboards REST API (feature: analytics) - See [ADR-031](docs/adr/031-reports-dashboards-api-design.md)
-  - [x] AnalyticsHandler with `analytics/` URL resolution (one gate for reports + dashboards)
-  - [x] Report runs: run_report, run_report_with_metadata, query_report (ad-hoc)
-  - [x] Async instances: run_report_async(_with_metadata), list/get/delete_report_instance
-  - [x] Report metadata: describe_report, list_reports, list_report_types, describe_report_type
-  - [x] Dashboards: list_dashboards, describe_dashboard, get_dashboard_results, refresh_dashboard, get_dashboard_status
-  - [x] Typed core (ReportResults/factMap/groupings/ReportMetadata) with serde_json::Value escape hatches
-  - [x] Round-trip ReportMetadata + fail-safe ReportFormat/InstanceStatus/FilterOperator enums
-
-### Phase 5: Specialized Features
-- [ ] Pub/Sub API via gRPC (feature: pub_sub)
-- [ ] Streaming API (feature: streaming)
-- [x] SOAP Partner API (feature: soap) - See [ADR-032](docs/adr/032-soap-api-design.md)
-  - [x] Untyped generic `SObject` model (Partner WSDL; no per-org codegen)
-  - [x] CRUD: create, update, upsert (external-id), delete, retrieve
-  - [x] Query: query, query_more, query_all, search (SOSL)
-  - [x] Describe: describe_sobject, describe_sobjects, describe_global
-  - [x] Serde-typed convenience layer over the generic `SObject` (`*_typed::<T>`): `query_typed` (auto-paginates), `query_typed_page`/`query_more_typed_page`, `retrieve_typed` (`Vec<Option<T>>`), `create_typed`/`update_typed`/`upsert_typed`; stringly-typed fields, null → `fieldsToNull`
-  - [x] Utility: get_user_info, get_server_timestamp
-  - [x] OAuth token reused in `SessionHeader` (no `login()`; retiring Summer '27)
-  - [x] `SoapFault` → `ForceError::Soap`; per-record errors in result structs
-  - [x] `INVALID_SESSION_ID` (HTTP 500) manual refresh-and-retry once
-  - [x] quick-xml parsing on patched 0.41.0 (RUSTSEC-2026-0194/0195)
-  - [ ] merge, convert_lead, set_password, nested relationship records (follow-ups)
-- [x] Marketing Cloud Engagement REST API (sibling crate: `force-marketingcloud`) - See [ADR-034](docs/adr/034-marketing-cloud-engagement-crate.md)
-  - [x] Installed-Package server-to-server (JSON client credentials) auth
-  - [x] Proactive, per-business-unit (MID) token cache with single-flight refresh
-  - [x] Transactional Messaging (email/SMS send + status)
-  - [x] Content Builder Assets (create/get/update/delete/list)
-  - [x] Contacts (create, delete by key)
-  - [x] Data Extensions (sync rowset upsert, async insert, row query)
-  - [x] Journeys / Interaction (list, fire entry event)
-  - [x] Raw escape hatch; SOAP deferred as a follow-up
-
-### Phase 6: Analytics Sink (force-lake crate) - See [ADR-030](docs/adr/030-force-lake-crate.md)
-- [x] Iceberg schema generator in `force` (feature: schema) - `generate_iceberg_schema`
-- [x] `force-lake` snapshot sink (Salesforce → S3 Tables / Apache Iceberg)
-  - [x] Describe → Iceberg + Arrow schema mapping (schema_map)
-  - [x] Arrow RecordBatch assembly from Bulk records (record_batch)
-  - [x] In-memory Parquet encoding (parquet_writer)
-  - [x] `LakeCatalog` trait with `MockCatalog` + `S3TablesCatalog`
-  - [x] `SnapshotSink` orchestration (append / full-partition overwrite)
-- [ ] CDC ingestion via force-pubsub (documented follow-up)
-- [ ] Row-level upsert via Athena `MERGE` (documented follow-up)
-
-### Phase 6b: Durable sync (force-sync `durable` feature) - See [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md)
-- [x] Apply split into prepare / execute / finalize phases (shared by both runtimes)
-- [x] `force_sync_apply` workflow per `sync_task` row (idempotent ID, per-record concurrency limit 1)
-- [x] Scheduled `force_sync_pump` (capture + dispatch) and `force_sync_reconcile`
-- [x] Configurable Salesforce retry policy carried in workflow history; exhausted retries fail the task
-- [x] Standalone `DurableSync::start` (core harvest worker + scheduler) and `DurableSync::register` for existing harvest apps
-- [x] Durable Salesforce CDC capture: one `force_sync_cdc_stream` workflow per stream (bounded, heartbeated capture windows from the checkpoint, continue-as-new), kept running by the `force_sync_cdc_supervisor` schedule
-  - [x] `CdcSource` trait (implemented for `PubSubHandler`), `CdcStream`, `capture_cdc_window` / `SyncEngine::run_cdc_window`
-  - [x] Poison CDC events quarantined to `sync_dead_letter` with the checkpoint advanced in the same transaction
-  - [x] Sparse update/delete events resolved by record ID (`sync_salesforce_record` map, then `sync_link`); unchanged nulls dropped - See [ADR-037](docs/adr/037-cdc-sparse-change-events.md)
-  - [x] Live CDC contract test (`force-sync/tests/live_cdc.rs`, tier `SF_SYNC_CDC=1`)
-- [x] Multi-shard harvest placement: `DurableSync::new_sharded(engine, ShardedDbPool, ShardRouter)`, router-picked shard per workflow ID, worker and scheduler across every shard, `harvest_sharded_pool` helper
-
-### Phase 7: Winter '27 (API v68.0) - See [ADR-035](docs/adr/035-winter-27-v68-adoption.md)
-- [x] Default API version v68.0; `release_name()`; opt-in `latest` alias
-- [x] REST Versions resource (`versions`, `highest_version`)
-- [x] Bulk 2.0 `refresh` + `consentImport` operations
-- [x] Tooling `apexCompileResults`, `symbols` (Beta), Test Discovery with `testLevel` gate
-- [x] GraphQL `lookupValues`; `operationName` wire fix
-- [x] SOQL `FORMULA()` builder (Beta)
-- [x] API Catalog MCP server registry (feature: api_catalog)
-- [x] DPoP fail-fast guard
-- [ ] Full DPoP support (follow-up)
-- [ ] Data Cloud Query Connect (`ssot/query-sql`) (follow-up)
+The roadmap lives in [docs/ROADMAP.md](docs/ROADMAP.md): a summary of what shipped, a ranked
+list of what's next, and what is not planned. Usage docs for each shipped surface are in
+[docs/guide/surfaces/](docs/guide/surfaces/README.md), and design specs for unbuilt work are in
+[docs/vantage/](docs/vantage/README.md). When a feature ships, move it from "Next" to "Shipped"
+in the roadmap in the same PR.
 
 ## Configuration
 
@@ -773,8 +598,9 @@ async fn main() -> anyhow::Result<()> {
 ## Related Projects
 
 Sibling crates in this workspace:
-- **force-pubsub** - Salesforce Pub/Sub API (gRPC) client
-- **force-sync** - Postgres-first bidirectional Salesforce/Postgres sync engine
+- **force-pubsub** - Salesforce Pub/Sub API (gRPC) client (see [ADR-018](docs/adr/018-force-pubsub-crate.md))
+- **force-sync** - Correctness-first bidirectional Salesforce ↔ Postgres sync engine (see [ADR-026](docs/adr/026-force-sync-crate.md)). Feature `durable` runs it as autumn-harvest workflows (see [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md))
+- **force-lake** - One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink (see [ADR-030](docs/adr/030-force-lake-crate.md))
 - **force-marketingcloud** - Standalone Salesforce Marketing Cloud Engagement REST API client (see [ADR-034](docs/adr/034-marketing-cloud-engagement-crate.md))
 
 This crate integrates with the Mark's Rust ecosystem:
@@ -782,40 +608,47 @@ This crate integrates with the Mark's Rust ecosystem:
 - **vangoh** - AI-native CRM built on AletheiaDB
 - **thorp** - Quant trading platform using Salesforce data
 
-Sibling workspace crates:
-- **force-pubsub** - Salesforce Pub/Sub API (gRPC) client
-- **force-sync** - Correctness-first bidirectional Salesforce ↔ Postgres sync engine (see [ADR-026](docs/adr/026-force-sync-crate.md)). Feature `durable` runs it as autumn-harvest workflows (see [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md))
-- **force-lake** - One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink (see [ADR-030](docs/adr/030-force-lake-crate.md))
-
 ## ADRs (Architecture Decision Records)
 
-Significant architectural decisions are documented in `docs/adr/`:
-- [ADR-001](docs/adr/001-workspace-structure.md) - Workspace structure and module organization
-- [ADR-002](docs/adr/002-authentication-strategy.md) - Authentication trait design and flow support
-- [ADR-003](docs/adr/003-error-handling.md) - Error hierarchy with thiserror
-- [ADR-004](docs/adr/004-feature-gates.md) - Feature flag strategy for API surfaces
-- [ADR-005](docs/adr/005-compile-time-auth-safety.md) - Compile-time authentication safety with phantom types
-- [ADR-006](docs/adr/006-handler-pattern.md) - Handler pattern for API organization
-- [ADR-007](docs/adr/007-rest-api-design.md) - REST API design decisions and type patterns
-- [ADR-019](docs/adr/019-tooling-api-design.md) - RestOperation trait and Tooling API design
-- [ADR-020](docs/adr/020-ui-api-design.md) - UI API handler design (separate from RestOperation)
-- [ADR-021](docs/adr/021-graphql-api-design.md) - GraphQL API error handling and dual query API design
-- [ADR-022](docs/adr/022-data-cloud-api-design.md) - Data Cloud API decorator authenticator and token exchange design
-- [ADR-023](docs/adr/023-apex-rest-cpq-design.md) - Apex REST and CPQ API layered design
-- [ADR-025](docs/adr/025-username-password-auth.md) - Username-password authentication with refresh token support
-- [ADR-026](docs/adr/026-force-sync-crate.md) - Postgres-first bidirectional sync engine (force-sync crate)
-- [ADR-027](docs/adr/027-authorization-code-pkce-auth.md) - OAuth 2.0 Authorization Code flow with PKCE
-- [ADR-028](docs/adr/028-agentforce-api-design.md) - Agentforce Models + Agent API design (api.salesforce.com host, permissive typing)
-- [ADR-030](docs/adr/030-force-lake-crate.md) - Salesforce → Iceberg analytics snapshot sink (force-lake crate)
-- [ADR-029](docs/adr/029-account-engagement-api-design.md) - Account Engagement (Pardot) API v5 separate-host design
-- [ADR-031](docs/adr/031-reports-dashboards-api-design.md) - Reports & Dashboards (Analytics) API handler design
-- [ADR-033](docs/adr/033-live-contract-test-harness.md) - Tiered, env-gated live-contract test harness
-- [ADR-034](docs/adr/034-marketing-cloud-engagement-crate.md) - Standalone `force-marketingcloud` crate for Marketing Cloud Engagement
-- [ADR-032](docs/adr/032-soap-api-design.md) - SOAP Partner API design (untyped generic client, OAuth in SessionHeader, INVALID_SESSION retry)
-- [ADR-035](docs/adr/035-winter-27-v68-adoption.md) - Winter '27 (API v68.0) adoption (v68 default, latest alias, new surfaces, DPoP guard)
-- [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md) - Durable force-sync on autumn-harvest (feature `durable`: per-task apply workflows, scheduled pump/reconcile)
-- [ADR-037](docs/adr/037-cdc-sparse-change-events.md) - Sparse Salesforce change events in force-sync capture (record-ID key resolution, null stripping)
-- [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing unmaintained chrono (`Timestamp`/`SignedDuration` in public APIs, Postgres via `SystemTime`)
+Significant architectural decisions are documented in `docs/adr/` (index: [docs/adr/README.md](docs/adr/README.md)):
+- [ADR-001](docs/adr/001-workspace-structure.md) - Workspace Structure and Module Organization
+- [ADR-002](docs/adr/002-authentication-strategy.md) - Authentication Strategy and Trait Design
+- [ADR-003](docs/adr/003-error-handling.md) - Error Handling Strategy with thiserror
+- [ADR-004](docs/adr/004-feature-gates.md) - Feature Flag Strategy for API Surfaces
+- [ADR-005](docs/adr/005-compile-time-auth-safety.md) - Compile-Time Auth Safety with Phantom Types
+- [ADR-006](docs/adr/006-handler-pattern.md) - Handler Pattern for API Operations
+- [ADR-007](docs/adr/007-rest-api-design.md) - REST API Design Decisions
+- [ADR-008](docs/adr/008-bulk-api-design.md) - Bulk API 2.0 Design Decisions
+- [ADR-009](docs/adr/009-decouple-storage-from-core.md) - Decouple Storage from Core (Superseded)
+- [ADR-010](docs/adr/010-internal-shared-state.md) - Internal Shared State Pattern
+- [ADR-011](docs/adr/011-remove-pub-sub-support.md) - Remove Pub/Sub Support
+- [ADR-012](docs/adr/012-http-layer-refactoring.md) - HTTP Layer Refactoring & Observability
+- [ADR-013](docs/adr/013-rename-inner-to-session.md) - Rename Inner to Session
+- [ADR-014](docs/adr/014-query-plan-support.md) - Query Plan Support
+- [ADR-015](docs/adr/015-merge-storage-into-auth.md) - Merge Storage Logic into Auth
+- [ADR-016](docs/adr/016-isolate-auth-types.md) - Isolate Auth Types
+- [ADR-017](docs/adr/017-decomposed-rest-api.md) - Decomposed REST API Module
+- [ADR-018](docs/adr/018-force-pubsub-crate.md) - Implement Pub/Sub as a Separate Workspace Crate
+- [ADR-019](docs/adr/019-tooling-api-design.md) - RestOperation Trait and Tooling API Design
+- [ADR-020](docs/adr/020-ui-api-design.md) - UI API Design
+- [ADR-021](docs/adr/021-graphql-api-design.md) - GraphQL API Design
+- [ADR-022](docs/adr/022-data-cloud-api-design.md) - Data Cloud API Design
+- [ADR-023](docs/adr/023-apex-rest-cpq-design.md) - Apex REST and CPQ API Design
+- [ADR-024](docs/adr/024-consent-portability-api-design.md) - Consent & Portability API Design
+- [ADR-025](docs/adr/025-username-password-auth.md) - Username-Password Authentication Flow
+- [ADR-026](docs/adr/026-force-sync-crate.md) - Create `force-sync` as a Postgres-First Sync Engine
+- [ADR-027](docs/adr/027-authorization-code-pkce-auth.md) - OAuth 2.0 Authorization Code Flow with PKCE
+- [ADR-028](docs/adr/028-agentforce-api-design.md) - Agentforce API Design (Models + Agent)
+- [ADR-029](docs/adr/029-account-engagement-api-design.md) - Account Engagement (Pardot) API v5 Design
+- [ADR-030](docs/adr/030-force-lake-crate.md) - Create `force-lake` as a Salesforce → Iceberg Snapshot Sink
+- [ADR-031](docs/adr/031-reports-dashboards-api-design.md) - Reports & Dashboards (Analytics) API Design
+- [ADR-032](docs/adr/032-soap-api-design.md) - SOAP API Design
+- [ADR-033](docs/adr/033-live-contract-test-harness.md) - Tiered, Env-Gated Live-Contract Test Harness
+- [ADR-034](docs/adr/034-marketing-cloud-engagement-crate.md) - Create `force-marketingcloud` as a Standalone Engagement Crate
+- [ADR-035](docs/adr/035-winter-27-v68-adoption.md) - Winter '27 (API v68.0) Adoption
+- [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md) - Durable force-sync on autumn-harvest
+- [ADR-037](docs/adr/037-cdc-sparse-change-events.md) - Sparse Salesforce change events in force-sync capture
+- [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing chrono
 
 ## Contributing
 

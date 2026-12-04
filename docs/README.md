@@ -8,6 +8,10 @@ This directory contains the operator's guide, architecture records, operational 
   crate, choose an auth flow, use each API surface, and operate/test/release against
   live Salesforce orgs. Start here for task-oriented "how do I..." questions.
 
+## Roadmap
+
+- [`ROADMAP.md`](ROADMAP.md): what shipped, what's next (ranked), and what is not planned
+
 ## Architecture
 
 - [`architecture.md`](architecture.md): C4 context/component diagrams of the crate's internal structure
