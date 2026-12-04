@@ -65,7 +65,7 @@ and the [upgrade guide](docs/guide/06-upgrading.md) for a fix for each breaking 
 ### Changed
 
 #### workspace
-- The nightly CI job runs the all-features tests without `force-sync`, because autumn-harvest (`durable`) does not compile on current nightly (E0275 trait overflow, in every release through 0.11). Stable still runs everything, including `durable`. The CI matrices no longer cancel sibling jobs when one fails.
+- The nightly CI job tests the workspace without `force-sync`, because autumn-harvest (`durable`, and a `force-sync` dev-dependency) does not compile on current nightly (E0275 trait overflow, in every release through 0.11). Stable still runs everything, including `durable`. The CI matrices no longer cancel sibling jobs when one fails.
 
 #### `force-sync`
 - `SyncEngine::run_apply_once` now runs the same prepare / execute / finalize phases as the durable runtime. Task states and error messages are unchanged.
