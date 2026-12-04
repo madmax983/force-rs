@@ -15,7 +15,13 @@ fn ensure_crypto_provider() {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
         // Ignore the error: another provider may already be installed, which is fine.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // rustls 0.23.48 deprecates the `ring` provider because it has no
+        // post-quantum key exchange. It still works, and switching force-pubsub
+        // to `aws-lc-rs` would add a C/CMake build dependency for every user,
+        // so keep `ring` here until that trade-off is made deliberately.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
     });
 }
 

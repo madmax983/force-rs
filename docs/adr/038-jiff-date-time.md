@@ -43,15 +43,21 @@ own crates.
   saturates on an out-of-range buffer and does not panic.
 - **Postgres.** `postgres-types` supports jiff 0.1/0.2 but not 1.x. force-sync
   binds and reads `timestamptz` through a crate-private `PgTimestamp` newtype
-  whose `ToSql`/`FromSql` delegate to `std::time::SystemTime`, which
-  `postgres-types` supports natively. The wire format and microsecond precision
-  are unchanged. tokio-postgres no longer enables `with-chrono-0_4`.
+  whose `ToSql`/`FromSql` encode the binary wire format directly: a big-endian
+  `i64` of microseconds since 2000-01-01, with checked arithmetic. The wire
+  format and microsecond precision are unchanged, and sub-microsecond values
+  truncate toward the Postgres epoch, as `postgres-types` does.
+  tokio-postgres no longer enables `with-chrono-0_4`.
+  - A first version delegated to `std::time::SystemTime`, which
+    `postgres-types` supports natively. `SystemTime`'s range is
+    platform-specific, and on Windows `postgres-types` panics while decoding
+    Postgres `infinity` into one, so the bridge owns the encoding instead.
 
 ```mermaid
 graph LR
     SF["Salesforce JSON/XML<br/>2024-01-15T10:30:00.000+0000"] -->|"parse::&lt;Timestamp&gt;()"| TS[jiff::Timestamp]
-    TS -->|"PgTimestamp (via SystemTime)"| PG[(Postgres timestamptz)]
-    PG -->|"PgTimestamp (via SystemTime)"| TS
+    TS -->|"PgTimestamp (i64 µs since 2000-01-01)"| PG[(Postgres timestamptz)]
+    PG -->|"PgTimestamp (i64 µs since 2000-01-01)"| TS
     TS -->|"as_microsecond()"| ARROW[Arrow Timestamp µs]
 ```
 

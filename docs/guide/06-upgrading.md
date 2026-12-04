@@ -4,6 +4,52 @@ Guide for upgrading between `force` releases: what breaks and the minimal
 before/after fix, so upgrading is a search-and-replace instead of an
 archaeology dig through [CHANGELOG.md](../../CHANGELOG.md).
 
+## 0.5 → 0.6 (jiff, durable sync)
+
+See [ADR-038](../adr/038-jiff-date-time.md) and the CHANGELOG `Breaking` list.
+
+### 1. `chrono` → `jiff`
+
+Public times are `jiff::Timestamp`, not `chrono::DateTime<Utc>`:
+`AccessToken::issued_at`/`expires_at`,
+`force_marketingcloud::AccessToken::hard_expires_at`,
+`SoapHandler::get_server_timestamp`, and in `force-sync`
+`ChangeEnvelope::new`/`observed_at`, `LeasedTask::lease_until` and the
+`next_attempt_at` argument of `PgStore::retry_task*`. Durations are
+`jiff::SignedDuration`. `force`, `force-marketingcloud` and `force-sync`
+re-export `jiff`, so `use force::jiff::Timestamp;` needs no new dependency.
+
+Before (0.5):
+
+```rust,ignore
+let at: Option<chrono::DateTime<chrono::Utc>> = token.expires_at();
+let soon = token.is_expired_with_buffer(chrono::Duration::seconds(60));
+```
+
+After (0.6):
+
+<!-- onramp-fragment: upgrade_jiff_timestamps -->
+```rust
+use force::jiff::{SignedDuration, Timestamp};
+let at: Option<Timestamp> = token.expires_at();
+let soon = token.is_expired_with_buffer(SignedDuration::from_secs(60));
+println!("expires at {at:?}, expiring soon: {soon}");
+```
+
+`Utc::now()` becomes `Timestamp::now()`, and RFC 3339 strings parse with
+`s.parse::<Timestamp>()`.
+
+### 2. `PubSubEvent::KeepAlive` has a field
+
+`force-pubsub`'s keepalive now carries `latest_replay_id`. Match it as
+`PubSubEvent::KeepAlive { .. }`, or store the replay ID to resume a quiet
+channel with no gap.
+
+### 3. force-sync `durable` needs Rust 1.88+
+
+The new opt-in `durable` feature follows the autumn-harvest MSRV. Builds
+without it are unaffected.
+
 ## 0.4 → 0.5 (Winter '27, API v68.0)
 
 See [ADR-035](../adr/035-winter-27-v68-adoption.md) and the CHANGELOG `Breaking` list.
