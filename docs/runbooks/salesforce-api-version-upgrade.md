@@ -30,6 +30,17 @@ Upgrade supported Salesforce API versions with controlled compatibility and rele
    - deprecation timelines
 6. Release according to semver policy.
 
+## Retired versions
+
+Salesforce answers every request against a retired API version with HTTP 410
+GONE. `force` returns `HttpError::ApiVersionRetired { api_version, .. }` when the
+request URL's version is below `ApiVersion::MIN_SUPPORTED`
+(`ForceError::is_api_version_retired()` checks for it). A 410 at a supported
+version means a retired or removed resource and stays `HttpError::StatusError`.
+When raising `MIN_SUPPORTED`, versions below the new floor start mapping to the
+typed error. Salesforce schedule: v31.0–v40.0 unsupported in Summer '27,
+retired in Summer '28.
+
 ## Rollback
 
 - Revert version support update.
