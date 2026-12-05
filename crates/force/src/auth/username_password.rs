@@ -1,8 +1,8 @@
 //! OAuth 2.0 Username-Password Flow implementation.
 //!
-//! **This flow is deprecated by Salesforce.** Prefer JWT Bearer (`jwt` feature)
-//! or Client Credentials for new integrations. This flow is provided for
-//! backward compatibility with orgs that still require it.
+//! **Salesforce deprecated this flow.** Use it only for orgs that still require
+//! it; new integrations should use JWT Bearer (`jwt` feature) or Client
+//! Credentials.
 //!
 //! **Retirement:** Salesforce retires this flow for connected apps on
 //! 2027-02-20. Orgs created in Summer '26 or later already block it. External
@@ -10,9 +10,8 @@
 //!
 //! # OAuth 2.0 Resource Owner Password Credentials Flow
 //!
-//! The username-password flow authenticates using a user's credentials directly.
-//! Unlike Client Credentials, this flow runs in the context of a specific user
-//! and may return a refresh token.
+//! Authenticates with a user's own credentials, so it runs as that user and may
+//! return a refresh token.
 //!
 //! ## Flow Overview
 //!
@@ -25,10 +24,10 @@
 //!
 //! ## Security Considerations
 //!
-//! - The security token must be appended to the password unless the caller's
-//!   IP is whitelisted in the Connected App's IP restrictions.
-//! - Refresh tokens should be treated as sensitive credentials.
-//! - This flow exposes the user's password to the client application.
+//! - The security token must be appended to the password unless the Connected
+//!   App's IP restrictions allowlist the caller.
+//! - Treat refresh tokens as secrets.
+//! - The client application sees the user's password.
 //!
 //! # Examples
 //!
