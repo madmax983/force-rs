@@ -1,0 +1,127 @@
+# Auth flows
+
+Each flow is an `Authenticator`. Pass it to `.authenticate(auth)`. A `TokenManager`
+caches the token, refreshes it 60 s before expiry, and refreshes once on a 401.
+
+| Caller | Flow | Feature |
+|---|---|---|
+| Server-to-server | `ClientCredentials` | none |
+| Backend with an X.509 cert, acts as a user | `JwtBearerFlow` | `jwt` |
+| Human in a browser, CLI or desktop app | `AuthorizationCode` + PKCE | `auth_code` |
+| Legacy org only (retired 2027-02-20) | `UsernamePassword` | `username_password` |
+| Data Cloud SQL | `.with_data_cloud(..)` on top of any flow | `data_cloud` |
+| Agentforce | `ClientCredentials` from an External Client App | none |
+
+## Client credentials
+
+```rust
+use force::auth::ClientCredentials;
+use force::client::ForceClientBuilder;
+
+let auth = ClientCredentials::new_my_domain(client_id, client_secret, "https://my-org.my.salesforce.com");
+// Also: new(id, secret, token_url), new_production(id, secret), new_sandbox(id, secret).
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+The app needs the Client Credentials flow on and a Run As user. No refresh token:
+expiry re-authenticates.
+
+## JWT bearer (`jwt`)
+
+```rust
+use force::auth::JwtBearerFlow;
+use force::client::ForceClientBuilder;
+
+let private_key = std::fs::read_to_string("server.key")?;
+let auth = JwtBearerFlow::new_production(client_id, "user@example.com", private_key)?;
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+`new*` parses the PEM at once and returns `Result`. The user must be
+pre-authorized on the app.
+
+## Authorization code + PKCE (`auth_code`)
+
+```rust
+use force::auth::{AuthorizationCode, AuthorizeUrlBuilder, PkceChallenge};
+use force::client::ForceClientBuilder;
+
+// 1. Send the user to this URL.
+let pkce = PkceChallenge::generate();
+let authorize_url = AuthorizeUrlBuilder::new(&login_url, &client_id, &redirect_uri, &pkce)
+    .scope("api")
+    .scope("refresh_token") // without it, every expiry needs a new login
+    .state("opaque-state")
+    .build();
+
+// 2. Salesforce redirects to redirect_uri?code=...
+// 3. Exchange the code. Use the same verifier as step 1.
+let auth = AuthorizationCode::new(
+    client_id,
+    Some(client_secret), // None for public clients
+    redirect_uri,
+    received_code,
+    pkce.verifier(),
+    token_url,
+);
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+The code is single use. If the callback runs in another process, store the
+verifier and rebuild it with `PkceChallenge::from_verifier(v)`.
+
+## Username-password (`username_password`)
+
+```rust
+use force::auth::UsernamePassword;
+use force::client::ForceClientBuilder;
+
+let auth = UsernamePassword::new_production(
+    client_id,
+    client_secret,
+    "user@example.com",
+    password,
+    security_token, // "" only if the IP is allow-listed
+);
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+Deprecated. Do not use it for new work.
+
+## Data Cloud (`data_cloud`)
+
+```rust
+use force::auth::{ClientCredentials, DataCloudConfig};
+use force::client::ForceClientBuilder;
+
+let client = ForceClientBuilder::new()
+    .authenticate(ClientCredentials::new_production(client_id, client_secret))
+    .with_data_cloud(DataCloudConfig::default()) // after .authenticate
+    .build()
+    .await?;
+let dc = client.data_cloud()?;
+```
+
+## Marketing Cloud (`force-marketingcloud` crate)
+
+```rust
+use force_marketingcloud::MarketingCloudClient;
+
+let mc = MarketingCloudClient::builder()
+    .tenant_subdomain("mc-tenant-subdomain")
+    .client_credentials(client_id, client_secret)
+    .account_id("510000000") // optional default MID
+    .build()?;
+```
+
+Installed Package credentials. Tokens last about 20 minutes, have no refresh token,
+and are cached for each MID.
+
+## Rules
+
+- Secrets become `SecretString` inside the authenticator. Pass `&str` or `String`.
+  Never log them.
+- Turn off "Require DPoP" on the app.
+- New connected apps need a Support request. Create an External Client App
+  instead. The credentials are the same.
+- Use the My Domain URL as the login host.

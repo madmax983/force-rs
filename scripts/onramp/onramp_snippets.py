@@ -75,6 +75,7 @@ DEFAULT_DOC_FILES = [
     REPO_ROOT / "README.md",
     REPO_ROOT / "docs" / "adr" / "004-feature-gates.md",
     REPO_ROOT / "docs" / "guide" / "01-getting-started.md",
+    REPO_ROOT / "skills" / "force-rs" / "SKILL.md",
 ]
 # Deliberately NOT included: docs/guide/surfaces/*.md. Those per-surface
 # reference pages use `force = { version = "...", ... }` / `"*"` as an

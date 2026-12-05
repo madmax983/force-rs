@@ -417,7 +417,8 @@ The roadmap lives in [docs/ROADMAP.md](docs/ROADMAP.md): a summary of what shipp
 list of what's next, and what is not planned. Usage docs for each shipped surface are in
 [docs/guide/surfaces/](docs/guide/surfaces/README.md), and design specs for unbuilt work are in
 [docs/vantage/](docs/vantage/README.md). When a feature ships, move it from "Next" to "Shipped"
-in the roadmap in the same PR.
+in the roadmap in the same PR. A new surface or feature also needs a row in the agent skill
+([skills/force-rs/SKILL.md](skills/force-rs/SKILL.md)); `scripts/onramp/check_skill.py` fails CI without it.
 
 ## Configuration
 

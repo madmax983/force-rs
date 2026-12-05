@@ -1,0 +1,177 @@
+---
+name: force-rs
+description: Write Rust code that calls Salesforce with the force-rs crates (force, force-pubsub, force-sync, force-lake, force-marketingcloud). Covers features, auth, client setup, API surfaces, errors and tests.
+---
+
+# force-rs
+
+Rust client for the Salesforce Platform APIs. One authenticated `ForceClient`, one
+feature-gated handler per API surface. Every snippet in this skill compiles in CI
+against the current crate (`scripts/onramp/check_skill.py`).
+
+## 1. Add the crate
+
+```toml
+[dependencies]
+force = { version = "0.6", features = ["rest", "bulk", "jwt"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+```
+
+- Default feature: `rest`. Enable only the surfaces you call. Feature list: §4.
+- `full` = common surfaces + `jwt` + `auth_code`. `all` = `full` + `schema`,
+  `data_utility`, `composite_graph`, `cpq`.
+- `username_password` and `mock` are in neither umbrella. Enable them by name.
+- MSRV 1.92, edition 2024. TLS is rustls (no OpenSSL).
+- Pub/Sub is not a `force` feature. Use the `force-pubsub` crate.
+
+## 2. Build a client
+
+```rust
+use force::api::RestOperation; // required for query/create/get/update/delete/describe
+use force::auth::ClientCredentials;
+use force::client::ForceClientBuilder;
+
+let auth = ClientCredentials::new_my_domain(
+    "client-id",
+    "client-secret",
+    "https://my-org.my.salesforce.com",
+);
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+- `build()` does not authenticate. Bad credentials fail on the first request.
+- `ForceClient` is `Arc`-backed. Clone it to share across tasks. Do not build one
+  per request.
+- Pick the flow: client credentials (server-to-server, no feature), `jwt` (cert,
+  act as a user), `auth_code` (interactive, PKCE). Details: [references/auth.md](references/auth.md).
+- Config is a plain struct, not a builder:
+
+```rust
+use force::client::ForceClientBuilder;
+use force::config::ClientConfig;
+
+let config = ClientConfig { api_version: "v68.0".to_string(), max_retries: 3, ..Default::default() };
+let client = ForceClientBuilder::new().config(config).authenticate(auth).build().await?;
+```
+
+## 3. Core REST patterns
+
+```rust
+use force::api::{RestOperation, SoqlQueryBuilder};
+use force::types::SalesforceId;
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Debug, Deserialize)]
+struct Account {
+    #[serde(rename = "Id")]
+    id: String,
+    #[serde(rename = "Name")]
+    name: String,
+}
+
+// Typed query. Use serde_json::Value or force::types::DynamicSObject for dynamic rows.
+let page = client.rest().query::<Account>("SELECT Id, Name FROM Account LIMIT 10").await?;
+
+// Every page, fetched lazily.
+let mut rows = client.rest().query_stream::<Account>("SELECT Id, Name FROM Account");
+while let Some(account) = rows.next().await? {
+    println!("{} {}", account.id, account.name);
+}
+
+// Untrusted input: build the query, never format! it in.
+let soql = SoqlQueryBuilder::new()
+    .select(&["Id", "Name"])
+    .from("Account")
+    .where_eq("Name", user_input) // escapes the value
+    .build();
+let found = client.rest().query::<Account>(&soql).await?;
+
+// CRUD. Record ids are SalesforceId, not &str.
+let created = client.rest().create("Account", &json!({ "Name": "Acme" })).await?;
+let id: SalesforceId = created.id.ok_or_else(|| anyhow::anyhow!("create failed"))?;
+let record = client.rest().get("Account", &id).await?;
+client.rest().update("Account", &id, &json!({ "Industry": "Software" })).await?;
+client.rest().delete("Account", &id).await?;
+client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acme" })).await?;
+```
+
+## 4. Surfaces
+
+| Surface | Feature | Accessor | Watch out |
+|---|---|---|---|
+| REST | `rest` | `client.rest()` | Import `RestOperation`. |
+| Files | `files` | `client.files()` | Upload returns a ContentVersion id. Link the ContentDocument id. |
+| Tooling | `tooling` | `client.tooling()` | Same `RestOperation` methods, under `/tooling/`. Independent of `rest`. |
+| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. |
+| Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
+| Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
+| UI | `ui` | `client.ui()` | Layout-aware. Create and update take typed `*Input` structs. |
+| GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. |
+| Data Cloud | `data_cloud` | `client.data_cloud()?` | Needs `.with_data_cloud(..)` on the builder. Returns `Result`. |
+| Apex REST | `apex_rest` | `client.apex_rest()` | Paths are relative to `/services/apexrest/`. |
+| CPQ | `cpq` | `client.cpq()` | Read, then calculate, then save. Pass the whole model back. |
+| Consent | `consent` | `client.consent()` | Results are keyed by record id. |
+| Analytics | `analytics` | `client.analytics()` | Grand total is `fact_map["T!T"]`. Big reports: use `run_report_async`. |
+| Account Engagement | `account_engagement` | `client.account_engagement(bu_id)` | Pardot host, not the org. `fields` is required. Ids are integers. |
+| SOAP | `soap` | `client.soap()` | Per-record failures are `Ok` with `success == false`. |
+| API Catalog | `api_catalog` | `client.api_catalog()` | v68.0+. |
+| Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |
+| Agent API | `agent_api` | `client.agents()` | Same host and app rule. Increase the sequence id by 1 for each message. |
+| Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. |
+| Schema | `schema` | `force::schema::*` | Generates Rust structs, SQL DDL, Iceberg, Avro, dbt and more from a describe. |
+
+`agentforce` = `models` + `agent_api`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
+
+Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
+`force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots),
+`force-marketingcloud` (Marketing Cloud Engagement).
+
+## 5. Errors
+
+Every call returns `force::error::Result<T>` = `Result<T, ForceError>`.
+
+```rust
+use force::api::RestOperation;
+use force::error::{ForceError, HttpError};
+
+match client.rest().query::<serde_json::Value>("SELECT Id FROM Account").await {
+    Ok(page) => println!("{} rows", page.total_size),
+    Err(ForceError::Http(HttpError::RateLimitExceeded { retry_after_seconds })) => {
+        // Org-wide 24 h limit. Local retries do not help.
+        tokio::time::sleep(std::time::Duration::from_secs(retry_after_seconds)).await;
+    }
+    Err(ForceError::Api(api)) => eprintln!("{}: {}", api.error_code, api.message),
+    Err(other) => return Err(other.into()),
+}
+```
+
+- Retried for you: reads on timeout, transport errors and 503 (up to `max_retries`).
+  401 is refreshed and retried once.
+- Not retried: writes (POST/PATCH/PUT/DELETE), so there are no duplicate side
+  effects. Use `upsert_idempotent` to opt in. 429 is returned to you.
+- More: [references/operations.md](references/operations.md).
+
+## 6. Tests
+
+Use `wiremock` to stub the token endpoint and the API. The client sends API calls
+to the `instance_url` in the token response. Point it at the mock server. Full
+example: [references/testing.md](references/testing.md).
+
+## 7. Pitfalls
+
+- Missing `use force::api::RestOperation;` gives "no method named `query`".
+- Calling a surface with its feature off gives "no method named `bulk`". Add the feature.
+- `get`, `update` and `delete` take `&SalesforceId`. Use `SalesforceId::new(s)?`.
+- An upsert that updates a record returns 204 with no body. Query again for the id.
+- Do not `unwrap()` in library code. Use `?`. Errors are `thiserror` types.
+- Do not hard-code instanced hosts (`na139.salesforce.com`). Use the My Domain URL.
+- Username-password is deprecated and is retired on 2027-02-20. Use client credentials or JWT.
+- Turn off "Require DPoP" on the app. force-rs stops before it sends a request
+  without a DPoP proof.
+- Pin `api_version` in production. `"latest"` is for scripts only.
+
+Repo docs: `docs/guide/` (auth, operations, troubleshooting) and
+`docs/guide/surfaces/` (one page for each surface).

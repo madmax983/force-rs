@@ -8,6 +8,10 @@ This directory contains the operator's guide, architecture records, operational 
   crate, choose an auth flow, use each API surface, and operate/test/release against
   live Salesforce orgs. Start here for task-oriented "how do I..." questions.
 
+## Agent skill
+
+- [`../skills/force-rs/SKILL.md`](../skills/force-rs/SKILL.md): skill that teaches coding agents to use force-rs
+
 ## Roadmap
 
 - [`ROADMAP.md`](ROADMAP.md): what shipped, what's next (ranked), and what is not planned

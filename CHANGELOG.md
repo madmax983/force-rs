@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Agent skill in [`skills/force-rs/`](skills/force-rs/SKILL.md) for coding agents that use force-rs. CI compiles each snippet and checks that it covers every feature and surface (`scripts/onramp/check_skill.py`).
+
 ## [0.6.0] - 2026-12-04
 
 Durable force-sync on autumn-harvest with Salesforce CDC capture, and `jiff` in place of the
