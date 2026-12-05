@@ -108,7 +108,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. |
 | Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
-| UI | `ui` | `client.ui()` | Layout-aware. Create and update take typed `*Input` structs. |
+| UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
 | GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. |
 | Data Cloud | `data_cloud` | `client.data_cloud()?` | Needs `.with_data_cloud(..)` on the builder. Returns `Result`. |
 | Apex REST | `apex_rest` | `client.apex_rest()` | Paths are relative to `/services/apexrest/`. |

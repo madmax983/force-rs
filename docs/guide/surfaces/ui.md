@@ -20,8 +20,8 @@ let ui = client.ui();
 // Layout-aware aggregation (record data + object info + layout) for one or more IDs
 let record_ui = ui.record_ui(&["001000000000001AAA"], None, None).await?;
 
-// Single record, optional field projection
-let account = ui.get_record("001000000000001AAA", Some(&["Name", "Industry"])).await?;
+// Single record. Field names must be object-qualified (Account.Name).
+let account = ui.get_record("001000000000001AAA", Some(&["Account.Name", "Account.Industry"])).await?;
 
 // CRUD (create_record / update_record take typed *Input structs)
 ui.delete_record("001000000000001AAA").await?;

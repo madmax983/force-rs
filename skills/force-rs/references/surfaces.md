@@ -59,7 +59,7 @@ let graph = client.composite().graph(); // sObject nodes only, max 500
 ## UI (`ui`)
 
 ```rust
-let account = client.ui().get_record("001000000000001AAA", Some(&["Name", "Industry"])).await?;
+let account = client.ui().get_record("001000000000001AAA", Some(&["Account.Name", "Account.Industry"])).await?;
 ```
 
 ## GraphQL (`graphql`)
