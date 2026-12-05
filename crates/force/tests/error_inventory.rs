@@ -100,7 +100,7 @@ async fn error_message_inventory() {
         cause: "client credentials user",
     });
 
-    // 3-5. API-level failures after a good token.
+    // 3-6. API-level failures after a good token.
     for (name, status, body, cause) in [
         (
             "REST API disabled for org",
@@ -119,6 +119,12 @@ async fn error_message_inventory() {
             404,
             json!([{"message":"The requested resource does not exist","errorCode":"NOT_FOUND"}]),
             "NOT_FOUND",
+        ),
+        (
+            "410 GONE at a supported version",
+            410,
+            json!([{"message":"The requested API version is no longer supported","errorCode":"GONE"}]),
+            "retired",
         ),
     ] {
         let s = MockServer::start().await;
@@ -171,7 +177,7 @@ async fn error_message_inventory() {
     let min: usize = std::env::var("ONRAMP_INVENTORY_MIN_FULL")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(5);
+        .unwrap_or(6);
     assert!(
         full >= min,
         "only {full} fully-informative rows, need {min}"
