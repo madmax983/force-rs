@@ -7,7 +7,7 @@
 
 ## Context and Problem Statement
 
-We want to prevent runtime errors where a `ForceClient` is created without proper authentication. Traditional builder patterns allow this:
+A plain builder lets you create a `ForceClient` with no authentication:
 
 ```rust
 // Bad: Compiles but panics at runtime
@@ -22,7 +22,7 @@ This leads to:
 - Unnecessary test coverage for invalid states
 - Documentation burden explaining required vs optional fields
 
-How can we use Rust's type system to make authentication **required at compile time**?
+Goal: make authentication **required at compile time**.
 
 ## Decision Drivers
 
@@ -188,7 +188,7 @@ impl<Auth: Authenticator> ForceClientBuilder<Authenticated<Auth>> {
 
 **Chosen: Option 3 - Phantom Type State Pattern**
 
-We will use phantom types to encode authentication state in the builder's type. The compiler enforces that `build()` is only callable on authenticated builders.
+Phantom types encode auth state in the builder's type, so `build()` exists only on an authenticated builder.
 
 ### Type State Diagram
 
@@ -428,7 +428,7 @@ fn test_config_before_and_after_auth() {
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Implementation of builder with phantom types
 2. Compilation failures for unauthenticated builds
 3. Documentation and examples showing type state

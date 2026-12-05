@@ -71,7 +71,7 @@ support for `includeDetails`.
 ### Typed Core, `serde_json::Value` Escape Hatches
 
 The load-bearing envelope is strongly typed so callers get compile-time field
-access and enum safety on the parts they actually consume:
+access and enum safety on the parts they consume:
 
 - `ReportResults` (`attributes`, `allData`, `factMap`, `groupingsDown/Across`,
   `hasDetailRows`, `reportMetadata`, `reportExtendedMetadata`).

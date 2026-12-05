@@ -7,7 +7,7 @@
 
 ## Context and Problem Statement
 
-The REST API is the default feature of `force-rs` and provides access to Salesforce's core REST API operations: SOQL queries, CRUD operations, SOSL search, and metadata describe. This is the most commonly used API surface.
+The REST API (SOQL, CRUD, SOSL, describe) is the default and most used surface.
 
 **Problem:** How should we design the REST API handler's methods, types, and error handling for maximum safety, ergonomics, and performance?
 
@@ -814,7 +814,7 @@ Every public method includes doc examples following these patterns:
 
 ## Validation
 
-This design will be validated through:
+Validated by:
 1. Implementation with TDD (RED-GREEN-REFACTOR)
 2. Integration tests against real Salesforce org
 3. Example programs demonstrating common patterns

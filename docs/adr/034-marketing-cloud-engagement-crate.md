@@ -22,7 +22,7 @@ core client's authentication and session model is built on:
 - **Installed-Package JSON client credentials.** The token request body is JSON
   (`{grant_type, client_id, client_secret, account_id, scope}`), not the
   form-encoded OAuth body the core `ClientCredentials` authenticator sends.
-- **~20-minute tokens with NO refresh token.** "Refresh" is simply
+- **~20-minute tokens with NO refresh token.** "Refresh" is
   re-authentication; there is no refresh-token rotation to model.
 - **Two instance URLs per token.** The response returns both `rest_instance_url`
   and `soap_instance_url`, which are the authoritative bases for subsequent calls

@@ -39,7 +39,6 @@ let accounts = client.rest().query("SELECT Id FROM Account").await?;
 let job = client.bulk().query("SELECT Id FROM Contact").await?;
 ```
 
-Which approach should we use?
 
 ## Decision Drivers
 
@@ -188,7 +187,7 @@ let job = bulk::query(&client, "SELECT Id FROM Contact").await?;
 
 **Cons:**
 - ❌ Must pass client as parameter (not ergonomic)
-- ❌ Can't leverage `impl` for shared logic
+- ❌ Can't use `impl` for shared logic
 - ❌ Harder to maintain shared state
 - ❌ Less idiomatic Rust (prefer methods)
 
@@ -196,7 +195,7 @@ let job = bulk::query(&client, "SELECT Id FROM Contact").await?;
 
 **Chosen: Option 2 - Handler Pattern**
 
-We will use lightweight handler objects that provide namespaced access to API operations. The `ForceClient` exposes factory methods like `rest()`, `bulk()`, `composite()` that return handler objects.
+`ForceClient` exposes methods such as `rest()`, `bulk()` and `composite()` that return lightweight handler objects, one namespace per API surface.
 
 ### Architecture
 
@@ -551,7 +550,7 @@ mod tests {
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Implementation of RestApi handler with TDD
 2. Developer feedback on API ergonomics
 3. Documentation clarity and organization

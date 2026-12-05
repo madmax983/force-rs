@@ -7,14 +7,13 @@
 
 ## Context and Problem Statement
 
-We need to establish the foundational structure for force-rs, a production-grade Salesforce Platform API client. The structure must support:
+The project layout must support:
 - Multiple potential crates (client library, CLI tools, examples)
 - Feature-gated compilation for 15+ API surfaces
 - Clear separation of concerns
 - Workspace-wide linting and dependency management
 - Easy navigation and maintenance
 
-How should we structure the project to support these requirements while following Rust best practices?
 
 ## Decision Drivers
 
@@ -91,7 +90,7 @@ force-rs/
 
 **Chosen: Option 2 - Workspace with Single Library Crate**
 
-We will use a Cargo workspace with a single `force` library crate in `crates/force/`. This provides room to grow while keeping initial complexity manageable.
+Use a Cargo workspace with one `force` library crate in `crates/force/`: room to grow, little complexity now.
 
 ### Workspace Configuration
 
@@ -227,7 +226,7 @@ src/
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Successful implementation of core types with TDD
 2. Feature flag compilation works correctly
 3. Easy navigation and code discovery
