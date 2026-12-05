@@ -24,11 +24,14 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let config = client.cpq()
     ///     .load_config("a0x000000000001AAA", "01t000000000001AAA")
     ///     .await?;
     /// println!("Valid: {:?}", config.valid);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn load_config(
         &self,
@@ -58,7 +61,8 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let config = client.cpq()
     ///     .load_config("a0x000000000001AAA", "01t000000000001AAA")
     ///     .await?;
@@ -66,6 +70,8 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     /// if validated.valid == Some(true) {
     ///     println!("Configuration is valid");
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn validate_config(&self, config: &ConfigurationModel) -> Result<ConfigurationModel> {
         let envelope =

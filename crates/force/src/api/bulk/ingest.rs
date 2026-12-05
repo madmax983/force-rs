@@ -16,9 +16,9 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use force::api::bulk::ingest::IngestJob;
-//! use force::api::bulk::types::JobOperation;
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! use force::api::bulk::{IngestJob, JobOperation};
 //!
 //! // Create and upload data
 //! let job = IngestJob::create(&client.bulk(), "Account", JobOperation::Insert, None).await?;
@@ -33,6 +33,8 @@
 //! // Retrieve results
 //! let successful = job.successful_results().await?;
 //! let failed = job.failed_results().await?;
+//! # Ok(())
+//! # }
 //! ```
 
 use super::BulkHandler;
@@ -434,8 +436,9 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// use force::api::bulk::types::{CreateJobRequest, JobOperation};
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use force::api::bulk::{CreateJobRequest, JobOperation};
     ///
     /// let request = CreateJobRequest {
     ///     object: "Account".to_string(),
@@ -448,6 +451,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// let job = client.bulk().create_job(request).await?;
     /// println!("Created job: {}", job.id);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn create_job(&self, request: CreateJobRequest) -> Result<JobInfo> {
         request.validate()?;
@@ -483,9 +488,12 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let job = client.bulk().get_job("750xx0000000001AAA").await?;
     /// println!("Job state: {:?}", job.state);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get_job(&self, job_id: &str) -> Result<JobInfo> {
         let url = self
@@ -526,8 +534,9 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// use force::api::bulk::types::{UpdateJobRequest, JobState};
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use force::api::bulk::{UpdateJobRequest, JobState};
     ///
     /// let request = UpdateJobRequest {
     ///     state: JobState::UploadComplete,
@@ -535,6 +544,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// let job = client.bulk().update_job("750xx0000000001AAA", request).await?;
     /// assert_eq!(job.state, JobState::UploadComplete);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update_job(&self, job_id: &str, request: UpdateJobRequest) -> Result<JobInfo> {
         let url = self
@@ -574,8 +585,11 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// client.bulk().delete_job("750xx0000000001AAA").await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn delete_job(&self, job_id: &str) -> Result<()> {
         let url = self
@@ -616,7 +630,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// use serde::Serialize;
     ///
     /// #[derive(Serialize)]
@@ -631,6 +646,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// let job = client.bulk().insert("Account", &accounts).await?;
     /// println!("Processed: {}", job.number_records_processed.unwrap_or(0));
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "bulk")]
     pub async fn insert<T>(&self, object: &str, records: &[T]) -> Result<JobInfo>
@@ -686,7 +703,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// use serde::Serialize;
     ///
     /// #[derive(Serialize)]
@@ -706,6 +724,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// let job = client.bulk().update("Account", &accounts).await?;
     /// println!("Processed: {}", job.number_records_processed.unwrap_or(0));
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "bulk")]
     pub async fn update<T>(&self, object: &str, records: &[T]) -> Result<JobInfo>
@@ -760,7 +780,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let ids = vec![
     ///     "001xx0000000001AAA".to_string(),
     ///     "001xx0000000002AAA".to_string(),
@@ -768,6 +789,8 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// let job = client.bulk().delete("Account", &ids).await?;
     /// println!("Deleted: {}", job.number_records_processed.unwrap_or(0));
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "bulk")]
     pub async fn delete(&self, object: &str, ids: &[String]) -> Result<JobInfo> {

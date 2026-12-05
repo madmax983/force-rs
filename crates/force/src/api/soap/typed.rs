@@ -177,7 +177,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// #[derive(serde::Deserialize)]
     /// struct Account {
     ///     #[serde(rename = "Id")]
@@ -190,6 +191,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///     .soap()
     ///     .query_typed("SELECT Id, Name FROM Account")
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn query_typed<T: DeserializeOwned>(&self, soql: &str) -> Result<Vec<T>> {
         let mut page = self.query(soql).await?;
@@ -254,7 +257,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// #[derive(serde::Deserialize)]
     /// struct Account {
     ///     #[serde(rename = "Name")]
@@ -265,6 +269,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///     .soap()
     ///     .retrieve_typed("Account", &["Name"], &["001AAA", "001MISSING"])
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn retrieve_typed<T, F, I>(
         &self,
@@ -300,7 +306,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// #[derive(serde::Serialize)]
     /// struct NewAccount {
     ///     #[serde(rename = "Name")]
@@ -312,6 +319,8 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///     .create_typed("Account", &[NewAccount { name: "Acme".into() }])
     ///     .await?;
     /// assert!(saves[0].success);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn create_typed<T: Serialize + Sync>(
         &self,

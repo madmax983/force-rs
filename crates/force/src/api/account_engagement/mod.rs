@@ -23,7 +23,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! let client = builder().authenticate(auth).build().await?;
 //! let ae = client.account_engagement("0Uv000000000001AAA");
 //!
@@ -34,6 +37,8 @@
 //! for prospect in page.values {
 //!     println!("{:?}", prospect.email);
 //! }
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! See [ADR-029](../../../docs/adr/029-account-engagement-api-design.md).
@@ -276,11 +281,14 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let visits = client
     ///     .account_engagement("0Uv…")
     ///     .get_raw("objects/visits", Some(&[("fields", "id,prospectId")]))
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get_raw(
         &self,
@@ -300,11 +308,14 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let created = client
     ///     .account_engagement("0Uv…")
     ///     .post_raw("objects/prospects", &serde_json::json!({"email": "a@b.com"}))
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn post_raw(
         &self,
@@ -325,11 +336,14 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let updated = client
     ///     .account_engagement("0Uv…")
     ///     .patch_raw("objects/prospects/42", &serde_json::json!({"score": 10}))
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn patch_raw(
         &self,
@@ -351,11 +365,14 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// client
     ///     .account_engagement("0Uv…")
     ///     .delete_raw("objects/prospects/42")
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn delete_raw(&self, path: &str) -> Result<()> {
         self.delete_empty(path, "Account Engagement DELETE failed")

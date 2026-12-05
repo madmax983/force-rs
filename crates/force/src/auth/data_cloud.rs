@@ -38,7 +38,8 @@ use std::sync::Arc;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
 /// use force::auth::DataCloudConfig;
 ///
 /// // Use defaults (exchange URL derived from instance, platform API version)
@@ -49,6 +50,8 @@ use std::sync::Arc;
 ///     token_exchange_url: Some("https://custom.salesforce.com/services/a360/token".into()),
 ///     ..Default::default()
 /// };
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct DataCloudConfig {

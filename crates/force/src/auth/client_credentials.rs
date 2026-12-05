@@ -23,8 +23,9 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use force::auth::ClientCredentials;
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! use force::auth::{Authenticator, ClientCredentials};
 //!
 //! let auth = ClientCredentials::new_my_domain(
 //!     "your_client_id",
@@ -33,6 +34,8 @@
 //! );
 //!
 //! let token = auth.authenticate().await?;
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::auth::token::{AccessToken, TokenResponse};
@@ -72,12 +75,16 @@ impl ClientCredentials {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::auth::ClientCredentials;
     /// let auth = ClientCredentials::new(
     ///     "3MVG9...",
     ///     "1234567890...",
     ///     "https://my-org.my.salesforce.com/services/oauth2/token",
     /// );
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// # Panics

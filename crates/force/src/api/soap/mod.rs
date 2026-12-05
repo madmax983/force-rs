@@ -15,7 +15,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! use force::api::soap::SObject;
 //!
 //! let client = builder().authenticate(auth).build().await?;
@@ -31,6 +34,8 @@
 //! let account = SObject::new("Account").with_field("Name", "Acme Corp");
 //! let saves = soap.create(&[account]).await?;
 //! assert!(saves[0].success);
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! # Typed convenience layer

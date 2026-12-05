@@ -58,7 +58,13 @@ impl<A: Authenticator + Send + Sync + 'static> TokenGetter for SessionTokenGette
 ///
 /// # Example
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force_pubsub::{PubSubConfig, PubSubHandler};
+/// use futures::StreamExt;
+///
+/// # #[derive(serde::Serialize)] struct MyEvent { id: String }
+/// let handler = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;
 /// let mut sink = handler.publish_stream::<MyEvent>("/event/MyEvent__e").await?;
 ///
 /// sink.send("schema-id", vec![MyEvent { id: "e1".into() }]).await?;
@@ -71,6 +77,8 @@ impl<A: Authenticator + Send + Sync + 'static> TokenGetter for SessionTokenGette
 ///     println!("acked {} event(s) on {}", r.results.len(), r.topic_name);
 /// }
 /// sink.close().await?;
+/// # Ok(())
+/// # }
 /// ```
 pub struct PublishSink<T> {
     /// Sender half of the mpsc channel feeding the gRPC request stream.

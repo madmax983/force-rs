@@ -27,14 +27,17 @@ use std::fmt::Debug;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
 /// use force::auth::Authenticator;
 ///
-/// async fn authenticate_and_use<A: Authenticator>(auth: &A) -> Result<()> {
+/// async fn authenticate_and_use<A: Authenticator>(auth: &A) -> force::error::Result<()> {
 ///     let token = auth.authenticate().await?;
 ///     // Use token for API requests
 ///     Ok(())
 /// }
+/// # Ok(())
+/// # }
 /// ```
 #[async_trait]
 pub trait Authenticator: Debug + Send + Sync {
@@ -53,8 +56,13 @@ pub trait Authenticator: Debug + Send + Sync {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::auth::Authenticator;
+    /// # let authenticator = force::auth::ClientCredentials::new_production("id", "secret");
     /// let token = authenticator.authenticate().await?;
+    /// # Ok(())
+    /// # }
     /// ```
     async fn authenticate(&self) -> Result<AccessToken>;
 
@@ -80,8 +88,13 @@ pub trait Authenticator: Debug + Send + Sync {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::auth::Authenticator;
+    /// # let authenticator = force::auth::ClientCredentials::new_production("id", "secret");
     /// let new_token = authenticator.refresh().await?;
+    /// # Ok(())
+    /// # }
     /// ```
     async fn refresh(&self) -> Result<AccessToken>;
 }

@@ -53,7 +53,11 @@ const MAX_QUERY_INPUT_BYTES: usize = 100_000;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # #[cfg(all(feature = "rest", feature = "tooling"))]
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::api::RestOperation as _;
+/// # let data = serde_json::json!({"Name": "Acme"});
 /// // REST API (prefix = "")
 /// client.rest().create("Account", &data).await?;
 /// // => POST {instance}/services/data/v68.0/sobjects/Account
@@ -61,6 +65,8 @@ const MAX_QUERY_INPUT_BYTES: usize = 100_000;
 /// // Tooling API (prefix = "tooling")
 /// client.tooling().create("ApexClass", &data).await?;
 /// // => POST {instance}/services/data/v68.0/tooling/sobjects/ApexClass
+/// # Ok(())
+/// # }
 /// ```
 #[allow(async_fn_in_trait)] // Intentional: trait is used internally, Send bound not needed
 pub trait RestOperation<A: Authenticator> {
@@ -119,13 +125,20 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// use serde_json::json;
     ///
     /// let response = handler.create("Account", &json!({
     ///     "Name": "Acme Corporation"
     /// })).await?;
     /// println!("Created: {}", response.id.unwrap());
+    /// # Ok(())
+    /// # }
     /// ```
     async fn create(&self, sobject: &str, data: &serde_json::Value) -> Result<CreateResponse> {
         validate_sobject_name(sobject)?;
@@ -162,10 +175,17 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// let id = SalesforceId::new("001xx000003DHP0AAO")?;
     /// let account = handler.get("Account", &id).await?;
     /// println!("Name: {}", account["Name"]);
+    /// # Ok(())
+    /// # }
     /// ```
     async fn get(&self, sobject: &str, id: &SalesforceId) -> Result<serde_json::Value> {
         validate_sobject_name(sobject)?;
@@ -202,11 +222,18 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// use serde_json::json;
     ///
     /// let id = SalesforceId::new("001xx000003DHP0AAO")?;
     /// handler.update("Account", &id, &json!({"Phone": "555-0100"})).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     async fn update(
         &self,
@@ -249,9 +276,16 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// let id = SalesforceId::new("001xx000003DHP0AAO")?;
     /// handler.delete("Account", &id).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     async fn delete(&self, sobject: &str, id: &SalesforceId) -> Result<DeleteResponse> {
         validate_sobject_name(sobject)?;
@@ -294,13 +328,20 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// use serde_json::json;
     ///
     /// let response = handler.upsert(
     ///     "Account", "ExternalId__c", "ACME-001",
     ///     &json!({"Name": "Acme Corp"})
     /// ).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     async fn upsert(
         &self,
@@ -435,13 +476,20 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// use force::types::DynamicSObject;
     ///
     /// let result = handler.query::<DynamicSObject>(
     ///     "SELECT Id, Name FROM Account LIMIT 10"
     /// ).await?;
     /// println!("Total: {}", result.total_size);
+    /// # Ok(())
+    /// # }
     /// ```
     async fn query<T>(&self, soql: &str) -> Result<QueryResult<T>>
     where
@@ -485,13 +533,20 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// let mut result = handler.query::<serde_json::Value>("SELECT Id FROM Account").await?;
     /// while !result.is_done() {
     ///     if let Some(next_url) = result.next_records_url.as_ref() {
     ///         result = handler.query_more(next_url).await?;
     ///     }
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     async fn query_more<T>(&self, next_records_url: &str) -> Result<QueryResult<T>>
     where
@@ -520,8 +575,16 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
+    /// # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
     /// let stream = client.rest().query_stream::<Account>("SELECT Id FROM Account");
+    /// # Ok(())
+    /// # }
     /// ```
     fn query_stream<T>(
         &self,
@@ -549,11 +612,18 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// let global = handler.describe_global().await?;
     /// for sobject in &global.sobjects {
     ///     println!("{}: {}", sobject.name, sobject.label);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     async fn describe_global(&self) -> Result<GlobalDescribe> {
         let api_path = self.resolve_api_path("sobjects");
@@ -589,12 +659,19 @@ pub trait RestOperation<A: Authenticator> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # #[cfg(feature = "rest")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// # use force::types::SalesforceId;
+    /// # let handler = client.rest();
     /// let describe = handler.describe("Account").await?;
     /// println!("Object: {} ({})", describe.name, describe.label);
     /// for field in &describe.fields {
     ///     println!("  {} - {:?}", field.name, field.type_);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     async fn describe(&self, sobject_type: &str) -> Result<SObjectDescribe> {
         validate_sobject_name(sobject_type)?;

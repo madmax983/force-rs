@@ -42,12 +42,15 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let dc = client.data_cloud()?;
     /// let result = dc.query_sql("SELECT Id, Name__c FROM UnifiedProfile__dlm LIMIT 10").await?;
     /// for record in &result.data {
     ///     println!("{:?}", record);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// # Errors

@@ -31,8 +31,12 @@ impl<A: crate::auth::Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// let handler = BulkHandler::new(inner);
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// // Handlers are obtained from the client, not constructed directly.
+    /// let handler = client.bulk();
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub(crate) fn new(inner: Arc<crate::session::Session<A>>) -> Self {
@@ -51,9 +55,13 @@ impl<A: crate::auth::Authenticator> BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # let handler = client.bulk();
     /// let base = handler.base_url().await?;
     /// // Returns: "https://na1.salesforce.com/services/data/v68.0/jobs/ingest"
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn base_url(&self) -> Result<String> {
         self.inner.resolve_url("jobs/ingest").await

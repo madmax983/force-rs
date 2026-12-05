@@ -98,7 +98,9 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
     /// use force::api::tooling::CompletionsType;
     ///
     /// let result = client.tooling()
@@ -108,6 +110,8 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     /// for entry in &result.completions {
     ///     println!("{}", entry);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn completions(
         &self,

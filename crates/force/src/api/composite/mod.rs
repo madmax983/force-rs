@@ -59,11 +59,19 @@ impl<A: Authenticator> CompositeHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// let batch = client.composite().batch();
-    /// batch.get("Account", "001...");
-    /// batch.post("Contact", json!({...}));
-    /// let results = batch.execute().await?;
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use serde_json::json;
+    ///
+    /// let results = client
+    ///     .composite()
+    ///     .batch()
+    ///     .get("Account", "001000000000001AAA")?
+    ///     .post("Contact", json!({"LastName": "Doe"}))?
+    ///     .execute()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn batch(&self) -> batch::BatchRequest<A> {

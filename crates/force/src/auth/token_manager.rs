@@ -40,8 +40,13 @@ impl<A: Authenticator> TokenManager<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::auth::TokenManager;
+    /// # let my_authenticator = force::auth::ClientCredentials::new_production("id", "secret");
     /// let manager = TokenManager::new(my_authenticator);
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn new(authenticator: A) -> Self {
@@ -226,9 +231,13 @@ impl<A: Authenticator> TokenManager<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # let manager = force::auth::TokenManager::new(force::auth::ClientCredentials::new_production("id", "secret"));
     /// let token = manager.token().await?;
     /// println!("Instance URL: {}", token.instance_url());
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn token(&self) -> Result<AccessToken> {
         let arc_token = self.get_token_arc().await?;
@@ -246,9 +255,13 @@ impl<A: Authenticator> TokenManager<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # let manager = force::auth::TokenManager::new(force::auth::ClientCredentials::new_production("id", "secret"));
     /// // Got a 401 response, force refresh the token
     /// let new_token = manager.force_refresh().await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn force_refresh(&self) -> Result<AccessToken> {
         // Capture the current token's Arc pointer (if any)

@@ -13,7 +13,12 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
+//! use force::api::consent::PortabilityRequest;
+//!
 //! let client = builder().authenticate(auth).build().await?;
 //! let consent = client.consent();
 //!
@@ -23,6 +28,8 @@
 //! // Request data portability export
 //! let req = PortabilityRequest::new("Contact", vec!["003xx000003GYk1".into()]);
 //! let resp = consent.request_portability(&req).await?;
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod action;

@@ -69,8 +69,12 @@ impl<A: crate::auth::Authenticator> RestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// let handler = RestHandler::new(inner);
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// // Handlers are obtained from the client, not constructed directly.
+    /// let handler = client.rest();
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub(crate) fn new(inner: Arc<crate::session::Session<A>>) -> Self {
@@ -89,9 +93,13 @@ impl<A: crate::auth::Authenticator> RestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # let handler = client.rest();
     /// let base = handler.base_url().await?;
     /// // Returns: "https://na1.salesforce.com/services/data/v68.0"
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn base_url(&self) -> Result<String> {
         self.inner.resolve_url("").await
@@ -146,11 +154,15 @@ impl<A: crate::auth::Authenticator> RestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
     /// let limits = client.rest().limits().await?;
     /// if let Some(api_limit) = &limits.daily_api_requests {
     ///     println!("API calls: {}/{}", api_limit.used.unwrap_or(0), api_limit.max);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn limits(&self) -> Result<limits::OrgLimits> {
         self.execute_get("limits", None, "Limits API request failed")
@@ -184,8 +196,10 @@ impl<A: crate::auth::Authenticator> RestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// use force::api::rest::search::SearchQueryBuilder;
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
+    /// use force::api::rest::SearchQueryBuilder;
     ///
     /// // Using builder
     /// let query = SearchQueryBuilder::new()
@@ -203,6 +217,8 @@ impl<A: crate::auth::Authenticator> RestHandler<A> {
     ///         record_set.records.len(),
     ///         record_set.attributes.type_);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn search(&self, sosl: &str) -> Result<search::SearchResult> {
         self.execute_get("search", Some(&[("q", sosl)]), "SOSL search request failed")

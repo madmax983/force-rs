@@ -17,11 +17,15 @@ use std::collections::HashMap;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::api::RestOperation as _;
 /// let limits = client.rest().limits().await?;
 /// if let Some(api_limit) = &limits.daily_api_requests {
 ///     println!("API calls remaining: {}/{}", api_limit.remaining, api_limit.max);
 /// }
+/// # Ok(())
+/// # }
 /// ```
 ///
 /// # Optional fields

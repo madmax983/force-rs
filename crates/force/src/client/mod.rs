@@ -216,7 +216,10 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::client::builder;
+    /// # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
     /// use force::auth::DataCloudConfig;
     ///
     /// let client = builder()
@@ -226,6 +229,8 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     ///     .await?;
     ///
     /// let dc = client.data_cloud()?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "data_cloud")]
     pub fn data_cloud(&self) -> crate::error::Result<crate::api::data_cloud::DataCloudHandler<A>> {
@@ -252,11 +257,14 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let ae = client.account_engagement("0Uv000000000001AAA");
     /// let prospects = ae
     ///     .query_prospects("id,email,firstName,lastName", &[("limit", "50")])
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "account_engagement")]
     #[must_use]

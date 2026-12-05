@@ -21,9 +21,12 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let product = client.cpq().load_product("01t000000000001AAA").await?;
     /// println!("Options: {}", product.options.len());
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn load_product(&self, product_id: &str) -> Result<ProductModel> {
         let model = serde_json::json!({"productId": product_id});

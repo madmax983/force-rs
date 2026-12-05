@@ -127,9 +127,15 @@ cargo fmt
 
 The project uses layered CI lanes:
 
-- Fast lane: formatting, clippy (`-D warnings`), and unit-focused tests.
+- Fast lane: formatting, clippy (`-D warnings`), unit-focused tests, and doc tests.
+- Onramp lane: every Rust code block in the Markdown docs compiles against the workspace.
 - Full lane: broader feature/test matrix.
-- Nightly live-contract lane: ignored live Salesforce tests against real org credentials.
+- Nightly live-contract lane: ignored live Salesforce tests and the read-only `examples/` against real org credentials.
+
+Doc examples:
+
+- Rustdoc: never ```` ```ignore ````. Use ```` ```no_run ```` with hidden `# ` setup lines for calls that need an org. `scripts/onramp/check_rustdoc_fences.py` enforces it.
+- Markdown: every ```` ```rust ```` block must be owned by a harness in `scripts/onramp/`. A new page with Rust goes in `PAGES` in `compile_doc_fences.py`; `compile_doc_fences.py audit` fails until it does.
 
 All PRs must pass lint/test gates before merge.
 

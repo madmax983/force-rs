@@ -18,7 +18,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! use force::auth::DataCloudConfig;
 //!
 //! let client = builder()
@@ -29,6 +32,8 @@
 //!
 //! let dc = client.data_cloud()?;
 //! let result = dc.query_sql("SELECT * FROM UnifiedProfile__dlm LIMIT 10").await?;
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod query;

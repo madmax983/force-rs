@@ -40,6 +40,13 @@ jobs:
       - name: Unit-focused tests (all features)
         run: cargo test --workspace --all-features --lib --tests -- --test-threads=1
 
+      # Every rustdoc example compiles (`no_run`) or runs; none are `ignore`d.
+      - name: Refuse ignored rustdoc examples
+        run: python3 scripts/onramp/check_rustdoc_fences.py
+
+      - name: Doc tests (all features)
+        run: cargo test --workspace --all-features --doc
+
   onramp-docs-snippets:
     name: Onramp (README snippet CI)
     runs-on: ubuntu-latest
@@ -79,6 +86,12 @@ jobs:
 
       - name: Compile every surface-guide rust fence against the workspace crate
         run: python3 scripts/onramp/compile_surface_fragments.py
+
+      - name: Check every Markdown rust fence has a harness (or a documented exemption)
+        run: python3 scripts/onramp/compile_doc_fences.py audit
+
+      - name: Compile every crate-README / examples-README / guide rust fence
+        run: python3 scripts/onramp/compile_doc_fences.py compile
 
   folio-docs-drift:
     name: Folio (surfaces table drift scan)

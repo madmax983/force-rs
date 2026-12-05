@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+#### Docs and CI
+- Every rustdoc example is compiled: the 104 `ignore` fences are now `no_run` doctests (one on a crate-private function became `text`), and doc tests run on every PR. Fixing them corrected examples that called methods that do not exist (`BulkHandler::wait_for_query_job`, `JwtBearerFlow::builder`) or used private module paths.
+- Every Rust block in the Markdown docs is compiled or has a written exemption (`scripts/onramp/compile_doc_fences.py`). This fixed stale examples in `crates/force/examples/README.md` and the `force-pubsub` and `force-sync` READMEs.
+- The nightly live-contract run also runs the read-only examples in `crates/force/examples/`.
+
 ## [0.6.0] - 2026-12-04
 
 Durable force-sync on autumn-harvest with Salesforce CDC capture, and `jiff` in place of the

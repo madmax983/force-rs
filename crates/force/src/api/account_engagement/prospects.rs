@@ -68,10 +68,15 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::account_engagement::{Email, Prospect};
+    /// # let ae = client.account_engagement("0Uv000000000001AAA");
     /// let page = ae
     ///     .query_prospects("id,email,firstName", &[("limit", "50")])
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn query_prospects(
         &self,
@@ -101,9 +106,14 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::account_engagement::{Email, Prospect};
+    /// # let ae = client.account_engagement("0Uv000000000001AAA");
     /// let new_prospect = Prospect { email: Some("a@b.com".into()), ..Default::default() };
     /// let created = ae.create_prospect(&new_prospect).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn create_prospect(&self, prospect: &Prospect) -> Result<Prospect> {
         self.create_object(OBJECT, prospect).await

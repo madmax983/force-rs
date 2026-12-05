@@ -22,7 +22,10 @@ use crate::error::{PubSubError, Result};
 ///
 /// # Example
 ///
-/// ```ignore
+/// Crate-private, so this is illustrative only (doctests cannot reach it);
+/// the unit tests below exercise the real calls.
+///
+/// ```text
 /// let meta = build_metadata(&token, "https://org.my.salesforce.com", "00Dxx000001gEREAY")?;
 /// request.metadata_mut().extend(meta);
 /// ```

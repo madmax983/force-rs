@@ -29,7 +29,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! use force::api::models::{GenerateTextRequest, ModelName};
 //!
 //! let client = builder().authenticate(auth).build().await?;
@@ -41,6 +44,8 @@
 //!     )
 //!     .await?;
 //! println!("{:?}", resp.text());
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod types;

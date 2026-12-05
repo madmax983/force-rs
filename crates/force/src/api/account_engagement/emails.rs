@@ -80,13 +80,18 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::account_engagement::{Email, Prospect};
+    /// # let ae = client.account_engagement("0Uv000000000001AAA");
     /// let email = Email {
     ///     prospect_id: Some(5),
     ///     email_template_id: Some(42),
     ///     ..Default::default()
     /// };
     /// let sent = ae.send_email(&email).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn send_email(&self, email: &Email) -> Result<Email> {
         self.create_object(OBJECT, email).await

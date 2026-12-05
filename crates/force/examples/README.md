@@ -274,14 +274,15 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-In production, use `force::error::Error` for structured error handling:
+In production, match on `force::error::ForceError` for structured error handling:
 
 ```rust
-use force::error::{Error, Result};
+use force::api::RestOperation;
+use force::error::ForceError;
 
-match client.get("Account", &id).await {
+match client.rest().get("Account", &id).await {
     Ok(record) => { /* process record */ }
-    Err(Error::HttpError(e)) => { /* handle HTTP error */ }
+    Err(ForceError::Http(e)) => { /* handle HTTP error */ }
     Err(e) => { /* handle other errors */ }
 }
 ```
@@ -290,15 +291,20 @@ match client.get("Account", &id).await {
 
 **Dynamic approach:**
 ```rust
-let result = client.query(soql).await?;
+use force::api::RestOperation;
+use force::types::DynamicSObject;
+
+let result = client.rest().query::<DynamicSObject>(soql).await?;
 for record in result.records {
-    let name: String = record.get_field("Name")?;
-    let industry = record.get_field_opt::<String>("Industry")?;
+    let name: Option<String> = record.get_field_as("Name")?;
+    let industry: Option<String> = record.get_field_as("Industry")?;
 }
 ```
 
 **Typed approach:**
 ```rust
+use force::api::RestOperation;
+
 #[derive(serde::Deserialize)]
 struct Account {
     #[serde(rename = "Name")]
@@ -307,7 +313,7 @@ struct Account {
     industry: Option<String>,
 }
 
-let result = client.query::<Account>(soql).await?;
+let result = client.rest().query::<Account>(soql).await?;
 for account in result.records {
     println!("{}: {:?}", account.name, account.industry);
 }
@@ -316,7 +322,10 @@ for account in result.records {
 ### Pagination
 
 ```rust
-let mut current_result = client.query(soql).await?;
+use force::api::RestOperation;
+use force::types::DynamicSObject;
+
+let mut current_result = client.rest().query::<DynamicSObject>(soql).await?;
 
 loop {
     // Process current page
@@ -330,7 +339,8 @@ loop {
     }
 
     // Fetch next page
-    current_result = client.query_more(&current_result.next_records_url.unwrap()).await?;
+    let Some(next_url) = current_result.next_records_url.as_deref() else { break };
+    current_result = client.rest().query_more(next_url).await?;
 }
 ```
 

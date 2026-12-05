@@ -12,21 +12,27 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use force::api::bulk::query::{BulkQueryRequest, BulkQueryStream};
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! # #[derive(Debug, serde::Deserialize)] struct Account {}
+//! use force::api::bulk::{BulkQueryRequest, JobState};
 //!
 //! // Create query job
 //! let request = BulkQueryRequest::new("SELECT Id, Name FROM Account");
 //! let job = client.bulk().create_query_job(request).await?;
 //!
-//! // Wait for completion
-//! let completed = client.bulk().wait_for_query_job(&job.id).await?;
+//! // Wait for completion (`client.bulk().query(soql)` does steps 1-3 for you)
+//! while client.bulk().get_query_job(&job.id).await?.state != JobState::JobComplete {
+//!     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+//! }
 //!
 //! // Stream results
 //! let mut stream = client.bulk().query_results::<Account>(&job.id).await?;
 //! while let Some(record) = stream.next().await? {
 //!     println!("{:?}", record);
 //! }
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::api::bulk::BulkPollPolicy;
@@ -268,7 +274,10 @@ impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
+    /// # let job_id = "750xx0000000001AAA";
     /// use futures::StreamExt;
     ///
     /// let results: Vec<_> = client.bulk().query_results::<Account>(&job_id)
@@ -277,6 +286,8 @@ impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
     ///     .map(|r| r.map(|a| a.name))
     ///     .collect()
     ///     .await;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn into_stream(self) -> impl Stream<Item = Result<T>>
     where
@@ -324,11 +335,14 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// use force::api::bulk::BulkQueryRequest;
     ///
     /// let request = BulkQueryRequest::new("SELECT Id, Name FROM Account");
     /// let job = client.bulk().create_query_job(request).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn create_query_job(&self, request: BulkQueryRequest) -> Result<BulkQueryJobInfo> {
         let url = self.query_base_url().await?;
@@ -362,9 +376,12 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let job = client.bulk().get_query_job("750xx0000000001AAA").await?;
     /// println!("Job state: {:?}", job.state);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get_query_job(&self, job_id: &str) -> Result<BulkQueryJobInfo> {
         let url = self
@@ -404,8 +421,11 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// client.bulk().abort_query_job("750xx0000000001AAA").await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn abort_query_job(&self, job_id: &str) -> Result<BulkQueryJobInfo> {
         let url = self
@@ -449,8 +469,11 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// client.bulk().delete_query_job("750xx0000000001AAA").await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn delete_query_job(&self, job_id: &str) -> Result<()> {
         let url = self
@@ -493,11 +516,15 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
     /// let mut stream = client.bulk().query_results::<Account>("750xx0000000001AAA").await?;
     /// while let Some(record) = stream.next().await? {
     ///     println!("{:?}", record);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn query_results<T>(&self, job_id: &str) -> Result<BulkQueryStream<T, A>>
@@ -528,7 +555,8 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// use serde::Deserialize;
     ///
     /// #[derive(Deserialize)]
@@ -545,6 +573,8 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     /// while let Some(account) = stream.next().await? {
     ///     println!("{}: {}", account.id, account.name);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "bulk")]
     pub async fn query<T>(&self, soql: &str) -> Result<BulkQueryStream<T, A>>

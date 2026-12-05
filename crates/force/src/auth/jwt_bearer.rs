@@ -9,19 +9,18 @@
 //!
 //! # Example
 //!
-//! ```ignore
-//! use force::auth::JwtBearerFlow;
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! use force::auth::{Authenticator, JwtBearerFlow};
 //!
 //! let private_key = std::fs::read_to_string("private_key.pem")?;
 //!
-//! let flow = JwtBearerFlow::builder()
-//!     .client_id("your_client_id")
-//!     .username("user@example.com")
-//!     .private_key(&private_key)
-//!     .production() // or .sandbox()
-//!     .build()?;
+//! // or `JwtBearerFlow::new_sandbox(...)`
+//! let flow = JwtBearerFlow::new_production("your_client_id", "user@example.com", private_key)?;
 //!
 //! let token = flow.authenticate().await?;
+//! # Ok(())
+//! # }
 //! ```
 
 #[cfg(feature = "jwt")]
