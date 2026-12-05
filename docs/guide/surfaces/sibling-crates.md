@@ -1,19 +1,15 @@
 # Sibling crates
 
-These are **separate crates** in the `force-rs` workspace, each with its own `Cargo`
-dependencies — **not** feature flags of `force`. Add the one you need directly. Some reuse the
-core `force` crate for auth (`force-pubsub`, `force-lake`); others are fully standalone
-(`force-marketingcloud`). Each links back into the core client where relevant.
+These are **separate crates**, **not** features of `force`; add the one you need to
+`Cargo.toml`. `force-pubsub`, `force-sync` and `force-lake` use `force` for auth;
+`force-marketingcloud` stands alone.
 
 ## force-pubsub — Pub/Sub API (gRPC)
 
-Streaming gRPC client for the Salesforce **Pub/Sub API**: subscribe to Change Data Capture,
-Platform Events, and custom channels (automatic Avro decoding), and publish events with
-schema-aware Avro encoding. Includes schema caching, configurable reconnection/backoff, and
-replay support. Authenticates by reusing a `force` `Session` (Client Credentials, JWT, etc.).
-
-> **Pub/Sub lives here, in `force-pubsub` — not in `force`.** The old "`pub_sub` feature" note in
-> the core `CLAUDE.md` is out of date; there is no such feature on `force`.
+gRPC client for the Salesforce **Pub/Sub API**. Subscribe to Change Data Capture, Platform
+Events and custom channels with Avro decoding, and publish with Avro encoding. Caches
+schemas, reconnects with configurable backoff, and supports replay. Auth comes from a
+`force` `Session` (Client Credentials, JWT, and so on).
 
 **Entry point:** `PubSubHandler::connect(session, config)`, then `subscribe(topic, replay)` /
 `publish(topic, events)` / `get_schema(id)` / `get_topic(name)`.
@@ -37,12 +33,11 @@ Design: [ADR-018](../../adr/018-force-pubsub-crate.md).
 
 ## force-sync — Salesforce ↔ Postgres sync
 
-Correctness-first, **bidirectional** Salesforce ↔ Postgres sync engine. Owns the sync control
-plane: capture, planning, task leasing, apply routing, reconciliation, and recovery state.
-Canonical identity is `(tenant, object_name, external_id)` — Salesforce IDs and local DB IDs are
-derived links, not primary identity. **Postgres is the only v0.1 backend**; SQLite, direct
-warehouse sinks, generic storage plugins, and any hidden background supervisor are explicit
-non-goals (warehouse delivery should consume from Postgres downstream).
+**Bidirectional** Salesforce ↔ Postgres sync that puts correctness first. It runs capture,
+planning, task leasing, apply routing, reconciliation and recovery. A record's identity is
+`(tenant, object_name, external_id)`; Salesforce IDs and local IDs are links, not identity.
+**Postgres is the only backend.** Not planned: SQLite, direct warehouse sinks, storage
+plugins, or a hidden background supervisor. Warehouses should read from Postgres.
 
 **Entry point:** `SyncEngine` (via `SyncEngineBuilder`) with explicit runtime steps —
 `run_capture_postgres_once()`, `run_apply_once()`, `run_reconcile_once()`. Requires the embedded
@@ -55,14 +50,12 @@ Design: [ADR-026](../../adr/026-force-sync-crate.md).
 
 ## force-lake — Salesforce → Iceberg snapshot sink
 
-**One-way** analytics sink: snapshots Salesforce objects into Apache Iceberg tables (targeting
-Amazon S3 Tables). It is a sink, not a sync engine — data flows Salesforce → lake only, and the
-lake is never read back to drive Salesforce. The pipeline is
+**One-way** sink that snapshots Salesforce objects into Apache Iceberg tables on Amazon S3
+Tables. Data flows Salesforce → lake only; the lake never writes back. The pipeline is
 `describe → Iceberg schema → Arrow schema → Bulk query → RecordBatch → Parquet bytes →
-LakeCatalog::commit_snapshot`. It **consumes** `force::schema::generate_iceberg_schema` (feature
-`schema`) for the canonical Salesforce → Iceberg type mapping. Scope is **snapshot, not CDC**, and
-**append / full-partition overwrite only** (no row-level deletes; upsert/`MERGE` is a deferred
-Athena path). MSRV 1.92.
+LakeCatalog::commit_snapshot`. Types map through `force::schema::generate_iceberg_schema`
+(feature `schema`). It takes **snapshots, not CDC**, and only **appends or overwrites whole
+partitions**: no row-level deletes (upsert/`MERGE` via Athena is deferred). MSRV 1.92.
 
 **Entry point:** `SnapshotSink::new(client, config, catalog)` then `snapshot_object("Account")`.
 Config via `LakeConfig::builder()`; catalog is `MockCatalog` (in-memory test double) or
@@ -87,13 +80,12 @@ Design: [ADR-030](../../adr/030-force-lake-crate.md).
 
 ## force-marketingcloud — Marketing Cloud Engagement
 
-Standalone, REST-first client for the Salesforce **Marketing Cloud Engagement** (formerly
-ExactTarget) platform. Intentionally **decoupled from `force`**: Marketing Cloud uses a wholly
-separate auth model — a per-tenant auth subdomain, Installed-Package JSON client credentials,
-~20-minute tokens with **no refresh token**, and business-unit / MID tenancy — so it shares none
-of the core client's session or auth types. Covers Transactional Messaging (email/SMS + status),
-Content Builder Assets, Contacts, Data Extensions, Journeys (Interaction), plus a raw escape
-hatch (`raw_get` / `raw_post` / `raw_request`). SOAP is out of scope.
+REST client for **Marketing Cloud Engagement** (formerly ExactTarget). It does **not** depend
+on `force`, because Marketing Cloud auth is different: per-tenant auth subdomain,
+Installed-Package JSON client credentials, ~20-minute tokens with **no refresh token**, and
+business-unit (MID) tenancy. Covers Transactional Messaging (email/SMS + status), Content
+Builder Assets, Contacts, Data Extensions and Journeys (Interaction), plus raw calls
+(`raw_get` / `raw_post` / `raw_request`). No SOAP.
 
 **Entry point:** `MarketingCloudClient::builder()` (`.tenant_subdomain(...)`,
 `.client_credentials(...)`, optional `.account_id(mid)`), then handler accessors like

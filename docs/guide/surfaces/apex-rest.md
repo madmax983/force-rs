@@ -1,9 +1,7 @@
 # Apex REST API
 
-Generic access to custom Apex REST endpoints under
-`/services/apexrest/{path}`. Version-less URL construction; you supply the path
-after `/apexrest/` and a body/response type. Use this for any hand-written
-`@RestResource` class.
+Call any `@RestResource` Apex class at `/services/apexrest/{path}`. Pass the path after
+`/apexrest/` and the body and response types; the URL has no API version.
 
 - **Feature flag:** `apex_rest`
 - **Accessor:** `client.apex_rest()` → `ApexRestHandler`
@@ -14,8 +12,8 @@ force = { version = "...", features = ["apex_rest"] }
 
 ## Methods
 
-`get`, `get_with_params`, `post`, `post_raw`, `patch`, `put`, `delete`. All
-generic over `DeserializeOwned` responses (`delete` returns `()`).
+`get`, `get_with_params`, `post`, `post_raw`, `patch`, `put`, `delete`. Responses are
+any `DeserializeOwned`; `delete` returns `()`.
 
 ```rust
 // POST /services/apexrest/MyNamespace/MyEndpoint

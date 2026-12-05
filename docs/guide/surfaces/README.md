@@ -1,13 +1,10 @@
 # API Surfaces
 
-`force-rs` exposes each Salesforce API surface as a feature-gated handler off the
-`ForceClient`. Only the surfaces whose features you enable are compiled. Every
-handler shares the same authenticated session, HTTP stack, retries, and error
-types — see [Choosing an auth flow](../02-choosing-an-auth-flow.md) and
-[Operations](../03-operations.md).
+Each API surface is a handler on `ForceClient`, compiled only when its feature is on.
+All handlers share one session, HTTP stack, retry policy and error type
+([auth](../02-choosing-an-auth-flow.md), [operations](../03-operations.md)).
 
-CRUD / Query / Describe on the REST and Tooling handlers come from the shared
-`RestOperation` trait, which must be in scope:
+REST and Tooling CRUD, query and describe need the `RestOperation` trait in scope:
 
 ```rust
 use force::api::RestOperation;
@@ -36,9 +33,9 @@ use force::api::RestOperation;
 | [Agentforce](agentforce.md) | `client.models()` / `client.agents()` | `agentforce` (= `models` + `agent_api`) | Einstein LLM gateway & headless agent sessions (`api.salesforce.com`) |
 | [Sibling crates](sibling-crates.md) | separate crates | — | `force-pubsub`, `force-marketingcloud`, `force-sync`, `force-lake` |
 
-Umbrella features: `full` enables the common surfaces; `all` adds specialized ones
-(e.g. `cpq`). See the crate `Cargo.toml` and
-[ADR-004 — feature gates](../../adr/004-feature-gates.md) for the exact sets.
+`full` enables the common surfaces; `all` adds the specialized ones such as `cpq`.
+Exact sets: the crate `Cargo.toml` and
+[ADR-004 — feature gates](../../adr/004-feature-gates.md).
 
 ## See also
 

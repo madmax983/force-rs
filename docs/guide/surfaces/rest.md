@@ -1,15 +1,12 @@
 # REST API
 
-The core Salesforce Platform REST API over `/services/data/vXX.0/`: SOQL queries,
-CRUD, upsert, SOSL search, Describe metadata, org limits, and query-plan analysis.
-This is the default surface — everything else builds on the same session and HTTP
-stack.
+SOQL, CRUD, upsert, SOSL, describe, org limits and query plans over
+`/services/data/vXX.0/`. On by default.
 
 - **Feature flag:** `rest` (default, on unless you opt out)
 - **Accessor:** `client.rest()` → `RestHandler`
 
-CRUD/Query/Describe live on the shared [`RestOperation`] trait, so it must be in
-scope:
+CRUD, query and describe need the [`RestOperation`] trait in scope:
 
 ```rust
 use force::api::RestOperation;
@@ -32,11 +29,10 @@ while let Some(next) = page.next_records_url.clone() {
 }
 ```
 
-For hands-off pagination, `query_stream::<T>(soql)` returns a `Stream` that fetches
-pages lazily.
+`query_stream::<T>(soql)` returns a `Stream` that fetches pages as you read.
 
-> SOQL strings are raw. Never `format!` untrusted input into a query — use bind
-> values / `SoqlQueryBuilder` and `escape_soql` instead.
+> SOQL strings are raw. Never `format!` untrusted input into a query; use bind
+> values / `SoqlQueryBuilder` and `escape_soql`.
 
 ## CRUD & upsert
 
@@ -54,9 +50,9 @@ client.rest()
     .await?;
 ```
 
-Note: `get` takes a `SalesforceId` (the `CreateResponse.id` field). An upsert that
-updates an existing record returns 204 with no body, surfaced as
-`ForceError::NotImplemented` — re-query for the ID.
+`get` takes a `SalesforceId` (the `CreateResponse.id` field). An upsert that updates an
+existing record gets a 204 with no body and returns `ForceError::NotImplemented`;
+re-query for the ID.
 
 ## Search, Describe, limits, explain
 
@@ -79,10 +75,9 @@ let alias = versions.iter().find(|v| v.is_latest_alias());
 let newest = client.rest().highest_version().await?; // Option<ApiVersion>
 ```
 
-To send every request to `/services/data/latest/`, set
-`ClientConfig.api_version` to `ApiVersion::LATEST_ALIAS`. Use it for scripts
-only. Pin a version in production. The alias is a REST feature: the SOAP
-handler returns `InvalidInput` for it.
+`ClientConfig.api_version = ApiVersion::LATEST_ALIAS` sends every request to
+`/services/data/latest/`. Use it only in scripts; pin a version in production. SOAP
+returns `InvalidInput` for the alias.
 
 ## SOQL `FORMULA()` (Beta, v68.0+)
 

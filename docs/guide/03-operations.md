@@ -1,12 +1,11 @@
 # Operations
 
-Runtime behavior of the HTTP layer: timeouts, retries, rate limiting, pooling,
-in-path token refresh, the error taxonomy, API-version pinning, and
-observability. All knobs live on `ClientConfig` (`crates/force/src/config.rs`)
-and the `HttpExecutor` (`crates/force/src/http/executor.rs`).
+How the HTTP layer handles timeouts, retries, rate limits, pooling, token refresh,
+errors, API versions and observability. The knobs are on `ClientConfig`
+(`crates/force/src/config.rs`) and `HttpExecutor` (`crates/force/src/http/executor.rs`).
 
-`ClientConfig` is a plain struct with public fields, constructed by literal +
-`..Default::default()`. There is no fluent `ClientConfig::builder()`.
+`ClientConfig` is a plain struct with public fields; build it with a literal and
+`..Default::default()`. There is no `ClientConfig::builder()`.
 
 <!-- onramp-fragment: ops_client_config -->
 ```rust
@@ -33,28 +32,23 @@ Production`, `timeout = 30s`, `max_retries = 3`.
 
 ## Timeouts
 
-`ClientConfig` exposes a single `timeout: Duration`. At build time it is applied
-in two places (`crates/force/src/client/builder.rs`):
+`timeout` is a **per-attempt** limit, not a budget for the whole call: each retry gets
+a fresh window. A timeout returns `HttpError::Timeout { timeout_seconds }`, which is
+retried (see below). The builder (`crates/force/src/client/builder.rs`) applies
+`ClientConfig.timeout` twice:
 
 - `reqwest::Client::builder().timeout(config.timeout)` — the reqwest end-to-end
   request timeout.
 - `HttpExecutor::with_client(client, max_retries, config.timeout)` — the
   executor wraps each attempt in `tokio::time::timeout(self.timeout, ...)`.
 
-So `timeout` is a **per-attempt request timeout**, not a whole-call budget: each
-retry gets a fresh `timeout` window. A timeout produces
-`HttpError::Timeout { timeout_seconds }` and is treated as a retryable transient
-failure (see below).
-
-There is **no separate connect timeout** in `ClientConfig`; connection
-establishment falls under reqwest's defaults. The default executor base backoff
-is `500ms` (`BASE_BACKOFF_MS`), configurable only via
-`HttpExecutor::with_base_backoff`.
+There is **no connect timeout** in `ClientConfig`; reqwest's default applies. The
+base backoff is `500ms` (`BASE_BACKOFF_MS`); only `HttpExecutor::with_base_backoff`
+changes it.
 
 ## Retries & backoff
 
-Retry counts are governed by `RetryPolicy` (`crates/force/src/http/retry.rs`),
-which distinguishes three request classes:
+`RetryPolicy` (`crates/force/src/http/retry.rs`) sets retry counts per request class:
 
 | Class | `RetryPolicy` field | Source |
 | --- | --- | --- |
@@ -62,17 +56,14 @@ which distinguishes three request classes:
 | `IdempotentMutation` | `idempotent_mutation_max_retries` | explicit opt-in |
 | `Mutation` (POST/PATCH/PUT/DELETE/CONNECT) | `mutation_max_retries` | `classify_request` |
 
-The public builder wires the executor via
-`HttpExecutor::with_client(client, max_retries, timeout)`, which calls
-`RetryPolicy::new(max_retries, 0)`. That means, out of the box:
+The builder calls `HttpExecutor::with_client(client, max_retries, timeout)`, which
+uses `RetryPolicy::new(max_retries, 0)`. So by default:
 
 - **Reads** retry up to `config.max_retries` (default 3).
-- **Mutations** retry **0** times — non-idempotent writes are never
-  auto-retried, to avoid duplicate side effects.
-- `idempotent_mutation_max_retries` defaults to `read_max_retries`; a POST can
-  be marked idempotent via
-  `RetryPolicy::with_idempotent_mutation_retries` + the executor's
-  `execute_response_with_retry_class` path.
+- **Mutations** retry **0** times, so a write never runs twice by accident.
+- `idempotent_mutation_max_retries` defaults to `read_max_retries`. To retry a POST,
+  mark it idempotent with `RetryPolicy::with_idempotent_mutation_retries` and send
+  it through `execute_response_with_retry_class`.
 
 **What is retried** (`retry_loop` / `is_retryable_error`):
 
@@ -81,13 +72,12 @@ The public builder wires the executor via
   redirect, or status error (i.e. connect/read failures).
 - HTTP `503 Service Unavailable`.
 
-**Not retried by the retry counter:** `401` (single refresh+retry, separate
-path) and `429` (surfaced as an error — see Rate limiting).
+**Not counted as retries:** `401` (one refresh and retry, below) and `429` (returned
+as an error, see Rate limiting).
 
 **Backoff** is exponential with a 30s ceiling
 (`exponential_backoff(attempt, base)` = `base * 2^attempt`, capped at
-`MAX_BACKOFF_MS = 30_000`, or `base` if `base` is larger). With the default
-`500ms` base the delay sequence per attempt is:
+`MAX_BACKOFF_MS = 30_000`, or `base` if `base` is larger). With the `500ms` default:
 
 ```
 500, 1000, 2000, 4000, 8000, 16000, 30000  (capped)
@@ -101,38 +91,31 @@ Tune `max_retries` per client via `ClientConfig`. See the
 
 ## Rate limiting
 
-A `429 Too Many Requests` is handled by `handle_rate_limit`. It does **not**
-loop on the retry counter. Instead it:
+A `429` is **not** retried. `handle_rate_limit`:
 
 1. Parses the `Retry-After` response header via `parse_retry_after` (integer
    seconds; missing/invalid → `60`).
 2. Returns `HttpError::RateLimitExceeded { retry_after_seconds }`.
 
-The caller is responsible for backing off and re-issuing after
-`retry_after_seconds`. Salesforce enforces a per-org rolling **24-hour** request
-allocation (`REQUEST_LIMIT_EXCEEDED`); a `429` means the org-wide budget, not a
-per-request throttle, is exhausted, so blind local retries will not help. During
-an incident, drain non-critical callers and honor `Retry-After`. See the
+The caller backs off and retries after `retry_after_seconds`. A `429` means the org's
+rolling **24-hour** request allocation (`REQUEST_LIMIT_EXCEEDED`) is spent, not that
+one request was throttled, so local retries will not help. In an incident, stop
+non-critical callers and honor `Retry-After`. See the
 [rate-limit incident runbook](../runbooks/rate-limit-incident.md).
 
 ## Connection pooling
 
-The client uses a single `reqwest::Client` built in
-`AuthenticatedBuilder::build`. The `reqwest::Client` owns an internal
-connection pool with keep-alive; it is cloned (cheap, `Arc`-backed) and shared
-across the `Session` and all API handlers, so TCP/TLS connections are reused
-across every `client.rest()`, `client.bulk()`, etc. call.
+`AuthenticatedBuilder::build` creates one `reqwest::Client` with a keep-alive pool.
+The `Session` and every handler share clones of it (`Arc`-backed), so all calls reuse
+TCP and TLS connections.
 
-The builder does not currently set an explicit pool size or idle limit —
-reqwest's defaults apply (idle connections kept per host, reused on subsequent
-requests). Pool sizing is therefore not exposed through `ClientConfig`; changing
-it requires constructing the executor directly with
+Pool size and idle limits are reqwest's defaults; `ClientConfig` does not expose them.
+To change them, build the executor with
 `HttpExecutor::with_client(custom_reqwest_client, ...)`.
 
 ## Token refresh in the request path
 
-Token refresh happens inline inside `retry_loop`, distinct from the transient
-retry counter:
+`retry_loop` refreshes the token inline, outside the retry counter:
 
 1. Every attempt injects `Authorization: Bearer <token>`
    (`inject_auth_header`).
@@ -143,16 +126,13 @@ retry counter:
    `HttpError::StatusError { status_code: 401, message: "Unauthorized after
    token refresh" }` rather than looping.
 
-This makes expiry recovery transparent to callers: a stale access token is
-refreshed and the request replayed without surfacing an error. The refresh
-mechanics and which flows support refresh tokens are covered in
+Callers never see an expired token. Which flows have refresh tokens:
 [Choosing an auth flow](02-choosing-an-auth-flow.md).
 
 ## Error taxonomy & handling
 
-All fallible operations return `force::error::Result<T>` (alias for
-`Result<T, ForceError>`). Errors use `thiserror`; production code contains no
-`unwrap()`/`expect()`. `ForceError` (`crates/force/src/error.rs`):
+Every fallible call returns `force::error::Result<T>` (`Result<T, ForceError>`).
+`ForceError` (`crates/force/src/error.rs`):
 
 | Variant | Payload | Meaning |
 | --- | --- | --- |
@@ -183,8 +163,7 @@ Sub-taxonomies:
 - **`ConfigError`**: `MissingValue`, `InvalidValue { field, reason }`, `EnvVar`.
 - **`SerializationError`**: `Json`, `InvalidFormat`, and (feature `bulk`) `Csv`.
 
-Handling pattern — match the top-level variant, then drill into `HttpError` for
-operational decisions:
+Match the top-level variant, then the `HttpError` for retry decisions:
 
 <!-- onramp-fragment: ops_error_handling -->
 ```rust
@@ -223,23 +202,20 @@ match client.rest().query::<serde_json::Value>(soql).await {
 }
 ```
 
-Each `HttpError` corresponds to an HTTP disposition: `429 →
-RateLimitExceeded`, per-attempt timeout `→ Timeout`, any other non-2xx `→
-StatusError` (with the Salesforce `errorCode`/`message` folded into `message`).
+`429` gives `RateLimitExceeded`, a per-attempt timeout gives `Timeout`, and any other
+non-2xx gives `StatusError` with the Salesforce `errorCode` and `message` in `message`.
 
 ## API version pinning
 
-`ClientConfig.api_version` is a `String` in `vXX.0` format. The default is
-derived from the `ApiVersion` newtype (`crates/force/src/types/api_version.rs`):
-`ApiVersion::DEFAULT.to_string()` = **`v68.0`** (Winter '27). (Some tests exercise other
-versions such as `v62.0`; the shipped default is `v68.0`.)
+`ClientConfig.api_version` is a `String` like `v68.0`. The default is
+`ApiVersion::DEFAULT.to_string()` = **`v68.0`** (Winter '27), from
+`crates/force/src/types/api_version.rs`.
 
-Set `api_version` to `ApiVersion::LATEST_ALIAS` (`"latest"`) to send requests to
-`/services/data/latest/`. The server picks the newest version. Use it for scripts
-only; pin a number in production. `client.rest().versions()` lists the versions
-of the org.
+`ApiVersion::LATEST_ALIAS` (`"latest"`) sends requests to `/services/data/latest/`,
+where the server picks the newest version. Use it only in scripts; pin a number in
+production. `client.rest().versions()` lists the org's versions.
 
-Pin per client by setting the field:
+Pin per client:
 
 <!-- onramp-fragment: ops_pin_api_version -->
 ```rust
@@ -261,17 +237,15 @@ let config = ClientConfig { api_version: "v66.0".to_string(), ..Default::default
     true, `is_tested()` false).
   - `Unsupported` — below `V55`.
 
-Validate an intended version against the support tier before pinning, and roll
-forward deliberately. See the
-[API version upgrade runbook](../runbooks/salesforce-api-version-upgrade.md).
-Credential rotation that may accompany a version bump is covered by the
+Check a version's tier before you pin it. Upgrades:
+[API version upgrade runbook](../runbooks/salesforce-api-version-upgrade.md). If the
+upgrade also rotates credentials:
 [auth credential rotation runbook](../runbooks/auth-credential-rotation.md).
 
 ## Observability
 
-The HTTP layer follows a hybrid model (see
-[ADR-012](../adr/012-http-layer-refactoring.md)): structured `tracing` for
-diagnostics plus optional programmatic hooks.
+Structured `tracing` for diagnostics, plus optional hooks for metrics
+([ADR-012](../adr/012-http-layer-refactoring.md)).
 
 ### Tracing
 
@@ -297,14 +271,12 @@ tracing_subscriber::fmt()
     .init();
 ```
 
-Set e.g. `RUST_LOG=force=info` (or `debug`) to capture request spans and
-completion events.
+`RUST_LOG=force=info` (or `debug`) captures request spans and completion events.
 
 ### Telemetry hooks
 
-For metric pipelines that should not parse logs, `TelemetryHooks`
-(`crates/force/src/http/telemetry.rs`) exposes redaction-safe callbacks
-registered on the executor via `HttpExecutor::with_telemetry_hooks`:
+For metrics without log parsing, register `TelemetryHooks`
+(`crates/force/src/http/telemetry.rs`) with `HttpExecutor::with_telemetry_hooks`:
 
 - `on_retry(&RetryEvent)` — `method`, `path`, `request_class`, `attempt`,
   `status_code`, `backoff_ms`.
@@ -312,6 +284,6 @@ registered on the executor via `HttpExecutor::with_telemetry_hooks`:
   `status_code: Option<u16>`, `error_kind: Option<RequestErrorKind>`,
   `retries`, `elapsed_ms`.
 
-`RequestErrorKind` is one of `Timeout`, `Transport`, `RateLimited`. Both events
-carry only the URL **path** (never the query string), so tokens and record IDs
-in query parameters are not leaked into metrics.
+`RequestErrorKind` is `Timeout`, `Transport` or `RateLimited`. Both events carry only
+the URL **path**, never the query string, so tokens and record IDs in query
+parameters do not reach metrics.

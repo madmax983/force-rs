@@ -5,61 +5,20 @@
 [![Documentation](https://docs.rs/force/badge.svg)](https://docs.rs/force)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-**A canonical Salesforce Platform API client for Rust** — built with production-grade safety, performance, and developer ergonomics.
+Rust client for the Salesforce Platform APIs: 17 feature-gated API surfaces, async on Tokio, auth enforced at compile time.
 
-force-rs provides idiomatic Rust bindings to the Salesforce Platform APIs, enabling you to build high-performance integrations, data pipelines, and automation tools. With coverage of 17 feature-gated API surfaces plus four sibling crates, compile-time safe workflows, and memory-efficient streaming, force-rs is designed for real-world enterprise workloads.
-
-The workspace also includes [`force-sync`](crates/force-sync), a Postgres-first bidirectional sync engine built on top of `force` and `force-pubsub`.
+The workspace also ships four sibling crates: [`force-pubsub`](crates/force-pubsub) (gRPC Pub/Sub), [`force-sync`](crates/force-sync) (bidirectional Salesforce ↔ Postgres sync), [`force-lake`](crates/force-lake) (Salesforce → Iceberg snapshots) and [`force-marketingcloud`](crates/force-marketingcloud) (Marketing Cloud Engagement REST).
 
 ## Features
 
-### REST API
-- **CRUD Operations** - Create, read, update, delete, and upsert records with full type safety
-- **SOQL Queries** - Execute typed queries with automatic pagination and streaming results
-- **SOSL Search** - Full-text search across multiple objects with builder pattern
-- **Metadata Access** - Describe objects, fields, and org limits programmatically
-- **Relationship Support** - Query parent-child and lookup relationships seamlessly
-
-### Bulk API 2.0
-- **Compile-Time Safety** - Strict guarantees for job lifecycle (Open -> Upload -> InProgress -> Complete)
-- **Ingest Jobs** - Insert, update, upsert, and delete millions of records efficiently
-- **Query Jobs** - Execute bulk queries with streaming CSV results
-- **Memory Efficient** - Stream large datasets without loading entire payloads into RAM
-- **Error Handling** - Comprehensive job monitoring and failure analysis
-
-### Composite API
-- **Batch Requests** - Combine up to 25 subrequests in a single HTTP call
-- **Graph Requests** - Up to 500 nodes with dependency ordering (feature: `composite_graph`)
-- **Reduced API Consumption** - Minimize round trips and stay within governor limits
-
-### Tooling API
-- **Apex Management** - Query and manage Apex classes, triggers, and components
-- **Execute Anonymous** - Run Apex code on the fly with full result inspection
-- **Test Execution** - Run Apex tests synchronously or asynchronously
-- **Code Completions** - IDE-style completions for Apex and Visualforce
-
-### UI API
-- **Layout-Aware Records** - Get presentation-ready data with display values and field visibility
-- **Object Metadata** - Retrieve field info, picklist values, and record type mappings
-- **List Views** - Access list view definitions, columns, and paginated records
-- **Lookups & Favorites** - Type-ahead search and user favorite management
-
-### GraphQL API
-- **Unified Queries** - Request specific fields and nested relationships in a single call
-- **Typed Results** - Deserialize into custom Rust structs or use dynamic `Value`
-- **Variables & Operations** - Parameterized queries with named operations
-- **Partial Success Handling** - Inspect both data and errors when both are present
-
-### Core Features
-- **Multiple Auth Flows** - JWT bearer, OAuth 2.0 client credentials
-- **Feature-Gated** - Enable only the APIs you need for minimal binary size
-- **Async/Await** - Built on Tokio for high-concurrency workloads
-- **Type-Safe Errors** - Structured error types with context for debugging
-- **Production Ready** - 870+ tests, zero clippy warnings, comprehensive examples
+- **API surfaces:** REST, Files, Bulk 2.0, Composite and Composite Graph, Tooling, UI, GraphQL, Data Cloud, Apex REST, CPQ, Consent, Agentforce Models and Agent API, Account Engagement (Pardot), Reports & Dashboards, SOAP Partner and API Catalog. Each is a Cargo feature; see the [surfaces table](docs/guide/surfaces/README.md).
+- **Auth flows:** client credentials, JWT bearer, authorization code + PKCE, and username-password. See [choosing an auth flow](docs/guide/02-choosing-an-auth-flow.md).
+- **Reliability:** retries with exponential backoff, `Retry-After` handling for 429s, and token refresh on 401.
+- **Bulk API 2.0:** the job lifecycle is a type state, so calling a step out of order does not compile. Query results stream as CSV without loading the whole set into memory.
+- **Errors:** one `thiserror` hierarchy that maps HTTP status codes and Salesforce error bodies.
 
 ## Installation
 
-Add force-rs to your `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -74,7 +33,7 @@ force = { version = "0.6", features = ["rest", "bulk", "jwt"] }
 
 ## Quick Start
 
-Here's a minimal example using OAuth 2.0 client credentials to query Salesforce:
+Query Accounts with OAuth 2.0 client credentials:
 
 ```rust
 use force::api::RestOperation; // Required for CRUD/Query/Describe
@@ -123,13 +82,13 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-> **Note:** If Salesforce returns a domain-support error for client-credentials auth, use your org's My Domain host, for example `https://your-org.my.salesforce.com`.
+> **Note:** If client-credentials auth returns a domain-support error, use your org's My Domain host, for example `https://your-org.my.salesforce.com`.
 
 ## Advanced Examples
 
 ### GraphQL Query
 
-Query specific fields and nested relationships in a single request:
+Fetch specific fields and nested relationships in one request:
 
 ```rust
 // Requires the "graphql" feature: force = { version = "0.6", features = ["graphql"] }
@@ -171,7 +130,7 @@ async fn main() -> anyhow::Result<()> {
 
 ### Bulk Insert with Compile-Time Safety
 
-The Bulk API uses Rust's type system to enforce the correct job lifecycle at compile time:
+The job lifecycle is checked at compile time:
 
 ```rust
 // Requires the "bulk" feature: force = { version = "0.6", features = ["bulk"] }
@@ -215,7 +174,7 @@ async fn main() -> anyhow::Result<()> {
 
 ### Memory-Efficient Bulk Query
 
-Stream millions of records without loading the entire dataset into memory:
+Stream results without loading the whole dataset into memory:
 
 ```rust
 // Requires the "bulk" feature: force = { version = "0.6", features = ["bulk"] }
@@ -265,7 +224,7 @@ async fn main() -> anyhow::Result<()> {
 
 ## More Examples
 
-The [`examples/`](crates/force/examples) directory contains comprehensive demonstrations:
+Runnable programs in [`examples/`](crates/force/examples):
 
 | Example | Feature | Description |
 |---------|---------|-------------|
@@ -285,7 +244,7 @@ The [`examples/`](crates/force/examples) directory contains comprehensive demons
 | [`soql_mass_op.rs`](crates/force/examples/soql_mass_op.rs) | `composite` | Composite batch operations |
 | [`query_plan.rs`](crates/force/examples/query_plan.rs) | `rest` | SOQL query plan inspection |
 
-Run any example with:
+Run one:
 
 ```bash
 cargo run --example soql_query
@@ -295,35 +254,17 @@ cargo run --example graphql --features graphql
 
 ## Features Reference
 
-force-rs uses feature flags to minimize dependencies and binary size:
-
-| Feature | Description | Status |
-|---------|-------------|--------|
-| `rest` | REST API (CRUD, SOQL, SOSL, describe, limits) | Default |
-| `bulk` | Bulk API 2.0 (ingest and query jobs) | Stable |
-| `composite` | Composite API (batch requests) | Stable |
-| `composite_graph` | Composite Graph API (dependency-ordered nodes) | Stable |
-| `tooling` | Tooling API (Apex, execute anonymous, tests, completions) | Stable |
-| `ui` | UI API (layout-aware records, object info, list views, favorites) | Stable |
-| `graphql` | GraphQL API (queries, mutations, variables) | Stable |
-| `jwt` | JWT bearer token authentication | Stable |
-| `schema` | Schema analysis, scanning, and code generation utilities | Preview |
-| `data_utility` | Mock-data generation and Salesforce seeding helpers | Preview |
-| `mock` | Wiremock utilities for testing | Stable |
-| `full` | All stable APIs (`rest` + `bulk` + `composite` + `tooling` + `ui` + `graphql` + `jwt`) | Meta |
-| `all` | Everything including preview features | Meta |
-
-**Recommendation:** Start with `default` features, then add `bulk` and `jwt` as needed.
+`rest` is the only default feature. Add the features for the surfaces you call; `full` enables all common ones and `all` adds the preview features (`schema`, `data_utility`, `composite_graph`, `cpq`). The [feature-flag matrix](docs/guide/01-getting-started.md) lists every feature and what it pulls in.
 
 ## Preview Features
 
-The `force` crate includes preview features for early adopters. These capabilities live in their real modules and remain feature-gated while the API settles before a future stabilization pass.
+Preview APIs live in their final modules but may change before they are stabilized.
 
 ### Query Plan API
 
 > Available with the default `rest` feature.
 
-The Query Plan API allows you to inspect the performance cost of a SOQL query before executing it. This is useful for identifying inefficient queries (e.g., table scans) in CI/CD pipelines.
+`explain()` returns the cost of a SOQL query without running it, so CI can flag table scans and other slow plans.
 
 ```toml
 [dependencies]
@@ -359,7 +300,7 @@ async fn main() -> anyhow::Result<()> {
 
 ### Preview Utility Modules
 
-Preview utilities now live in the modules that own them:
+Other preview utilities:
 
 - **`force::api::composite::{QueryBatch, SoqlMassOp}`**: batch-aware helpers built on the Composite API.
 - **`force::api::rest::analyze_query_plan`**: turns `explain()` responses into actionable warnings.
@@ -368,7 +309,7 @@ Preview utilities now live in the modules that own them:
 
 ## Architecture
 
-force-rs is built around a handler pattern where each API surface gets its own feature-gated handler type:
+Each API surface has a feature-gated handler on `ForceClient`. The six below are examples; the [surfaces table](docs/guide/surfaces/README.md) lists all of them.
 
 ```
 ForceClient<A>
@@ -380,15 +321,15 @@ ForceClient<A>
   |-- .graphql()    -> GraphqlHandler<A>    (feature: graphql)
 ```
 
-All handlers share a common `Session<A>` (via `Arc`) containing the HTTP client, token manager, and configuration. This ensures zero-cost handler creation and shared authentication state.
+Handlers share one `Session<A>` through an `Arc`, which holds the HTTP client, token manager and config. Creating a handler costs nothing, and all handlers share one token.
 
-For the sync layer, see [`crates/force-sync`](crates/force-sync) and its design notes in [`docs/adr/026-force-sync-crate.md`](docs/adr/026-force-sync-crate.md).
+Sync engine: [`crates/force-sync`](crates/force-sync), design in [`docs/adr/026-force-sync-crate.md`](docs/adr/026-force-sync-crate.md).
 
-Architectural decisions are documented in [`docs/adr/`](docs/adr/); see the [ADR index](docs/adr/README.md) for the full list. What's planned next is in the [roadmap](docs/ROADMAP.md).
+Design decisions: [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md)). Planned work: [roadmap](docs/ROADMAP.md).
 
 ## Testing
 
-force-rs has comprehensive test coverage (870+ tests) using wiremock for HTTP mocking:
+Unit and integration tests mock HTTP with wiremock:
 
 ```bash
 # Run all tests
@@ -402,7 +343,11 @@ cargo test --features graphql -- graphql
 cargo test --features bulk -- bulk
 ```
 
-Nightly live-contract tests (ignored by default in local runs) are available in CI and can be run manually with org credentials. OAuth URL env vars accept a bare host, an org base URL, or the full OAuth token endpoint; bare hosts are treated as HTTPS. Client-credentials live tests require `SF_TOKEN_URL` to be set explicitly for the target org/environment. Pub/Sub live tests require `SF_PUBSUB_TOPIC` to name an accessible event topic, for example `/data/AccountChangeEvent`; `SF_PUBSUB_ENDPOINT` defaults to `https://api.pubsub.salesforce.com:7443`.
+Live-contract tests run nightly in CI against a real org and are ignored in local runs unless you supply org credentials ([guide](docs/guide/04-live-contract-testing.md)):
+
+- OAuth URL env vars accept a bare host (treated as HTTPS), an org base URL, or the full token endpoint.
+- Client-credentials tests require `SF_TOKEN_URL` for the target org.
+- Pub/Sub tests require `SF_PUBSUB_TOPIC`, an event topic the user can read, for example `/data/AccountChangeEvent`. `SF_PUBSUB_ENDPOINT` defaults to `https://api.pubsub.salesforce.com:7443`.
 
 ## Enterprise DX and Governance
 
@@ -416,8 +361,6 @@ Nightly live-contract tests (ignored by default in local runs) are available in 
 
 ### API Guarantees
 
-The crate-level compatibility and feature-flag guarantees are documented in:
-
 - [API Stability and SemVer Policy](docs/governance/api-stability-policy.md)
 
 ### Incubation Specs
@@ -426,20 +369,18 @@ The crate-level compatibility and feature-flag guarantees are documented in:
 
 ### CI Lanes
 
-- Fast unit/lint/format gates for PR velocity
-- Full test lanes for broader confidence
-- Nightly live-contract workflow for real Salesforce contract validation
+- Every PR: format, lint and unit tests.
+- Pushes: the full feature matrix and cross-platform tests.
+- Nightly: live-contract tests against a real org.
 
 ## Contributing
 
-Contributions are welcome! force-rs follows strict TDD discipline and quality standards:
+- Write the failing test first (RED, GREEN, REFACTOR).
+- `cargo fmt` and `cargo clippy -- -D warnings` must pass.
+- Public APIs need doc comments with examples.
+- Significant design changes need an ADR.
 
-- **Test-Driven Development** - All features require failing tests first (RED -> GREEN -> REFACTOR)
-- **Code Quality** - `cargo fmt` and `cargo clippy -- -D warnings` must pass
-- **Documentation** - All public APIs require doc comments with examples
-- **Architecture** - ADRs (Architecture Decision Records) for significant changes
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for detailed guidelines.
+Details: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
@@ -456,4 +397,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ---
 
-**Built by the force-rs contributors** | [Documentation](https://docs.rs/force) | [Examples](crates/force/examples) | [Issues](https://github.com/markm/force-rs/issues)
+[Documentation](https://docs.rs/force) | [Examples](crates/force/examples) | [Issues](https://github.com/madmax983/force-rs/issues)

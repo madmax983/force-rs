@@ -1,11 +1,9 @@
 # Data Utility
 
-Test-data helpers layered on schema metadata: generate mock records from an
-`SObjectDescribe`, seed hundreds of them into an org, mask PII before it
-leaves an org, validate records before you send them, and export query
-results to local JSONL. These are free functions and structs in
-`force::data`, not a `client.xxx()` handler — each one takes either a
-`&SObjectDescribe` or a `&ForceClient` directly.
+Test-data helpers built on describe metadata: generate mock records, seed them into an
+org, mask PII, validate records before sending, and export query results to JSONL.
+They are free functions and structs in `force::data`, not a `client.xxx()` handler;
+each takes a `&SObjectDescribe` or a `&ForceClient`.
 
 - **Feature flag:** `data_utility` (depends on `composite`)
 - **Accessor:** `force::data::{generate_mock_record, DataSeeder, DataMasker, DataValidator, DataArchiver}`
@@ -19,9 +17,8 @@ force = { version = "...", features = ["data_utility"] }
 
 ### `generate_mock_record` / `generate_mock_query` — mock data from a describe
 
-Generates a schema-compliant `DynamicSObject` for any `createable` field,
-skipping `autoNumber`/`calculated` fields and picking a valid picklist value
-where one exists.
+Builds a `DynamicSObject` with a valid value for each `createable` field. Skips
+`autoNumber` and `calculated` fields and picks a real picklist value where one exists.
 
 ```rust
 // Fetch the metadata for an Account
@@ -33,12 +30,10 @@ let fake_account = force::data::generate_mock_record(&describe);
 
 ### `DataSeeder` — generate + insert via Composite Batch
 
-Combines `generate_mock_record` with the Composite Batch API to insert many
-records, chunking automatically into batches of 25 (the Composite Batch
-limit) — one round-trip per chunk, not one round-trip total.
-`seed()` returns only a count of successful inserts: a failed record is
-dropped silently unless `halt_on_error(true)`, in which case the whole call
-fails with one generic error and no per-record detail (open gap, see
+Generates records and inserts them with Composite Batch in chunks of 25 (the batch
+limit), one round-trip per chunk. `seed()` returns only the count of successful
+inserts. A failed record is dropped silently, unless `halt_on_error(true)`, which
+fails the whole call with one generic error and no per-record detail (open gap, see
 [the vantage spec](../../vantage/data-seeder.md)).
 
 ```rust
@@ -50,24 +45,19 @@ let inserted = seeder.seed("Mock_Fixture__c", 100).await?;
 println!("Seeded {inserted} Mock_Fixture__c records");
 ```
 
-> **Caveat:** `generate_mock_record` fills every createable `Reference`
-> field with a placeholder string, not a valid Salesforce Id — Salesforce
-> rejects that value. Most standard objects have at least one createable
-> Reference field (e.g. `OwnerId`), so seeding them with an unmodified
-> `seed()` call fails today; this works cleanly only for objects with no
-> createable Reference fields, such as a purpose-built custom object, or
-> after you post-process the generated records to drop/populate those
-> fields yourself.
+> **Caveat:** `generate_mock_record` fills every createable `Reference` field with a
+> placeholder string, not a valid Salesforce Id, and Salesforce rejects it. Most
+> standard objects have one (for example `OwnerId`), so a plain `seed()` on them fails
+> today. It works only for objects with no createable Reference fields, or after you
+> drop or fill those fields yourself.
 
 ### `DataMasker` — redact PII before it leaves an org
 
-Redacts a field if its describe metadata says it's `encrypted`, its
-`FieldType` is `Email`/`Phone`, or its API name contains `ssn`, `password`,
-`creditcard`, or `secret` (case-insensitive). This is a name/type heuristic,
-not content inspection — a field like `TaxIdentifier__c` holding an
-SSN-shaped value is **not** masked because neither its name nor its type
-matches; rename or retype the field, or mask it yourself, if you rely on
-this for compliance.
+Redacts a field if it is `encrypted`, its `FieldType` is `Email` or `Phone`, or its API
+name contains `ssn`, `password`, `creditcard` or `secret` (case-insensitive). It checks
+names and types, not content: a `TaxIdentifier__c` field holding an SSN is **not**
+masked. If you rely on this for compliance, rename or retype such fields, or mask them
+yourself.
 
 ```rust
 let describe = client.rest().describe("Contact").await?;
@@ -79,8 +69,8 @@ println!("{:?}", contact.get_field_as::<String>("Email")); // Some("***@***.***"
 
 ### `DataValidator` — client-side validation before you send a record
 
-Checks a record against the describe's required/length/type constraints so
-invalid payloads fail locally instead of burning an API call.
+Checks required, length and type constraints from the describe, so a bad record fails
+locally instead of spending an API call.
 
 ```rust
 let describe = client.rest().describe("Contact").await?;
@@ -95,9 +85,8 @@ if let Err(errors) = validator.validate(&contact) {
 
 ### `DataArchiver` — export query results to local JSONL
 
-Streams a SOQL query straight to a JSONL file, optionally masking each record
-with `DataMasker` on the way out (`export_masked_to_jsonl` fetches the
-describe for you).
+Streams a SOQL query to a JSONL file. `export_masked_to_jsonl` also masks each record
+with `DataMasker`, fetching the describe for you.
 
 ```rust
 let archiver = force::data::DataArchiver::new(&client);

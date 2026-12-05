@@ -1,45 +1,23 @@
 # Contributing to force-rs
 
-Thank you for your interest in contributing to `force-rs`! This document outlines the development workflow and standards for this project.
+Every change starts with a failing test, and CI must be green before merge. Be respectful in issues and reviews.
 
-## Code of Conduct
+## Rules
 
-We expect all contributors to be respectful and professional in their interactions. This project aims to be welcoming to developers of all experience levels.
+- **TDD:** write a failing test (RED), the smallest code that passes it (GREEN), then clean up with tests green (REFACTOR). No code without a test driving it.
+- `cargo fmt` passes.
+- `cargo clippy -- -D warnings` passes (pedantic and nursery lints are on).
+- `cargo test` passes.
+- No `unwrap()` or `expect()` in production code. Tests may use them.
+- Every public API has a doc comment with an example.
 
-## Development Philosophy
+## Setup
 
-### Test-Driven Development (TDD)
-
-This project follows **strict TDD discipline** using the RED-GREEN-REFACTOR cycle:
-
-1. **RED**: Write a failing test that defines the desired behavior
-2. **GREEN**: Write the minimal code to make the test pass
-3. **REFACTOR**: Clean up the implementation while keeping tests green
-
-**No code should be written without a test driving it.**
-
-### Code Quality Standards
-
-All contributions must meet these quality gates:
-
-- `cargo fmt` - Code must be formatted with rustfmt
-- `cargo clippy -- -D warnings` - Zero clippy warnings (pedantic/nursery lints enabled)
-- `cargo test` - All tests must pass
-- No `unwrap()` or `expect()` in production code (document exceptions in tests)
-- Doc comments with examples on all public APIs
-
-## Getting Started
-
-### Prerequisites
-
-- Rust 2024 edition or later
-- A Salesforce Developer Edition org for integration testing (optional)
-
-### Building the Project
+You need Rust 1.92+ (edition 2024). A free Salesforce Developer Edition org is optional, for live tests.
 
 ```bash
 # Clone the repository
-git clone https://github.com/markm/force-rs.git
+git clone https://github.com/madmax983/force-rs.git
 cd force-rs
 
 # Build the workspace
@@ -55,105 +33,57 @@ cargo clippy -- -D warnings
 cargo fmt
 ```
 
-## Making Changes
+## Workflow
 
-### Before You Start
-
-1. Check existing issues or create a new one to discuss your proposed changes
-2. Read the relevant Architecture Decision Records (ADRs) in `docs/adr/`
-3. Understand the feature gate structure (see ADR-004)
-
-### Development Workflow
-
-1. **Fork the repository** and create a feature branch
+1. Open or find an issue for the change. Read the relevant ADRs in `docs/adr/`, and ADR-004 for feature gates.
+2. Fork and branch:
    ```bash
    git checkout -b feature/your-feature-name
    ```
-
-2. **Write tests first** (RED phase)
-   - Add tests to the appropriate module in `crates/force/tests/`
-   - Use `wiremock` for HTTP mocking
-   - Run `cargo test` to verify tests fail for the right reason
-
-3. **Implement the feature** (GREEN phase)
-   - Write minimal code to pass the tests
-   - Follow existing patterns (see `docs/adr/` for guidance)
-   - Run `cargo test` frequently
-
-4. **Refactor** (REFACTOR phase)
-   - Extract common patterns (DRY principle)
-   - Improve clarity without changing behavior
-   - Ensure tests still pass
-
-5. **Quality checks**
+3. **RED:** add a test (integration tests go in `crates/force/tests/` and mock HTTP with `wiremock`). Run `cargo test` and check that it fails for the right reason.
+4. **GREEN:** write the smallest code that passes, following existing patterns.
+5. **REFACTOR:** remove duplication and improve clarity with tests green.
+6. Check:
    ```bash
    cargo fmt
    cargo clippy -- -D warnings
    cargo test
    ```
+7. Commit with a clear message that references the issue, and open a PR that says what changed and why.
 
-6. **Commit your changes**
-   - Write clear, concise commit messages
-   - Reference issue numbers where applicable
+## Pull requests
 
-7. **Submit a pull request**
-   - Describe what changed and why
-   - Link to related issues
-   - Ensure CI passes
+- A feature PR includes tests, doc comments with examples, and a new or updated ADR if the design changes.
+- A bug-fix PR includes a test that reproduces the bug.
+- CI must pass and a maintainer must approve before merge.
 
-## Pull Request Guidelines
+CI runs in three lanes: format, clippy and unit tests on every PR; the full feature matrix and cross-platform tests on push; live-contract tests nightly against a real org.
 
-### Required for All PRs
-
-- All tests must pass
-- Code must be formatted (`cargo fmt`)
-- Zero clippy warnings (`cargo clippy -- -D warnings`)
-- New features must include:
-  - Tests demonstrating the feature works
-  - Doc comments with examples
-  - Updates to relevant ADRs or creation of new ones
-- Bug fixes must include:
-  - A test reproducing the bug
-  - The fix that makes the test pass
-
-### PR Review Process
-
-1. Automated CI checks must pass
-2. At least one maintainer review required
-3. Address any feedback or requested changes
-4. Maintainer will merge once approved
-
-## CI and Release Gates
-
-The project uses layered CI lanes:
-
-- Fast lane: formatting, clippy (`-D warnings`), and unit-focused tests.
-- Full lane: broader feature/test matrix.
-- Nightly live-contract lane: ignored live Salesforce tests against real org credentials.
-
-All PRs must pass lint/test gates before merge.
-
-## Project Structure
+## Project structure
 
 ```
 force-rs/
 ├── crates/
-│   └── force/           # Main library crate
-│       ├── src/
-│       │   ├── auth/    # Authentication implementations
-│       │   ├── api/     # API handlers (REST, Bulk, etc.)
-│       │   ├── types/   # Core type system
-│       │   └── error/   # Error hierarchy
-│       ├── tests/       # Integration tests
-│       └── examples/    # Usage examples
-├── docs/
-│   └── adr/            # Architecture Decision Records
+│   ├── force/                 # Main library crate
+│   │   ├── src/
+│   │   │   ├── auth/          # Authentication flows
+│   │   │   ├── api/           # API handlers (REST, Bulk, etc.)
+│   │   │   ├── http/          # Executor, retry, telemetry
+│   │   │   ├── types/         # Core types (SalesforceId, ApiVersion, ...)
+│   │   │   └── error.rs       # Error hierarchy
+│   │   ├── tests/             # Integration and live-contract tests
+│   │   └── examples/          # Runnable examples
+│   ├── force-pubsub/          # Pub/Sub API (gRPC)
+│   ├── force-sync/            # Salesforce <-> Postgres sync
+│   ├── force-lake/            # Salesforce -> Iceberg snapshots
+│   └── force-marketingcloud/  # Marketing Cloud Engagement
+├── docs/                      # Guide, ADRs, runbooks, roadmap
 └── README.md
 ```
 
-## Architecture Decision Records (ADRs)
+## ADRs
 
-Before making significant architectural changes, review existing ADRs:
+Read the [ADR index](docs/adr/README.md) before an architectural change. The core decisions:
 
 - [ADR-001: Workspace Structure](docs/adr/001-workspace-structure.md)
 - [ADR-002: Authentication Strategy](docs/adr/002-authentication-strategy.md)
@@ -164,27 +94,13 @@ Before making significant architectural changes, review existing ADRs:
 - [ADR-007: REST API Design](docs/adr/007-rest-api-design.md)
 - [ADR-008: Bulk API Design](docs/adr/008-bulk-api-design.md)
 
-Significant changes should be accompanied by a new ADR or an update to an existing one.
+A significant change needs a new ADR or an update to an existing one.
 
-## Testing Guidelines
+## Tests
 
-### Unit Tests
-
-- Place unit tests in the same file as the code being tested (using `#[cfg(test)]` modules)
-- Test edge cases, error paths, and typical usage
-
-### Integration Tests
-
-- Place integration tests in `crates/force/tests/`
-- Use `wiremock` to mock Salesforce API responses
-- Test complete workflows (e.g., create → read → update → delete)
-
-### Test Naming
-
-- Use descriptive test names: `test_create_returns_valid_id()` not `test_1()`
-- Group related tests with module hierarchies
-
-### Example Test Structure
+- Unit tests live in a `#[cfg(test)]` module in the same file. Cover edge cases and error paths.
+- Integration tests live in `crates/force/tests/`, mock Salesforce with `wiremock`, and test whole workflows (create → read → update → delete).
+- Name tests by behavior (`test_create_returns_valid_id()`, not `test_1()`) and group them in modules.
 
 ```rust
 #[tokio::test]
@@ -210,20 +126,18 @@ async fn test_query_returns_records() {
 }
 ```
 
-## Feature Flags
+## Feature flags
 
-This project uses feature gates extensively (see ADR-004). When adding new functionality:
+For new functionality (see ADR-004):
 
-- Determine if it should be feature-gated
-- Update `Cargo.toml` with the new feature
-- Document the feature in the README
-- Ensure tests cover both feature-enabled and feature-disabled builds
+- Decide whether it needs a feature gate.
+- Add the feature to `Cargo.toml`.
+- Add it to the feature-flag matrix in `docs/guide/01-getting-started.md`; CI checks the matrix against `Cargo.toml`.
+- Test the build with the feature on and off.
 
 ## Documentation
 
-### Doc Comments
-
-All public items must have doc comments:
+Every public item needs a doc comment:
 
 ```rust
 /// Creates a new Account record.
@@ -258,55 +172,26 @@ where
 }
 ```
 
-### Examples
+Examples go in `crates/force/examples/`, listed in its `README.md`. Show expected results in `// Example output:` comments.
 
-Runnable examples help users understand the API:
+Questions: open an issue with the `question` label.
 
-- Place examples in `crates/force/examples/`
-- Include a `README.md` explaining what each example demonstrates
-- Use `// Example output:` comments to show expected results
+## Live contract testing
 
-## Questions?
+Live tests are `#[ignore]`d and live in `crates/force/tests/live_salesforce.rs` (plus the other `live_*` binaries). Tiers, gate variables and provisioning: [Live Contract Testing guide](docs/guide/04-live-contract-testing.md).
 
-If you have questions about contributing:
+Credentials come from either:
 
-- Open an issue with the `question` label
-- Check existing ADRs for architectural guidance
-- Review the `examples/` directory for usage patterns
+- `SF_ACCESS_TOKEN` and `SF_INSTANCE_URL`, or
+- a Salesforce CLI org from `sf org display --verbose --json` (`SF_TARGET_ORG` picks a non-default alias or username).
 
-Thank you for contributing to `force-rs`!
+`SF_API_VERSION` defaults to `v62.0`.
 
-## Live Contract Testing
+Optional tuning: `SF_LIVE_TEST_TIMEOUT_SECS`, `SF_LIVE_BULK_POLL_MAX_ATTEMPTS`, `SF_LIVE_BULK_POLL_INITIAL_BACKOFF_MS`, `SF_LIVE_BULK_POLL_MAX_BACKOFF_MS`, `SF_LIVE_BULK_QUERY_ROW_LIMIT`.
 
-Live tests are in `crates/force/tests/live_salesforce.rs` and use `#[ignore]` by default.
+Optional scenarios: `SF_LIVE_RUN_PARTIAL_FAILURE=1`, `SF_LIVE_RUN_THROTTLE=1`.
 
-Credential sources:
-
-- explicit environment variables:
-  - `SF_ACCESS_TOKEN`
-  - `SF_INSTANCE_URL`
-- or a locally authenticated Salesforce CLI org discovered via `sf org display --verbose --json`
-  - optional `SF_TARGET_ORG` to select a non-default org alias or username
-- optional `SF_API_VERSION` (default `v62.0`)
-
-Optional runtime tuning:
-
-- `SF_LIVE_TEST_TIMEOUT_SECS`
-- `SF_LIVE_BULK_POLL_MAX_ATTEMPTS`
-- `SF_LIVE_BULK_POLL_INITIAL_BACKOFF_MS`
-- `SF_LIVE_BULK_POLL_MAX_BACKOFF_MS`
-- `SF_LIVE_BULK_QUERY_ROW_LIMIT`
-
-Full tier breakdown (which binary covers which surface, per-surface gate vars,
-provisioning steps): see the
-[Live Contract Testing guide](docs/guide/04-live-contract-testing.md).
-
-Optional gated scenarios:
-
-- `SF_LIVE_RUN_PARTIAL_FAILURE=1`
-- `SF_LIVE_RUN_THROTTLE=1`
-
-Run manually:
+Run:
 
 ```bash
 cargo test -p force --all-features --test live_salesforce -- --ignored --test-threads=1
