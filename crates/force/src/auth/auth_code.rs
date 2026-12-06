@@ -247,6 +247,8 @@ pub struct AuthorizeUrlBuilder {
     state: Option<String>,
     /// PKCE `code_challenge`.
     code_challenge: String,
+    /// DPoP key thumbprint (`dpop_jkt`).
+    dpop_jkt: Option<String>,
 }
 
 impl AuthorizeUrlBuilder {
@@ -268,6 +270,7 @@ impl AuthorizeUrlBuilder {
             scopes: Vec::new(),
             state: None,
             code_challenge: challenge.challenge().to_string(),
+            dpop_jkt: None,
         }
     }
 
@@ -324,6 +327,15 @@ impl AuthorizeUrlBuilder {
         self
     }
 
+    /// Binds the authorization code to a DPoP key by sending its RFC 7638
+    /// thumbprint as `dpop_jkt` (from [`DpopKey::thumbprint`](crate::auth::DpopKey::thumbprint)
+    /// with the `dpop` feature). Required when the app has **Require DPoP**.
+    #[must_use]
+    pub fn dpop_jkt(mut self, thumbprint: impl Into<String>) -> Self {
+        self.dpop_jkt = Some(thumbprint.into());
+        self
+    }
+
     /// Builds the fully-encoded authorization URL.
     ///
     /// All parameter values are percent-encoded via the `url` crate, and scopes
@@ -354,6 +366,9 @@ impl AuthorizeUrlBuilder {
             }
             qp.append_pair("code_challenge", &self.code_challenge);
             qp.append_pair("code_challenge_method", CODE_CHALLENGE_METHOD);
+            if let Some(jkt) = &self.dpop_jkt {
+                qp.append_pair("dpop_jkt", jkt);
+            }
         }
 
         url.into()
@@ -396,6 +411,9 @@ pub struct AuthorizationCode {
 
     /// Stored refresh token from the most recent successful exchange.
     refresh_token: Arc<RwLock<Option<SecretString>>>,
+
+    /// DPoP signer (feature `dpop`).
+    dpop: crate::auth::DpopHandle,
 }
 
 // Manual Debug to redact secrets.
@@ -450,6 +468,7 @@ impl AuthorizationCode {
             code_verifier: SecretString::new(code_verifier.into().into()),
             client: crate::auth::default_auth_http_client(),
             refresh_token: Arc::new(RwLock::new(None)),
+            dpop: crate::auth::DpopHandle::default(),
         }
     }
 
@@ -493,6 +512,16 @@ impl AuthorizationCode {
     #[must_use]
     pub fn with_client(mut self, client: reqwest::Client) -> Self {
         self.client = client;
+        self
+    }
+
+    /// Signs token requests and API calls with DPoP (RFC 9449), for an app
+    /// with **Require DPoP**. Send the same key's thumbprint as `dpop_jkt`
+    /// in the authorize URL ([`AuthorizeUrlBuilder::dpop_jkt`]). See [`Dpop`](crate::auth::Dpop).
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub fn with_dpop(mut self, dpop: crate::auth::Dpop) -> Self {
+        self.dpop = Some(dpop);
         self
     }
 
@@ -580,22 +609,7 @@ impl AuthorizationCode {
     ///
     /// Shared between the authorization-code exchange and the refresh grant.
     async fn send_token_request(&self, params: &[(&str, &str)]) -> Result<TokenResponse> {
-        let response = self
-            .client
-            .post(&self.token_url)
-            .form(params)
-            .send()
-            .await
-            .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
-
-        if !response.status().is_success() {
-            return Err(crate::auth::handle_oauth_error(response, None).await);
-        }
-
-        let bytes = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
-        serde_json::from_slice::<TokenResponse>(&bytes)
-            .map_err(crate::error::SerializationError::from)
-            .map_err(Into::into)
+        crate::auth::request_token(&self.client, &self.token_url, params, &self.dpop, None).await
     }
 
     /// Stores the refresh token from a token response (if present).
@@ -625,7 +639,7 @@ impl crate::auth::authenticator::Authenticator for AuthorizationCode {
 
         let token_response = self.send_token_request(&params).await?;
         self.store_refresh_token(&token_response).await;
-        Ok(AccessToken::from_response(token_response))
+        Ok(AccessToken::from_response(token_response).with_dpop_handle(&self.dpop))
     }
 
     async fn refresh(&self) -> Result<AccessToken> {
@@ -645,7 +659,9 @@ impl crate::auth::authenticator::Authenticator for AuthorizationCode {
             let refresh_error = match self.send_token_request(&params).await {
                 Ok(token_response) => {
                     self.store_refresh_token(&token_response).await;
-                    return Ok(AccessToken::from_response(token_response));
+                    return Ok(
+                        AccessToken::from_response(token_response).with_dpop_handle(&self.dpop)
+                    );
                 }
                 Err(error) => error,
             };
@@ -811,6 +827,17 @@ mod tests {
         assert!(url.contains("state=xyz-state"));
         assert!(url.contains(&format!("code_challenge={}", pkce.challenge())));
         assert!(url.contains("code_challenge_method=S256"));
+    }
+
+    #[test]
+    fn test_authorize_url_dpop_jkt_only_when_set() {
+        let pkce = PkceChallenge::generate();
+        let plain = AuthorizeUrlBuilder::new_production("cid", "cb", &pkce).build();
+        assert!(!plain.contains("dpop_jkt"));
+        let bound = AuthorizeUrlBuilder::new_production("cid", "cb", &pkce)
+            .dpop_jkt("0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I")
+            .build();
+        assert!(bound.contains("dpop_jkt=0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"));
     }
 
     #[test]

@@ -39,7 +39,7 @@ pub fn build_metadata(
     map.insert(
         "accesstoken",
         token
-            .as_str()
+            .bearer_secret("Pub/Sub gRPC")?
             .parse()
             .map_err(|_| PubSubError::Config("invalid token characters".to_string()))?,
     );

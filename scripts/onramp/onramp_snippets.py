@@ -112,6 +112,10 @@ FRAGMENT_PREAMBLES: dict[str, str] = {
         let client_id = "stub-client-id";
         let client_secret = "stub-client-secret";
     """,
+    "dpop": """
+        let client_id = "stub-client-id";
+        let client_secret = "stub-client-secret";
+    """,
     "jwt_bearer": """
         let client_id = "stub-client-id";
     """,

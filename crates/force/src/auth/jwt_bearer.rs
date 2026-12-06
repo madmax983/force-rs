@@ -26,9 +26,9 @@
 #[cfg(feature = "jwt")]
 use crate::auth::authenticator::Authenticator;
 #[cfg(feature = "jwt")]
-use crate::auth::token::{AccessToken, TokenResponse};
+use crate::auth::token::AccessToken;
 #[cfg(feature = "jwt")]
-use crate::error::{AuthenticationError, ForceError, HttpError, Result};
+use crate::error::{AuthenticationError, ForceError, Result};
 #[cfg(feature = "jwt")]
 use async_trait::async_trait;
 #[cfg(feature = "jwt")]
@@ -80,6 +80,9 @@ pub struct JwtBearerFlow {
 
     /// HTTP client for requests.
     http_client: reqwest::Client,
+
+    /// DPoP signer (feature `dpop`).
+    dpop: crate::auth::DpopHandle,
 }
 
 #[cfg(feature = "jwt")]
@@ -123,6 +126,7 @@ impl JwtBearerFlow {
             audience: audience.into(),
             token_url: token_url.into(),
             http_client: crate::auth::default_auth_http_client(),
+            dpop: crate::auth::DpopHandle::default(),
         })
     }
 
@@ -130,6 +134,15 @@ impl JwtBearerFlow {
     #[must_use]
     pub fn with_client(mut self, client: reqwest::Client) -> Self {
         self.http_client = client;
+        self
+    }
+
+    /// Signs token requests and API calls with DPoP (RFC 9449), for an app
+    /// with **Require DPoP**. See [`Dpop`](crate::auth::Dpop).
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub fn with_dpop(mut self, dpop: crate::auth::Dpop) -> Self {
+        self.dpop = Some(dpop);
         self
     }
 
@@ -218,23 +231,15 @@ impl Authenticator for JwtBearerFlow {
             ("assertion", assertion.as_str()),
         ];
 
-        let response = self
-            .http_client
-            .post(&self.token_url)
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
-
-        if !response.status().is_success() {
-            return Err(crate::auth::handle_oauth_error(response, None).await);
-        }
-
-        let bytes = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
-        let token_response = serde_json::from_slice::<TokenResponse>(&bytes)
-            .map_err(crate::error::SerializationError::from)?;
-
-        Ok(AccessToken::from_response(token_response))
+        let token_response = crate::auth::request_token(
+            &self.http_client,
+            &self.token_url,
+            &params,
+            &self.dpop,
+            None,
+        )
+        .await?;
+        Ok(AccessToken::from_response(token_response).with_dpop_handle(&self.dpop))
     }
 
     async fn refresh(&self) -> Result<AccessToken> {
@@ -249,6 +254,8 @@ mod tests {
     use super::*;
     #[cfg(feature = "mock")]
     use crate::auth::Authenticator;
+    #[cfg(feature = "mock")]
+    use crate::error::HttpError;
     use crate::test_utils::must::Must;
 
     // Test RSA key pair for testing (DO NOT use in production)

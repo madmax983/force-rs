@@ -195,7 +195,11 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     async fn dispatch(&self, body: &str) -> Result<Dispatch> {
         let token = self.inner.token_manager.get_token_arc().await?;
         let url = self.soap_url(token.instance_url())?;
-        let envelope = envelope::build_envelope(token.as_str(), self.client.as_deref(), body);
+        let envelope = envelope::build_envelope(
+            token.bearer_secret("SOAP SessionHeader")?,
+            self.client.as_deref(),
+            body,
+        );
 
         let request = self
             .inner

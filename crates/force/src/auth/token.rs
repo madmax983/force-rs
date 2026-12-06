@@ -79,6 +79,9 @@ pub struct AccessToken {
     /// This avoids formatting and parsing the header on every request,
     /// significantly improving performance on hot paths.
     auth_header: Option<HeaderValue>,
+
+    /// DPoP signer for a DPoP-bound token (feature `dpop`).
+    dpop: crate::auth::DpopHandle,
 }
 
 impl AccessToken {
@@ -105,6 +108,7 @@ impl AccessToken {
             instance_url: response.instance_url,
             token_type: response.token_type,
             auth_header,
+            dpop: crate::auth::DpopHandle::default(),
         }
     }
 
@@ -126,6 +130,7 @@ impl AccessToken {
             instance_url,
             token_type: "Bearer".to_string(),
             auth_header,
+            dpop: crate::auth::DpopHandle::default(),
         }
     }
 
@@ -153,10 +158,75 @@ impl AccessToken {
 
     /// Returns true if the server bound this token to a DPoP key.
     ///
-    /// force-rs does not send DPoP proofs, so it cannot use this token.
+    /// Such a token is usable only when it carries a [`Dpop`](crate::auth::Dpop)
+    /// signer (feature `dpop`, set with an authenticator's `with_dpop`).
     #[must_use]
     pub fn is_dpop_bound(&self) -> bool {
         self.token_type.eq_ignore_ascii_case(DPOP_TOKEN_TYPE)
+    }
+
+    /// True when the token is DPoP-bound but has no signer, so no request
+    /// may send it.
+    #[must_use]
+    pub fn is_unusable_dpop(&self) -> bool {
+        self.is_dpop_bound() && !self.has_dpop_signer()
+    }
+
+    #[cfg(feature = "dpop")]
+    const fn has_dpop_signer(&self) -> bool {
+        self.dpop.is_some()
+    }
+
+    #[cfg(not(feature = "dpop"))]
+    #[allow(clippy::unused_self)]
+    const fn has_dpop_signer(&self) -> bool {
+        false
+    }
+
+    /// The DPoP signer of a DPoP-bound token.
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub const fn dpop(&self) -> Option<&crate::auth::Dpop> {
+        self.dpop.as_ref()
+    }
+
+    /// Attaches `dpop` when the token is DPoP-bound; a Bearer token is
+    /// returned unchanged.
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub(crate) fn with_dpop_handle(mut self, dpop: &crate::auth::DpopHandle) -> Self {
+        if let (true, Some(d)) = (self.is_dpop_bound(), dpop) {
+            self.dpop = Some(d.clone());
+            self.auth_header = create_auth_header("DPoP", self.token.expose_secret());
+        }
+        self
+    }
+
+    /// Without the `dpop` feature there is no signer to attach.
+    #[cfg(not(feature = "dpop"))]
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub(crate) const fn with_dpop_handle(self, _dpop: &crate::auth::DpopHandle) -> Self {
+        self
+    }
+
+    /// Returns the token for a raw-token consumer (SOAP `SessionHeader`,
+    /// token exchange, gRPC metadata) that cannot attach a DPoP proof.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AuthenticationError::UnsupportedTokenType`](crate::error::AuthenticationError::UnsupportedTokenType)
+    /// for a DPoP-bound token, which would be revoked if sent without a proof.
+    pub fn bearer_secret(&self, consumer: &str) -> crate::error::Result<&str> {
+        if self.is_dpop_bound() {
+            return Err(crate::error::ForceError::Authentication(
+                crate::error::AuthenticationError::UnsupportedTokenType(format!(
+                    "{consumer} cannot send a DPoP-bound token (it carries no DPoP proof); \
+                     use a Bearer token for this call"
+                )),
+            ));
+        }
+        Ok(self.as_str())
     }
 
     /// Checks if the token is expired (alias for `is_soft_expired`).
@@ -226,7 +296,7 @@ impl AccessToken {
     ///
     /// Returns an error if the header could not be constructed (e.g. invalid characters).
     pub fn auth_header(&self) -> std::result::Result<&HeaderValue, HttpError> {
-        if self.is_dpop_bound() {
+        if self.is_unusable_dpop() {
             return Err(HttpError::RequestBuildError(DPOP_UNSUPPORTED.to_string()));
         }
         self.auth_header
@@ -256,8 +326,9 @@ fn calculate_expiration(issued_at: Timestamp, expires_in: Option<u64>) -> Option
 const DPOP_TOKEN_TYPE: &str = "DPoP";
 
 /// Error text for a DPoP-bound token.
-pub const DPOP_UNSUPPORTED: &str = "token_type is DPoP: force-rs does not send DPoP proofs. \
-     Disable 'Require DPoP' on the External Client App, or use a client that supports DPoP";
+pub const DPOP_UNSUPPORTED: &str = "token_type is DPoP but no DPoP key is configured. \
+     Pass a force::auth::Dpop to the authenticator's with_dpop (feature `dpop`), \
+     or disable 'Require DPoP' on the External Client App";
 
 /// Creates a secure Authorization header value.
 fn create_auth_header(token_type: &str, access_token: &str) -> Option<HeaderValue> {

@@ -91,6 +91,23 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 The code is single use. If the callback runs in another process, store the
 verifier and rebuild it with `PkceChallenge::from_verifier(v)`.
 
+## DPoP (`dpop`)
+
+For an app with "Require DPoP". Works with client credentials, JWT bearer and
+auth code (add `.dpop_jkt(key.thumbprint())` to the authorize URL).
+
+```rust
+use force::auth::{ClientCredentials, Dpop, DpopKey};
+use force::client::ForceClientBuilder;
+
+let dpop = Dpop::new(DpopKey::generate()?); // or DpopKey::from_pkcs8_pem(pem)?
+let auth = ClientCredentials::new_production(client_id, client_secret).with_dpop(dpop);
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+Nonce challenges are retried once. SOAP, Metadata, the Data Cloud exchange and
+Pub/Sub return `UnsupportedTokenType` for a DPoP-bound token.
+
 ## Username-password (`username_password`)
 
 ```rust
@@ -142,7 +159,9 @@ and are cached for each MID.
 
 - Secrets become `SecretString` inside the authenticator. Pass `&str` or `String`.
   Never log them.
-- Turn off "Require DPoP" on the app.
+- "Require DPoP" on the app: enable feature `dpop` and call
+  `.with_dpop(Dpop::new(DpopKey::generate()?))` on the authenticator. SOAP,
+  Metadata, Data Cloud and Pub/Sub cannot send a DPoP-bound token.
 - New connected apps need a Support request. Create an External Client App
   instead. The credentials are the same.
 - Use the My Domain URL as the login host.

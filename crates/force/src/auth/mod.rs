@@ -23,6 +23,8 @@ pub(crate) mod authenticator;
 pub(crate) mod client_credentials;
 #[cfg(feature = "data_cloud")]
 pub(crate) mod data_cloud;
+#[cfg(feature = "dpop")]
+pub mod dpop;
 #[cfg(feature = "jwt")]
 pub(crate) mod jwt_bearer;
 #[cfg(feature = "saml_bearer")]
@@ -38,6 +40,8 @@ pub use authenticator::Authenticator;
 pub use client_credentials::ClientCredentials;
 #[cfg(feature = "data_cloud")]
 pub use data_cloud::{DataCloudAuthenticator, DataCloudConfig};
+#[cfg(feature = "dpop")]
+pub use dpop::{Dpop, DpopKey};
 #[cfg(feature = "jwt")]
 pub use jwt_bearer::JwtBearerFlow;
 #[cfg(feature = "saml_bearer")]
@@ -119,11 +123,18 @@ pub(crate) async fn handle_oauth_error(
     context: Option<&str>,
 ) -> ForceError {
     let status = response.status();
-    let body = match crate::http::error::read_capped_body(response, 1024 * 1024).await {
-        Ok(body) => body,
-        Err(e) => return ForceError::Http(e),
-    };
+    match crate::http::error::read_capped_body(response, 1024 * 1024).await {
+        Ok(body) => oauth_error_from_body(status, body, context),
+        Err(e) => ForceError::Http(e),
+    }
+}
 
+/// Builds the error for a failed token-endpoint response body.
+pub(crate) fn oauth_error_from_body(
+    status: reqwest::StatusCode,
+    body: String,
+    context: Option<&str>,
+) -> ForceError {
     let error_text = if body.trim().is_empty() {
         "Unknown error".to_string()
     } else {
@@ -149,6 +160,96 @@ pub(crate) async fn handle_oauth_error(
         status_code: status.as_u16(),
         message,
     })
+}
+
+/// The DPoP signer an authenticator holds: `Option<Dpop>` with the `dpop`
+/// feature, `()` without it.
+#[cfg(feature = "dpop")]
+pub(crate) type DpopHandle = Option<dpop::Dpop>;
+/// The DPoP signer an authenticator holds: `Option<Dpop>` with the `dpop`
+/// feature, `()` without it.
+#[cfg(not(feature = "dpop"))]
+pub(crate) type DpopHandle = ();
+
+/// Posts a form to a token endpoint and parses the token response.
+///
+/// With a DPoP signer, the request carries a proof, and a
+/// `use_dpop_nonce` challenge is retried once with the server's nonce.
+pub(crate) async fn request_token(
+    client: &reqwest::Client,
+    token_url: &str,
+    params: &[(&str, &str)],
+    dpop: &DpopHandle,
+    context: Option<&str>,
+) -> crate::error::Result<TokenResponse> {
+    #[cfg(feature = "dpop")]
+    if let Some(d) = dpop {
+        return dpop_token_request(client, token_url, params, d, context).await;
+    }
+    #[cfg(not(feature = "dpop"))]
+    let () = *dpop;
+
+    let response = client
+        .post(token_url)
+        .form(params)
+        .send()
+        .await
+        .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
+    parse_token_response(response, context).await
+}
+
+/// Reads a token-endpoint response: the token on success, else the error.
+async fn parse_token_response(
+    response: reqwest::Response,
+    context: Option<&str>,
+) -> crate::error::Result<TokenResponse> {
+    if !response.status().is_success() {
+        return Err(handle_oauth_error(response, context).await);
+    }
+    let bytes = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
+    serde_json::from_slice::<TokenResponse>(&bytes)
+        .map_err(crate::error::SerializationError::from)
+        .map_err(Into::into)
+}
+
+#[cfg(feature = "dpop")]
+async fn dpop_token_request(
+    client: &reqwest::Client,
+    token_url: &str,
+    params: &[(&str, &str)],
+    dpop: &dpop::Dpop,
+    context: Option<&str>,
+) -> crate::error::Result<TokenResponse> {
+    #[derive(Deserialize)]
+    struct ErrorCode {
+        error: String,
+    }
+
+    let url = reqwest::Url::parse(token_url)
+        .map_err(|e| ForceError::Http(HttpError::InvalidUrl(format!("{token_url}: {e}"))))?;
+    let mut retried = false;
+    loop {
+        let proof = dpop.proof_header(&reqwest::Method::POST, &url, None)?;
+        let response = client
+            .post(url.clone())
+            .header(dpop::DPOP_HEADER, proof)
+            .form(params)
+            .send()
+            .await
+            .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
+        let got_nonce = dpop.record_nonce(&url, response.headers());
+        let status = response.status();
+        if status != reqwest::StatusCode::BAD_REQUEST || !got_nonce || retried {
+            return parse_token_response(response, context).await;
+        }
+        let body = crate::http::error::read_capped_body(response, 1024 * 1024).await?;
+        let is_nonce_challenge =
+            serde_json::from_str::<ErrorCode>(&body).is_ok_and(|e| e.error == dpop::USE_DPOP_NONCE);
+        if !is_nonce_challenge {
+            return Err(oauth_error_from_body(status, body, context));
+        }
+        retried = true;
+    }
 }
 
 #[cfg(test)]

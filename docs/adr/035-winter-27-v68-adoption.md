@@ -75,7 +75,7 @@ The changes that affect `force-rs`:
 
 ## Follow-ups (out of scope)
 
-- Full DPoP support (proof signing, nonce retry).
+- ~~Full DPoP support (proof signing, nonce retry).~~ Done after v0.6.0: feature `dpop`, [ADR-042](042-dpop-support.md).
 - ~~Data Cloud Query Connect API (`ssot/query-sql` with status and row paging).
   `query_sql` still uses the legacy `ssot/query` path.~~ Done after v0.6.0, see ADR-039.
 - Prompt Template generations, Invocable Actions, Agentforce Testing API,

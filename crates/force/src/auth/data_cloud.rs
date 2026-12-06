@@ -185,7 +185,10 @@ impl<A: Authenticator> Authenticator for DataCloudAuthenticator<A> {
 
         let params = [
             ("grant_type", Self::grant_type()),
-            ("subject_token", platform_token.as_str()),
+            (
+                "subject_token",
+                platform_token.bearer_secret("Data Cloud token exchange")?,
+            ),
             ("subject_token_type", Self::subject_token_type()),
         ];
 

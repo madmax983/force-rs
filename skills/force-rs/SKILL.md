@@ -20,8 +20,8 @@ serde_json = "1"
 ```
 
 - Default feature: `rest`. Enable only the surfaces you call. Feature list: §4.
-- `full` = common surfaces + `jwt` + `auth_code` + `saml_bearer`. `all` = `full` + `schema`,
-  `data_utility`, `composite_graph`, `cpq`.
+- `full` = common surfaces + `jwt` + `auth_code` + `saml_bearer` + `dpop`. `all` = `full` + `schema`,
+  `data_utility`, `composite_graph`, `cpq`, `metadata`.
 - `username_password` and `mock` are in neither umbrella. Enable them by name.
 - MSRV 1.92, edition 2024. TLS is rustls (no OpenSSL).
 - Pub/Sub is not a `force` feature. Use the `force-pubsub` crate.
@@ -45,7 +45,8 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 - `ForceClient` is `Arc`-backed. Clone it to share across tasks. Do not build one
   per request.
 - Pick the flow: client credentials (server-to-server, no feature), `jwt` (cert,
-  act as a user), `auth_code` (interactive, PKCE), `saml_bearer` (IdP-signed SAML assertion). Details: [references/auth.md](references/auth.md).
+  act as a user), `auth_code` (interactive, PKCE), `saml_bearer` (IdP-signed SAML assertion). Add `dpop` when the app has
+  "Require DPoP". Details: [references/auth.md](references/auth.md).
 - Config is a plain struct, not a builder:
 
 ```rust
@@ -170,8 +171,8 @@ example: [references/testing.md](references/testing.md).
 - Do not `unwrap()` in library code. Use `?`. Errors are `thiserror` types.
 - Do not hard-code instanced hosts (`na139.salesforce.com`). Use the My Domain URL.
 - Username-password is deprecated and is retired on 2027-02-20. Use client credentials or JWT.
-- Turn off "Require DPoP" on the app. force-rs stops before it sends a request
-  without a DPoP proof.
+- "Require DPoP" on the app needs feature `dpop` and `.with_dpop(..)` on the
+  authenticator. Without it force-rs stops before it sends a request.
 - Pin `api_version` in production. `"latest"` is for scripts only.
 
 Repo docs: `docs/guide/` (auth, operations, troubleshooting) and

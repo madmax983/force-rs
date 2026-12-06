@@ -1,6 +1,7 @@
 //! Metadata handler tests.
 
 use super::*;
+#[cfg(feature = "mock")]
 use crate::test_utils::must::Must;
 
 #[test]

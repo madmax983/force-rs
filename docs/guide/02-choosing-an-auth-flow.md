@@ -371,6 +371,51 @@ See [surfaces/agentforce.md](surfaces/agentforce.md) and
 
 ---
 
+## DPoP (feature: `dpop`)
+
+**When to use:** the External Client App has **Require DPoP** on. Salesforce
+then binds each token to a key the client holds, and every token request and
+API call must carry a fresh proof signed with it (RFC 9449). A call without a
+proof revokes the token.
+
+**How:** create a `Dpop` from an ES256 (P-256) `DpopKey` and pass it to the
+authenticator's `with_dpop`. Supported on client credentials, JWT bearer, SAML bearer and
+Authorization Code + PKCE (send `dpop_jkt` in the authorize URL too).
+
+<!-- onramp-fragment: dpop -->
+```rust
+use force::auth::{ClientCredentials, Dpop, DpopKey};
+use force::client::ForceClientBuilder;
+
+// Generate a key per process, or load a persisted one with
+// DpopKey::from_pkcs8_pem (refresh tokens are bound to the key).
+let dpop = Dpop::new(DpopKey::generate()?);
+let auth = ClientCredentials::new_production(client_id, client_secret).with_dpop(dpop);
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+`force-rs` then:
+
+- signs the token request, and retries it once when Salesforce answers HTTP 400
+  `use_dpop_nonce` with a `DPoP-Nonce` header;
+- sends `Authorization: DPoP <token>` and a new proof (method, URL without
+  query, token hash, cached nonce) on every REST-family call, including retries;
+- retries an API call once on a 401 `use_dpop_nonce` challenge, without a
+  token refresh.
+
+If the app does not require DPoP, the token comes back as `Bearer` and no
+proofs are sent. Design: [ADR-042](../adr/042-dpop-support.md).
+
+**Gotchas:**
+- ES256 only. RSA DPoP keys are not supported.
+- SOAP (`soap`, `metadata`), the Data Cloud token exchange and `force-pubsub`
+  put the raw token in a body or gRPC header, where no proof can go. With a
+  DPoP-bound token they return `AuthenticationError::UnsupportedTokenType`
+  and send nothing. Use a separate app without DPoP for those.
+- Username-password cannot use DPoP (Salesforce does not support it there).
+
+---
+
 ## Token lifecycle & refresh
 
 A `TokenManager` wraps every authenticator, caches the `AccessToken`, and refreshes
@@ -418,9 +463,10 @@ re-authenticates.
   credentials for Client Credentials, JWT Bearer, and Authorization Code + PKCE
   stay the same.
 - **DPoP.** An app can require DPoP (RFC 9449). Then the token response has
-  `token_type: "DPoP"`. `force-rs` does not send DPoP proofs. It stops with an
-  error before it sends a request, because a request without a proof revokes
-  the token. Keep "Require DPoP" off for apps that `force-rs` uses.
+  `token_type: "DPoP"`. With the `dpop` feature and a `Dpop` signer on the
+  authenticator, `force-rs` sends proofs ([DPoP](#dpop-feature-dpop)). Without
+  one it stops with an error before it sends a request, because a request
+  without a proof revokes the token.
 - **Instanced URLs.** Salesforce will reject API calls to an old instanced host
   (for example `na139.salesforce.com`) from Spring '27. `force-rs` sends API
   calls to the `instance_url` from the token response. Use your My Domain URL

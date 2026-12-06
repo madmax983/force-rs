@@ -66,10 +66,10 @@ impl<A: Authenticator> TokenManager<A> {
         arc_token: Arc<AccessToken>,
         clear_count_at_start: u64,
     ) -> Result<Arc<AccessToken>> {
-        // A DPoP-bound token needs a proof on every call. force-rs sends no
-        // proof, and a call without one revokes the token. Reject it here, so
-        // no consumer (REST, SOAP, Data Cloud, Pub/Sub) can send it.
-        if arc_token.is_dpop_bound() {
+        // A DPoP-bound token needs a proof on every call, and a call without
+        // one revokes the token. Without a configured DPoP signer, reject it
+        // here so no consumer (REST, SOAP, Data Cloud, Pub/Sub) can send it.
+        if arc_token.is_unusable_dpop() {
             return Err(crate::error::ForceError::Authentication(
                 crate::error::AuthenticationError::UnsupportedTokenType(
                     crate::auth::token::DPOP_UNSUPPORTED.to_string(),

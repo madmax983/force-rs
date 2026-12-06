@@ -49,6 +49,9 @@ url = "2.5"
 # Cryptography (feature-gated: auth_code PKCE)
 sha2 = "0.10"
 getrandom = "0.2"
+# DPoP proofs (feature-gated: dpop), ES256 only
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "alloc"] }
+zeroize = "1.8"
 
 # Logging
 tracing = "0.1"

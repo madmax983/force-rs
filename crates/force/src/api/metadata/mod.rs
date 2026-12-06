@@ -177,7 +177,7 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
     async fn dispatch(&self, body: &str) -> Result<Dispatch> {
         let token = self.inner.token_manager.get_token_arc().await?;
         let url = self.endpoint(token.instance_url())?;
-        let envelope = wire::build_envelope(token.as_str(), body);
+        let envelope = wire::build_envelope(token.bearer_secret("Metadata SOAP")?, body);
         let request = self
             .inner
             .post(&url)
