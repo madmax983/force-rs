@@ -95,5 +95,6 @@ SOAP faults are `ForceError::Soap`, as for the [SOAP API](soap.md).
 - `zip_dir(dir)` packs a directory (sorted entries, symlinks skipped).
 - `zip_entries([(path, bytes)])` packs in-memory files.
 - `read_entries(&bytes, limits)` and `unzip_to_dir(&bytes, dir, limits)` unpack. They reject
-  paths that escape the target (zip slip) and stop at `UnzipLimits` (default 20,000 entries,
+  paths that escape the target (zip slip). `unzip_to_dir` also refuses to write through a
+  symlink already in the target directory. Both stop at `UnzipLimits` (default 20,000 entries,
   1 GiB decompressed).

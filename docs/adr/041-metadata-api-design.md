@@ -47,7 +47,9 @@ rejected because the SOAP path needs a concrete number.
 `poll_deploy` / `poll_retrieve` and the `*_and_wait` wrappers poll with
 `MetadataPollPolicy` (1 s doubling to 15 s, 1 hour timeout). Polls ask for
 `includeDetails=false` / `includeZip=false`; once done, one more call fetches the details or
-the zip. This keeps each poll small.
+the zip. This keeps each poll small. The timeout is one deadline for the whole wait: each
+status call and the final fetch is cut off when it passes, and no poll starts that could not
+finish before it.
 
 ### 4. Structured failures
 
@@ -61,7 +63,8 @@ or call `cancel_deploy`.
 
 `api::metadata::zip` packs (`zip_dir`, `zip_entries`) and unpacks (`read_entries`,
 `unzip_to_dir`) with the `zip` crate (deflate only). Unpacking rejects absolute paths, `..`
-components and symlinks, and stops at `UnzipLimits` (default 20,000 entries and 1 GiB actually
+components and symlinks. `unzip_to_dir` also refuses to write through a symlink already in
+the target tree, and creates files with `create_new` so it never follows one. It stops at `UnzipLimits` (default 20,000 entries and 1 GiB actually
 decompressed, not as declared in headers). Responses over 200 MiB are refused before parsing.
 `zip_dir` sorts entries so the same tree gives the same zip.
 

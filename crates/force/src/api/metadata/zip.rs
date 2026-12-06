@@ -210,17 +210,51 @@ pub fn unzip_to_dir(
     limits: UnzipLimits,
 ) -> Result<Vec<PathBuf>> {
     let root = dir.as_ref();
+    std::fs::create_dir_all(root)?;
     let mut written = Vec::new();
     for_each_entry(bytes, limits, |name, data| {
-        let target = root.join(name);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&target, data)?;
-        written.push(target);
+        written.push(write_entry(root, name, &data)?);
         Ok(())
     })?;
     Ok(written)
+}
+
+/// Writes one checked entry under `root` without following symlinks.
+///
+/// Each path component below `root` is inspected with `symlink_metadata`:
+/// a symlink is refused, a missing directory is created, and an existing
+/// regular file at the target is removed. The file is then opened with
+/// `create_new`, which fails rather than follow a symlink planted since the
+/// check.
+fn write_entry(root: &Path, name: &str, data: &[u8]) -> Result<PathBuf> {
+    let mut path = root.to_path_buf();
+    let mut parts = name.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let last = parts.peek().is_none();
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(ForceError::InvalidInput(format!(
+                    "refusing to write zip entry {name:?} through symlink {}",
+                    path.display()
+                )));
+            }
+            Ok(_) if last => std::fs::remove_file(&path)?,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !last {
+                    std::fs::create_dir(&path)?;
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    file.write_all(data)?;
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -306,6 +340,50 @@ mod tests {
             );
         }
         assert!(!dst.parent().must().join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&dst);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_write_through_an_existing_directory_symlink() {
+        let dst = tmp("symdir");
+        let outside = tmp("symdir-outside");
+        std::os::unix::fs::symlink(&outside, dst.join("classes")).must();
+        let z = zip_entries([("classes/A.cls", b"x".as_slice())]).must();
+        assert!(unzip_to_dir(&z, &dst, UnzipLimits::default()).is_err());
+        assert!(!outside.join("A.cls").exists());
+        let _ = std::fs::remove_dir_all(&dst);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_write_through_an_existing_file_symlink() {
+        let dst = tmp("symfile");
+        let outside = tmp("symfile-outside");
+        std::fs::write(outside.join("victim"), "keep").must();
+        std::os::unix::fs::symlink(outside.join("victim"), dst.join("A.cls")).must();
+        let z = zip_entries([("A.cls", b"x".as_slice())]).must();
+        assert!(unzip_to_dir(&z, &dst, UnzipLimits::default()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(outside.join("victim")).must(),
+            "keep"
+        );
+        let _ = std::fs::remove_dir_all(&dst);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn overwrites_an_existing_regular_file() {
+        let dst = tmp("overwrite");
+        std::fs::create_dir_all(dst.join("classes")).must();
+        std::fs::write(dst.join("classes/A.cls"), "old").must();
+        let z = zip_entries([("classes/A.cls", b"new".as_slice())]).must();
+        unzip_to_dir(&z, &dst, UnzipLimits::default()).must();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("classes/A.cls")).must(),
+            "new"
+        );
         let _ = std::fs::remove_dir_all(&dst);
     }
 

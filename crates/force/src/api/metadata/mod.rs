@@ -60,7 +60,7 @@ pub use types::{
 };
 
 use crate::api::soap::SoapFault;
-use crate::error::{HttpError, Result};
+use crate::error::{ForceError, HttpError, Result};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -277,14 +277,14 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
         let started = Instant::now();
         let mut attempt = 0u32;
         loop {
-            let status = self.check_deploy_status(id, false).await?;
+            let status = within(id, started, policy, self.check_deploy_status(id, false)).await?;
             if status.is_done() {
                 break;
             }
             wait_or_timeout(id, started, policy, attempt).await?;
             attempt = attempt.saturating_add(1);
         }
-        let result = self.check_deploy_status(id, true).await?;
+        let result = within(id, started, policy, self.check_deploy_status(id, true)).await?;
         if result.success {
             Ok(result)
         } else {
@@ -354,7 +354,7 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
         let started = Instant::now();
         let mut attempt = 0u32;
         loop {
-            let status = self.check_retrieve_status(id, false).await?;
+            let status = within(id, started, policy, self.check_retrieve_status(id, false)).await?;
             if status.is_done() {
                 if !status.success && status.status == RetrieveStatus::Failed {
                     return Err(MetadataError::RetrieveFailed(Box::new(status)).into());
@@ -364,7 +364,7 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
             wait_or_timeout(id, started, policy, attempt).await?;
             attempt = attempt.saturating_add(1);
         }
-        let result = self.check_retrieve_status(id, true).await?;
+        let result = within(id, started, policy, self.check_retrieve_status(id, true)).await?;
         if result.success || result.status == RetrieveStatus::Succeeded {
             Ok(result)
         } else {
@@ -387,24 +387,42 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
     }
 }
 
-/// Sleeps before the next poll, or fails once the policy timeout has passed.
+/// The timeout error for `id`, with the time waited so far.
+fn timed_out(id: &AsyncProcessId, started: Instant) -> ForceError {
+    MetadataError::Timeout {
+        id: id.clone(),
+        waited: started.elapsed(),
+    }
+    .into()
+}
+
+/// Runs one status call, failing with [`MetadataError::Timeout`] if the
+/// policy deadline passes before it answers.
+async fn within<T>(
+    id: &AsyncProcessId,
+    started: Instant,
+    policy: MetadataPollPolicy,
+    call: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let remaining = policy.timeout.saturating_sub(started.elapsed());
+    tokio::time::timeout(remaining, call)
+        .await
+        .unwrap_or_else(|_| Err(timed_out(id, started)))
+}
+
+/// Sleeps before the next poll. Fails at once when the next poll would
+/// start at or after the deadline, since it could not report in time.
 async fn wait_or_timeout(
     id: &AsyncProcessId,
     started: Instant,
     policy: MetadataPollPolicy,
     attempt: u32,
 ) -> Result<()> {
-    let elapsed = started.elapsed();
-    if elapsed >= policy.timeout {
-        return Err(MetadataError::Timeout {
-            id: id.clone(),
-            waited: elapsed,
-        }
-        .into());
+    let remaining = policy.timeout.saturating_sub(started.elapsed());
+    let wait = policy.interval_for(attempt);
+    if wait >= remaining {
+        return Err(timed_out(id, started));
     }
-    let wait = policy
-        .interval_for(attempt)
-        .min(policy.timeout.saturating_sub(elapsed));
     tokio::time::sleep(wait).await;
     Ok(())
 }

@@ -198,6 +198,95 @@ mod integration {
     }
 
     #[tokio::test]
+    async fn poll_deploy_bounds_a_slow_status_call_by_the_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ok(
+                    "checkDeployStatus",
+                    &format!("<done>true</done><id>{ID}</id><status>Succeeded</status><success>true</success>"),
+                )
+                .set_delay(Duration::from_secs(30)),
+            )
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        let id = AsyncProcessId::new(ID).must();
+        let policy = MetadataPollPolicy {
+            timeout: Duration::from_millis(100),
+            ..fast()
+        };
+        let started = std::time::Instant::now();
+        let err = c.metadata().poll_deploy(&id, policy).await.err().must();
+        assert!(
+            matches!(&err, ForceError::Metadata(MetadataError::Timeout { .. })),
+            "{err:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn poll_retrieve_bounds_the_final_zip_fetch_by_the_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(body_string_contains("<met:includeZip>true</met:includeZip>"))
+            .respond_with(
+                ok(
+                    "checkRetrieveStatus",
+                    &format!("<done>true</done><id>{ID}</id><status>Succeeded</status><success>true</success>"),
+                )
+                .set_delay(Duration::from_secs(30)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ok(
+                "checkRetrieveStatus",
+                &format!("<done>true</done><id>{ID}</id><status>Succeeded</status><success>true</success>"),
+            ))
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        let id = AsyncProcessId::new(ID).must();
+        let policy = MetadataPollPolicy {
+            timeout: Duration::from_millis(200),
+            ..fast()
+        };
+        let started = std::time::Instant::now();
+        let err = c.metadata().poll_retrieve(&id, policy).await.err().must();
+        assert!(
+            matches!(&err, ForceError::Metadata(MetadataError::Timeout { .. })),
+            "{err:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn poll_stops_at_the_deadline_without_another_request() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ok(
+                "checkDeployStatus",
+                &format!("<done>false</done><id>{ID}</id><status>Pending</status>"),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        let id = AsyncProcessId::new(ID).must();
+        let policy = MetadataPollPolicy {
+            initial_interval: Duration::from_secs(60),
+            max_interval: Duration::from_secs(60),
+            timeout: Duration::from_millis(50),
+        };
+        let err = c.metadata().poll_deploy(&id, policy).await.err().must();
+        assert!(
+            matches!(&err, ForceError::Metadata(MetadataError::Timeout { .. })),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn retrieve_and_wait_fetches_zip_once() {
         let server = MockServer::start().await;
         let zip = super::zip::zip_entries([("package.xml", b"<Package/>")]).must();
