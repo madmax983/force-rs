@@ -150,13 +150,12 @@ fn for_each_entry(
         if file.is_dir() {
             continue;
         }
+        let name = file.name().map_err(zip_err)?.into_owned();
         if file.is_symlink() {
             return Err(ForceError::InvalidInput(format!(
-                "zip entry {:?} is a symlink",
-                file.name()
+                "zip entry {name:?} is a symlink"
             )));
         }
-        let name = file.name().to_string();
         checked_entry_name(&name)?;
         if file.enclosed_name().is_none() {
             return Err(ForceError::InvalidInput(format!(
