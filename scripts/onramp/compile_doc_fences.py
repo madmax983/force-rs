@@ -66,6 +66,7 @@ OTHER_HARNESSES: dict[str, str] = {
     "docs/guide/03-operations.md": "compile_operations_fragments.sh",
     "docs/guide/06-upgrading.md": "compile_upgrade_fragments.sh",
     "docs/guide/surfaces/": "compile_surface_fragments.py",
+    "skills/": "check_skill.py (agent skill fences)",
 }
 
 # Paths whose Rust is deliberately not compiled. Each needs a reason.
