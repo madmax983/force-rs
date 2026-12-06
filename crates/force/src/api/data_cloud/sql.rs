@@ -247,7 +247,9 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
                 .await?;
             let took = call_started.elapsed();
             if !status.is_complete() && took < policy.poll_interval {
-                tokio::time::sleep(policy.poll_interval.saturating_sub(took)).await;
+                // Never sleep past the deadline.
+                let remaining = policy.timeout.saturating_sub(started.elapsed());
+                tokio::time::sleep(policy.poll_interval.saturating_sub(took).min(remaining)).await;
             }
         }
         Ok(status)
@@ -573,10 +575,14 @@ mod tests {
 
         let client = dc_client(&server).await;
         let dc = client.data_cloud().must();
+        // Regression: a poll interval longer than the timeout must not delay
+        // the timeout.
         let policy = SqlQueryPolicy {
             timeout: Duration::from_millis(50),
+            poll_interval: Duration::from_secs(60),
             ..fast_policy()
         };
+        let started = std::time::Instant::now();
         let err = dc
             .execute_sql_with(
                 &QuerySqlRequest::new("SELECT 1"),
@@ -589,6 +595,11 @@ mod tests {
         assert!(
             matches!(err, ForceError::Http(HttpError::Timeout { .. })),
             "got {err:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
         );
     }
 
