@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn options_query_pairs() {
-        assert!(QuerySqlOptions::default().query_pairs().is_empty());
+        assert_eq!(QuerySqlOptions::default().query_pairs().len(), 0);
         let o = QuerySqlOptions {
             dataspace: Some("default".into()),
             workload_name: Some("force-rs".into()),
