@@ -7,6 +7,7 @@ caches the token, refreshes it 60 s before expiry, and refreshes once on a 401.
 |---|---|---|
 | Server-to-server | `ClientCredentials` | none |
 | Backend with an X.509 cert, acts as a user | `JwtBearerFlow` | `jwt` |
+| Enterprise IdP signs SAML assertions | `SamlBearerFlow` | `saml_bearer` |
 | Human in a browser, CLI or desktop app | `AuthorizationCode` + PKCE | `auth_code` |
 | Legacy org only (retired 2027-02-20) | `UsernamePassword` | `username_password` |
 | Data Cloud SQL | `.with_data_cloud(..)` on top of any flow | `data_cloud` |
@@ -39,6 +40,26 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 
 `new*` parses the PEM at once and returns `Result`. The user must be
 pre-authorized on the app.
+
+## SAML bearer (`saml_bearer`)
+
+```rust
+use force::auth::{SamlAssertion, SamlBearerFlow};
+use force::client::ForceClientBuilder;
+
+// Called for every token request, including refreshes. Return a freshly signed assertion.
+let auth = SamlBearerFlow::from_fn_production(|| async {
+    let xml = std::fs::read_to_string("assertion.xml")?; // from your IdP / signer
+    Ok(SamlAssertion::xml(xml))
+});
+// Also: from_fn(f, token_url), from_fn_sandbox(f), with_assertion(assertion, token_url),
+// new(provider, token_url) with a SamlAssertionProvider impl.
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+The crate does not build or sign assertions. Salesforce issues no refresh token:
+expiry asks the provider for a new assertion. `SamlAssertion::encoded(..)` takes an
+already base64url-encoded value.
 
 ## Authorization code + PKCE (`auth_code`)
 

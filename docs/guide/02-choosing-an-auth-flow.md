@@ -6,7 +6,7 @@ builder with `.authenticate(auth)`. Every flow except client credentials needs a
 feature:
 
 ```toml
-force = { version = "...", features = ["jwt"] }   # or auth_code, username_password, data_cloud
+force = { version = "...", features = ["jwt"] }   # or auth_code, saml_bearer, username_password, data_cloud
 ```
 
 ## Decision guide
@@ -15,6 +15,7 @@ force = { version = "...", features = ["jwt"] }   # or auth_code, username_passw
 | --- | --- | --- | --- |
 | Server-to-server integration, no user context | Client Credentials | built-in (none) | No — re-auth |
 | Backend/daemon with a Connected App X.509 cert | JWT Bearer | `jwt` | No — re-auth |
+| Enterprise IdP that signs SAML assertions (no secret in the app) | SAML Bearer Assertion | `saml_bearer` | No — new assertion |
 | Interactive / browser / CLI / native app | Authorization Code + PKCE | `auth_code` | Yes (request `refresh_token` scope) |
 | Legacy password integration (org still requires it) | Username-Password | `username_password` | Yes (if org returns one) |
 | Data Cloud (CDP) SQL / query | Data Cloud token exchange | `data_cloud` | No — re-exchange |
@@ -96,6 +97,49 @@ HTTP client.
 - The user must have pre-authorized the Connected App (or admin-approved it) or
   the assertion is rejected.
 - No refresh token; expiry triggers a fresh JWT assertion.
+
+---
+
+## SAML Bearer Assertion (feature: `saml_bearer`)
+
+**When to use:** your identity provider (or your own signing code) issues signed
+SAML 2.0 assertions, and policy forbids long-lived client secrets in the
+integration. The assertion is exchanged for an access token
+([RFC 7522](https://www.rfc-editor.org/rfc/rfc7522)).
+
+**Feature gate:** `saml_bearer`.
+
+**Credentials:** a signed SAML assertion per token request. The Connected App
+holds the IdP certificate. This crate does not build or sign assertions.
+
+<!-- onramp-fragment: saml_bearer -->
+```rust
+use force::auth::{SamlAssertion, SamlBearerFlow};
+use force::client::ForceClientBuilder;
+
+let auth = SamlBearerFlow::from_fn_production(|| async {
+    let xml = std::fs::read_to_string("assertion.xml")?;
+    Ok(SamlAssertion::xml(xml))
+});
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+Constructors: `SamlBearerFlow::from_fn(f, token_url)`, `from_fn_production(f)`,
+`from_fn_sandbox(f)`, `new(provider, token_url)` with your own
+`SamlAssertionProvider`, and `with_assertion(assertion, token_url)` for a single
+assertion. `SamlAssertion::xml(..)` base64url-encodes XML;
+`SamlAssertion::encoded(..)` takes an already-encoded value and returns `Result`.
+
+**Gotchas:**
+- Salesforce never issues a refresh token here. On expiry the provider is called
+  again, so return a newly signed assertion each time: assertions are short-lived
+  and usually single-use. `with_assertion` fails on the first refresh once its
+  assertion is spent.
+- A rejected assertion returns `AuthenticationError::TokenRequestFailed` whose
+  message starts with `SAML bearer assertion rejected` (often `invalid_grant`:
+  expired, wrong audience or recipient, or a certificate the Connected App does
+  not trust).
+- Assertions over 1 MiB are refused before any request.
 
 ---
 

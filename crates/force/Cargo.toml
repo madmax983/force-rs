@@ -68,6 +68,8 @@ data_utility = ["composite"]
 # Auth flows
 jwt = ["dep:jsonwebtoken"]
 username_password = []
+# OAuth 2.0 SAML Bearer Assertion flow (RFC 7522)
+saml_bearer = []
 # OAuth 2.0 Authorization Code + PKCE flow
 auth_code = ["dep:sha2", "dep:getrandom"]
 
@@ -114,7 +116,7 @@ api_catalog = []
 bench-internals = ["soap"]
 
 # Meta features
-full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog"]
+full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog"]
 all = ["full", "schema", "data_utility", "composite_graph", "cpq"]
 
 [[example]]

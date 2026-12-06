@@ -35,6 +35,7 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `jwt` | `dep:jsonwebtoken` | JWT Bearer auth flow (server-to-server). |
 | `username_password` | — | Username-password auth flow (deprecated by Salesforce; gated as a speed bump). |
 | `auth_code` | `dep:sha2`, `dep:getrandom` | OAuth 2.0 Authorization Code + PKCE flow. |
+| `saml_bearer` | — | OAuth 2.0 SAML Bearer Assertion flow (RFC 7522). |
 | `mock` | `dep:wiremock` | Testing utilities (wiremock-backed doubles). |
 | `ui` | — | UI API: layout-aware records, object info, list views, lookups, favorites. |
 | `graphql` | — | GraphQL API: typed queries, variables, partial-success envelopes. |
@@ -58,13 +59,13 @@ From the actual definitions:
 
 ```toml
 full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
-        "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
+        "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
         "agent_api", "account_engagement", "analytics", "soap",
         "api_catalog"]
 all  = ["full", "schema", "data_utility", "composite_graph", "cpq"]
 ```
 
-- `full`: the standard surfaces plus the `jwt` and `auth_code` flows. It omits
+- `full`: the standard surfaces plus the `jwt`, `auth_code` and `saml_bearer` flows. It omits
   `schema`, `data_utility`, `composite_graph` and `cpq`.
 - `all`: `full` plus those four.
 
