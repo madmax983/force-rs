@@ -46,13 +46,15 @@ cargo build -p force --all-features --examples --quiet || exit 1
 failed=()
 for ex in "${EXAMPLES[@]}"; do
     echo "::group::example ${ex}"
-    # The repo and its Action logs are public: never echo example output,
-    # which prints org records. On failure show only error lines.
-    if timeout 180 cargo run -p force --all-features --quiet --example "$ex" >"/tmp/example_${ex}.log" 2>&1; then
+    # The repo and its Action logs are public, and example output (stdout and
+    # error messages alike) can carry org records. Log only name and exit
+    # status; rerun the failing example locally to see why.
+    timeout 180 cargo run -p force --all-features --quiet --example "$ex" >/dev/null 2>&1
+    status=$?
+    if [ "$status" -eq 0 ]; then
         echo "PASS ${ex}"
     else
-        grep -iE "error|panicked" "/tmp/example_${ex}.log" | tail -n 10
-        echo "FAIL ${ex}"
+        echo "FAIL ${ex} (exit ${status}; rerun locally: cargo run -p force --all-features --example ${ex})"
         failed+=("$ex")
     fi
     echo "::endgroup::"
