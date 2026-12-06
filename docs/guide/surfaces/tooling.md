@@ -1,20 +1,17 @@
 # Tooling API
 
-REST-style access to development metadata (`ApexClass`, `ApexTrigger`, …) over the
-`/services/data/vXX.0/tooling/` prefix. It shares the exact same CRUD / Query /
-Describe surface as the [REST API](rest.md) — only the URL prefix differs — and
-adds development-only endpoints: execute-anonymous, run-tests, and code
-completions.
+Development metadata (`ApexClass`, `ApexTrigger`, …) under
+`/services/data/vXX.0/tooling/`. Same CRUD, query and describe methods as
+[REST](rest.md), plus execute-anonymous, run-tests and code completions.
 
-- **Feature flag:** `tooling` (independent of `rest` — enable it on its own)
-- **ApexAccessor:** `client.tooling()` → `ToolingHandler`
+- **Feature flag:** `tooling` (does not need `rest`)
+- **Accessor:** `client.tooling()` → `ToolingHandler`
 
 ```toml
 force = { version = "...", features = ["tooling"] }
 ```
 
-CRUD/Query/Describe come from the shared [`RestOperation`] trait, so bring it into
-scope:
+CRUD, query and describe need the [`RestOperation`] trait in scope:
 
 ```rust
 use force::api::RestOperation;

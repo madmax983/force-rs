@@ -1,15 +1,14 @@
 # Reports & Dashboards (Analytics) API
 
-Run reports and dashboards and read their results and metadata over the
-`/services/data/vXX.X/analytics/` REST endpoints. One feature gates both reports and
-dashboards.
+Run reports and dashboards and read their results and metadata over
+`/services/data/vXX.X/analytics/`. One feature covers both.
 
 - **Feature flag:** `analytics`
 - **Handler accessor:** `client.analytics()` → `AnalyticsHandler`
 
 ## Reports
 
-Synchronous runs return up to 2000 detail rows; use the async instance flow beyond that.
+Synchronous runs return at most 2000 detail rows; for more, use an async instance.
 
 ```rust
 // Synchronous run with detail rows.
@@ -24,8 +23,8 @@ let done = client.analytics()
     .await?;
 ```
 
-`run_report_with_metadata` / `run_report_async_with_metadata` / `query_report` take a
-`ReportMetadataRequest` to override filters, groupings, and scope at run time.
+`run_report_with_metadata`, `run_report_async_with_metadata` and `query_report` take a
+`ReportMetadataRequest` that overrides filters, groupings and scope for that run.
 
 | Method | Purpose |
 |---|---|
@@ -58,9 +57,9 @@ let poll = client.analytics().get_dashboard_status("01Z3000000ABCDE").await?;
 | `refresh_dashboard(id)` | Trigger a refresh |
 | `get_dashboard_status(id)` | Poll refresh status |
 
-Typed cores (`ReportResults`, `factMap`, `groupings`, `ReportMetadata`) carry
-`serde_json::Value` escape hatches for fields not yet modeled; format/status/operator enums
-are fail-safe.
+The typed cores (`ReportResults`, `factMap`, `groupings`, `ReportMetadata`) keep
+unmodeled fields as `serde_json::Value`. Unknown format, status and operator values
+deserialize to `Unknown` instead of failing.
 
 ## See also
 

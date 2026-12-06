@@ -6,13 +6,13 @@
 
 **Salesforce Pub/Sub API (gRPC) client for Rust** — part of the [force-rs](https://github.com/madmax983/force-rs) workspace.
 
-`force-pubsub` provides a streaming gRPC client for the Salesforce Pub/Sub API, enabling real-time event consumption and publishing with Avro-encoded Change Data Capture (CDC) events, Platform Events, and custom channels.
+Subscribe to and publish Change Data Capture (CDC) events, Platform Events and custom channels over gRPC, with Avro encoding handled for you.
 
 ## Features
 
 - **Subscribe** to CDC events, Platform Events, and custom channels with automatic Avro decoding
 - **Publish** events with schema-aware Avro encoding and delivery confirmation
-- **Schema caching** with concurrent `DashMap`-backed cache for high-throughput workloads
+- **Schema caching** in a concurrent `DashMap`
 - **Reconnection** with configurable backoff, replay support, and managed resubscription
 - **Authentication** via the `force` crate's `Session` (Client Credentials, JWT, etc.)
 
@@ -39,18 +39,18 @@ while let Some(event) = stream.next().await {
 
 ## Dependencies
 
-This crate depends on the [`force`](https://crates.io/crates/force) crate for authentication and session management.
+Auth and sessions come from the [`force`](https://crates.io/crates/force) crate.
 
 ## Live Contract Test
 
-The ignored live smoke test exercises `GetTopic` and `GetSchema` against Salesforce's Pub/Sub gRPC endpoint.
+An ignored smoke test calls `GetTopic` and `GetSchema` on the live Pub/Sub endpoint:
 
 ```bash
 SF_PUBSUB_TOPIC=/data/AccountChangeEvent \
 cargo test -p force-pubsub --test live_salesforce_pubsub -- --ignored --test-threads=1
 ```
 
-`SF_PUBSUB_ENDPOINT` defaults to `https://api.pubsub.salesforce.com:7443`. The test reuses the same Salesforce auth environment variables as the core `force` live tests.
+`SF_PUBSUB_ENDPOINT` defaults to `https://api.pubsub.salesforce.com:7443`. Auth uses the same variables as the `force` live tests.
 
 ## License
 

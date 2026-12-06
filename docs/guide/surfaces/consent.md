@@ -6,13 +6,13 @@ GDPR/CCPA consent status checks and data-subject portability (DSAR) exports over
 - **Feature flag:** `consent`
 - **Handler accessor:** `client.consent()` → `ConsentHandler`
 
-Consent *writes* (creating/updating consent records) go through standard sObject CRUD on
-`client.rest()`; this handler is read + portability only.
+This handler only reads consent and runs portability. Write consent records with
+sObject CRUD on `client.rest()`.
 
 ## Consent reads
 
-`ConsentValue` is `Yes` / `No` / `Unknown`. Any unrecognized wire value deserializes to
-`Unknown` — treat unknown as denied for compliance safety.
+`ConsentValue` is `Yes` / `No` / `Unknown`; unrecognized values become `Unknown`.
+Treat `Unknown` as denied.
 
 ```rust
 use force::api::consent::ConsentValue;
@@ -40,9 +40,8 @@ let multi = client.consent()
 
 ## Portability (DSAR export)
 
-Asynchronous: `request_portability` kicks off compilation and returns a `request_id`; poll
-it with `check_portability_status` until `PortabilityStatus::Complete`, then read
-`download_url`.
+`request_portability` starts the export and returns a `request_id`. Poll
+`check_portability_status` until `PortabilityStatus::Complete`, then read `download_url`.
 
 ```rust
 use force::api::consent::{PortabilityRequest, PortabilityStatus};

@@ -1,15 +1,11 @@
 # Live Contract Tests
 
-Integration tests that exercise real Salesforce (and Marketing Cloud) APIs.
+Tests against real Salesforce and Marketing Cloud APIs. They are `#[ignore]`d, so plain
+`cargo test` needs no network. A test whose credentials are missing prints
+`SKIP …` with the missing variable and passes.
 
-All live tests are marked `#[ignore]`, so the default `cargo test` stays fully
-hermetic. Live tests **skip cleanly** (green, printing a `SKIP …` line naming the
-missing variable) when their credentials are absent — a run with no secrets
-passes with every live test skipped.
-
-See [ADR-033](../../../docs/adr/033-live-contract-test-harness.md) for the design
-rationale and [ADR-002](../../../docs/adr/002-authentication-strategy.md) for the
-auth flows.
+Design: [ADR-033](../../../docs/adr/033-live-contract-test-harness.md). Auth flows:
+[ADR-002](../../../docs/adr/002-authentication-strategy.md).
 
 ## Tiers
 
@@ -27,15 +23,13 @@ auth flows.
 | **Account Engagement** — `live_account_engagement` | core + `SF_AE_BUSINESS_UNIT_ID` | `query_lists` (Pardot v5, separate host + BU header) | live-tested |
 | **Marketing Cloud** — `force-marketingcloud`/`live_marketingcloud` | `MC_TENANT_SUBDOMAIN` + `MC_CLIENT_ID` + `MC_CLIENT_SECRET` (opt: `MC_ACCOUNT_ID`, `MC_SCOPE`, `MC_AUTH_URL`) | Installed-Package auth + `assets().list()` | live-tested |
 
-Optional extra for `live_core` upsert: set `SF_UPSERT_SOBJECT`,
-`SF_UPSERT_EXT_FIELD`, `SF_UPSERT_EXT_VALUE` to run the external-id upsert path
-(otherwise it skips).
+To run the `live_core` external-id upsert, set `SF_UPSERT_SOBJECT`,
+`SF_UPSERT_EXT_FIELD` and `SF_UPSERT_EXT_VALUE`; otherwise it skips.
 
 ## Core credential resolution
 
-`live_core`, `live_special`, `live_soap`, and `live_account_engagement` share
-one loader (`tests/common/mod.rs`) that mirrors `live_salesforce.rs`. It tries,
-in order:
+`live_core`, `live_special`, `live_soap` and `live_account_engagement` share one
+loader (`tests/common/mod.rs`, same order as `live_salesforce.rs`). First match wins:
 
 1. **JWT Bearer** (feature `jwt`): `SF_JWT_CLIENT_ID`, `SF_JWT_USERNAME`,
    `SF_JWT_PRIVATE_KEY_PATH`, optional `SF_JWT_LOGIN_URL`.
@@ -51,10 +45,10 @@ Shared: `SF_API_VERSION` (default `v62.0`).
 ## Safety
 
 - Records created by mutating tests carry the `force-rs-live-test` prefix.
-- Cleanup always runs (created id captured; body returns errors instead of
-  panicking; best-effort `delete` before propagating).
-- Only test-created records are deleted; nothing destructive touches existing
-  org data. Bulk/AE/MC tiers are read-only smokes.
+- Cleanup always runs: the body returns errors instead of panicking, so the test
+  deletes what it created before returning the error.
+- Only test-created records are deleted. Bulk, Account Engagement and Marketing
+  Cloud tiers only read.
 
 ## Running
 
@@ -78,4 +72,4 @@ cargo test -p force-marketingcloud --test live_marketingcloud -- --ignored --tes
 cargo test -p force --all-features --test live_core -- --ignored --test-threads=1 --nocapture
 ```
 
-CI runs these on a schedule via `.github/workflows/live-contract.yml`.
+CI runs these nightly via `.github/workflows/live-contract.yml`.

@@ -1,8 +1,8 @@
 # Composite API
 
-Bundle multiple REST operations into a single round-trip over
-`/services/data/vXX.0/composite/`. `batch` runs up to 25 independent subrequests;
-the optional graph API runs up to 500 dependent nodes with rollback.
+Several REST operations in one round-trip over `/services/data/vXX.0/composite/`.
+`batch` runs up to 25 independent subrequests; the graph API runs up to 500 dependent
+nodes with rollback.
 
 - **Feature flag:** `composite` (graph is behind `composite_graph`)
 - **Accessor:** `client.composite()` → `CompositeHandler`
@@ -39,7 +39,7 @@ Builder also offers `.halt_on_error(bool)`, `.query(SoqlQueryBuilder)`,
 > **Graph nodes must be sObject record operations.** The Composite Graph API
 > only supports `sobjects/{type}[/{id}]` nodes (via `Graph::get`/`post`/`patch`/`delete`);
 > the SOQL `/query` resource is **not** a valid graph node and the org rejects it
-> with `OPERATION_NOT_ALLOWED`. `Graph::query` is retained for API completeness only.
+> with `OPERATION_NOT_ALLOWED`. `Graph::query` exists only for API completeness.
 
 ```rust
 // Dependent request graph (feature: composite_graph)

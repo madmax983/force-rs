@@ -36,7 +36,7 @@ This design means `DataCloudAuthenticator` itself implements `Authenticator`, so
 - **`Session::send_request_and_decode()`** — standard JSON response handling
 - **`reqwest::Client`** — shared connection pool (cloned from platform session)
 
-Zero modifications to `Session`. The DC handler simply wraps a `Session` that happens to be authenticated with a `DataCloudAuthenticator`.
+Zero modifications to `Session`. The DC handler wraps a `Session` that happens to be authenticated with a `DataCloudAuthenticator`.
 
 ### 3. Eager Builder Configuration
 
@@ -76,7 +76,7 @@ DC token exchange failures use `AuthenticationError::TokenRequestFailed` with a 
 
 ### Positive
 
-- **Zero changes to Session** — the decorator pattern leverages existing URL resolution and HTTP middleware
+- **Zero changes to Session** — the decorator reuses existing URL resolution and HTTP middleware
 - **Shared platform token** — DC exchange reuses cached platform tokens via the shared `TokenManager`
 - **Independent DC token lifecycle** — DC tokens are managed by their own `TokenManager` with independent expiry tracking
 - **Familiar handler pattern** — `DataCloudHandler` follows the same `Arc<Session<A>>` pattern as all other handlers

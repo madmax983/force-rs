@@ -1,9 +1,8 @@
 # Data Cloud API
 
-SQL queries against Data Cloud (`ssot/`) via the REST Connect API. Data Cloud
-uses a **two-step token exchange**: a `DataCloudAuthenticator` decorator swaps
-the core org token for a Data Cloud instance token. Enable it on the builder
-with `.with_data_cloud(...)`.
+SQL queries against Data Cloud (`ssot/`) via the REST Connect API. Call
+`.with_data_cloud(...)` on the builder: Data Cloud needs a **two-step token
+exchange**, where `DataCloudAuthenticator` swaps the org token for a Data Cloud token.
 
 - **Feature flag:** `data_cloud`
 - **Accessor:** `client.data_cloud()` → `Result<DataCloudHandler>`

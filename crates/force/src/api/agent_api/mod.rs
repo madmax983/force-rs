@@ -1,15 +1,14 @@
 //! Agentforce Agent API handler.
 //!
-//! The Agent API drives headless conversations with an Agentforce agent:
-//! start a session, exchange messages synchronously, and end the session.
-//! Like the Models API, it targets the fixed host [`AI_PLATFORM_HOST`]
-//! (`https://api.salesforce.com`) with a version-less path
-//! (`/einstein/ai-agent/v1/`), not the org `instance_url`. The org's My Domain
-//! URL is instead passed in the request body as `instanceConfig.endpoint`.
+//! Headless conversations with an Agentforce agent: start a session, send
+//! messages, end the session. Requests go to the fixed host
+//! [`AI_PLATFORM_HOST`] (`https://api.salesforce.com`) at the version-less path
+//! `/einstein/ai-agent/v1/`, not the org `instance_url`. The org's My Domain URL
+//! goes in the request body as `instanceConfig.endpoint`.
 //!
 //! # Feature Flag
 //!
-//! This module requires the `agent_api` feature flag:
+//! Requires the `agent_api` feature:
 //! ```toml
 //! [dependencies]
 //! force = { version = "...", features = ["agent_api"] }
@@ -17,11 +16,10 @@
 //!
 //! # Authentication
 //!
-//! The Agent API reuses the org's standard OAuth 2.0 bearer token (for example
-//! the client-credentials flow); no token exchange is required. The agent must
-//! be linked to an **External Client App** (not a classic connected app), and
-//! that app is the OAuth client whose token is used — the wire auth flow is
-//! otherwise identical to the other handlers.
+//! Uses the org's normal OAuth 2.0 bearer token (for example from client
+//! credentials), with no exchange. The agent must be linked to an **External
+//! Client App** (not a classic connected app), and that app must be the OAuth
+//! client that issued the token.
 //!
 //! # Streaming
 //!

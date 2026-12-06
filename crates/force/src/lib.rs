@@ -3,7 +3,9 @@
 //!
 //! Canonical Salesforce Platform API client for Rust.
 //!
-//! This crate provides a feature-gated, idiomatic client for all Salesforce Platform APIs.
+//! Each Salesforce API surface is a handler on [`client::ForceClient`], compiled
+//! only when its Cargo feature is on. `rest` is the default. Start with the
+//! [operator's guide](https://github.com/madmax983/force-rs/tree/trunk-dev/docs/guide).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

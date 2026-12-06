@@ -1,13 +1,9 @@
 # Choosing an Auth Flow
 
-`force-rs` supports every OAuth 2.0 flow Salesforce offers, plus the divergent
-flows used by Data Cloud, Marketing Cloud, and Agentforce. Each authenticator
-implements the [`Authenticator`](../adr/002-authentication-strategy.md) trait and
-is plugged into the builder via `.authenticate(auth)`. This guide picks the right
-flow for a caller and shows a minimal, real builder snippet for each.
-
-All flows except client credentials are feature-gated. Enable the feature in
-`Cargo.toml`:
+Pick a flow from the table below. Each authenticator implements the
+[`Authenticator`](../adr/002-authentication-strategy.md) trait and goes into the
+builder with `.authenticate(auth)`. Every flow except client credentials needs a
+feature:
 
 ```toml
 force = { version = "...", features = ["jwt"] }   # or auth_code, username_password, data_cloud
@@ -25,16 +21,16 @@ force = { version = "...", features = ["jwt"] }   # or auth_code, username_passw
 | Marketing Cloud Engagement REST | Installed Package (client credentials) | `force-marketingcloud` crate | No — re-auth |
 | Agentforce Models / Agent API | Client Credentials via an **External Client App** | built-in (`models` / `agent_api` handlers) | No — re-auth |
 
-Rule of thumb: prefer **Client Credentials** for machine-to-machine and **JWT
-Bearer** when you hold a certificate and need to act as a specific user.
-Username-Password is deprecated by Salesforce — avoid it for new work.
+Default to **Client Credentials** for machine-to-machine. Use **JWT Bearer** when you
+hold a certificate and must act as a specific user. Do not use Username-Password for
+new work; Salesforce deprecated it.
 
 ---
 
 ## Client credentials (built-in, no feature)
 
-**When to use:** headless server-to-server integrations that act as their own
-Connected App user. Simplest flow; no user interaction, no certificate.
+**When to use:** headless server-to-server integrations that run as the Connected
+App's user. No user interaction, no certificate.
 
 **Feature gate:** none — always compiled.
 
@@ -70,9 +66,9 @@ Constructors: `ClientCredentials::new(client_id, client_secret, token_url)`,
 
 ## JWT Bearer (feature: `jwt`)
 
-**When to use:** backends that hold an RSA private key whose certificate is
-uploaded to a Connected App. Acts on behalf of a specific `username` with no
-interactive login and no stored secret in the request.
+**When to use:** backends that hold an RSA private key whose certificate is uploaded
+to a Connected App. Acts as a specific `username` with no login and no secret in the
+request.
 
 **Feature gate:** `jwt`.
 
@@ -105,9 +101,8 @@ HTTP client.
 
 ## Authorization Code + PKCE (feature: `auth_code`)
 
-**When to use:** interactive clients — web apps, CLIs, native/desktop apps —
-where a human logs in through a browser. PKCE protects public clients that can't
-keep a secret.
+**When to use:** web apps, CLIs and desktop apps where a person logs in through a
+browser. PKCE protects public clients that can't keep a secret.
 
 **Feature gate:** `auth_code`.
 
@@ -116,7 +111,7 @@ keep a secret.
 browser round-trip — the single-use `code` plus the matching PKCE
 `code_verifier`.
 
-The flow is three stages; see the full runnable example at
+Three stages. Full program:
 [`examples/auth_code_pkce.rs`](../../crates/force/examples/auth_code_pkce.rs).
 
 <!-- onramp-fragment: auth_code_stages -->
@@ -152,8 +147,7 @@ bulk `.scopes(iter)`. `PkceChallenge::generate()` mints a fresh verifier;
 persisted across the HTTP redirect. `AuthorizationCode` mirrors the constructors
 (`new`, `new_production`, `new_sandbox`).
 
-Convenience shortcut on the builder — skip constructing `AuthorizationCode`
-yourself:
+Or let the builder construct `AuthorizationCode`:
 
 <!-- onramp-fragment: auth_code_builder_shortcut -->
 ```rust
@@ -177,9 +171,8 @@ let client = ForceClientBuilder::new()
 
 ## Username-Password (feature: `username_password`)
 
-**When to use:** only for legacy orgs that still mandate it. **Deprecated by
-Salesforce.** The feature gate is a deliberate speed bump — prefer JWT Bearer or
-Client Credentials for anything new.
+**When to use:** only for legacy orgs that require it. **Deprecated by Salesforce.**
+The feature gate is a deliberate speed bump.
 
 > **Retirement:** Salesforce retires this flow for connected apps on
 > **2027-02-20**. Orgs created in Summer '26 or later already block it.
@@ -189,9 +182,8 @@ Client Credentials for anything new.
 **Feature gate:** `username_password`.
 
 **Credentials:** `client_id`, `client_secret`, `username`, `password`, and a
-`security_token`. The security token is **automatically appended** to the
-password; pass an empty string only when the caller's IP is whitelisted in the
-Connected App.
+`security_token`. The token is **appended to the password for you**; pass an empty
+string only when the Connected App allowlists the caller's IP.
 
 <!-- onramp-fragment: username_password -->
 ```rust
@@ -222,16 +214,14 @@ token_url)`, `new_production(...)`, `new_sandbox(...)`.
 
 ## Data Cloud token exchange (feature: `data_cloud`)
 
-**When to use:** Data Cloud (CDP) SQL/query access. Data Cloud requires a
-**second** token, obtained by exchanging a normal platform token at
-`/services/a360/token`.
+**When to use:** Data Cloud (CDP) SQL and queries. Data Cloud needs a **second**
+token, exchanged for a platform token at `/services/a360/token`.
 
 **Feature gate:** `data_cloud`.
 
-**Credentials:** none of its own — it decorates whatever platform authenticator
-you already configured. `DataCloudAuthenticator` wraps the platform
-`TokenManager` and performs the two-step exchange; the result is a separate
-DC-tenant session managed by its own `TokenManager`.
+**Credentials:** none. `DataCloudAuthenticator` wraps your platform authenticator's
+`TokenManager`, runs the exchange, and keeps the Data Cloud session in its own
+`TokenManager`.
 
 <!-- onramp-fragment: data_cloud -->
 ```rust
@@ -261,9 +251,9 @@ config. See [surfaces/data-cloud.md](surfaces/data-cloud.md) and
 
 ## Marketing Cloud v2 token (`force-marketingcloud` crate)
 
-**When to use:** Marketing Cloud Engagement REST. This is a **separate sibling
-crate** — Marketing Cloud diverges from core Salesforce OAuth (JSON request
-body, per-tenant auth subdomain, MID-scoped tenancy).
+**When to use:** Marketing Cloud Engagement REST. It is a **separate crate** because
+Marketing Cloud OAuth differs from core Salesforce: JSON request body, per-tenant auth
+subdomain, MID-scoped tenancy.
 
 **Crate:** `force-marketingcloud` (not a feature of `force`).
 
@@ -291,8 +281,7 @@ overrides it for tests. See [surfaces/sibling-crates.md](surfaces/sibling-crates
   refresh token** — "refresh" is just re-authentication.
 - Tokens are cached **per business unit (MID)**: each `account_id` keeps its own
   token, with single-flight re-auth per key and a 60-second proactive buffer.
-- The request body is JSON, not form-encoded — a common surprise if you assume
-  standard OAuth.
+- The request body is JSON, not form-encoded.
 
 ---
 
@@ -301,10 +290,9 @@ overrides it for tests. See [surfaces/sibling-crates.md](surfaces/sibling-crates
 **When to use:** Agentforce Models API (LLM gateway) and Agent API (headless
 agent sessions), reached via `client.models()` / `client.agents()`.
 
-**Auth:** reuses the standard `ClientCredentials` authenticator — no special
-authenticator type. The catch is **registration**: the backing OAuth client must
-be a Salesforce **External Client App** (not a classic Connected App) with the
-Einstein/Models platform scopes enabled, and the agent must be linked to it.
+**Auth:** the standard `ClientCredentials` authenticator. The OAuth client must be an
+**External Client App** (not a classic Connected App) with the Einstein/Models
+platform scopes enabled, and the agent must be linked to it.
 
 **Host:** these handlers target the fixed host `https://api.salesforce.com` with
 version-less paths (override via `with_host(...)` for Government Cloud
@@ -333,16 +321,16 @@ See [surfaces/agentforce.md](surfaces/agentforce.md) and
 [ADR-028](../adr/028-agentforce-api-design.md).
 
 **Gotchas:**
-- The External Client App requirement is enforced by Salesforce configuration,
-  not the type system — misconfiguration surfaces at runtime as an auth error.
+- The type system cannot check the External Client App requirement; a
+  misconfigured app fails at runtime with an auth error.
 - No refresh token; expiry re-authenticates via client credentials.
 
 ---
 
 ## Token lifecycle & refresh
 
-Every `force` authenticator is wrapped in a `TokenManager` that caches the
-`AccessToken` and refreshes on demand. Two refresh paths exist:
+A `TokenManager` wraps every authenticator, caches the `AccessToken`, and refreshes
+it two ways:
 
 - **Proactive (soft) refresh** — `AccessToken::is_soft_expired()` returns true
   within a **60-second buffer** before hard expiry. The `TokenManager` refreshes
@@ -356,9 +344,8 @@ Every `force` authenticator is wrapped in a `TokenManager` that caches the
 Concurrent refreshes are serialized by a `refresh_lock` with double-checked
 reads, so a burst of expired-token requests triggers exactly one token fetch.
 
-The `Authenticator` trait has two methods — `authenticate()` and `refresh()`.
-Flows that lack a refresh token implement `refresh()` by simply re-running
-`authenticate()`:
+`Authenticator` has two methods, `authenticate()` and `refresh()`. Flows without a
+refresh token implement `refresh()` by re-running `authenticate()`:
 
 | Flow | Native refresh token | On expiry |
 | --- | --- | --- |
@@ -369,10 +356,9 @@ Flows that lack a refresh token implement `refresh()` by simply re-running
 | Data Cloud | No | re-run token exchange |
 | Marketing Cloud | No (never issued) | re-authenticate (per-MID) |
 
-For flows with refresh tokens, `force-rs` stores the token, uses it on refresh,
-rotates to any newly returned refresh token, and **gracefully falls back to a
-full re-authentication** if the refresh token has been revoked. Marketing Cloud
-has no refresh concept at all — its `TokenManager` only ever re-authenticates.
+Where a refresh token exists, `force-rs` stores it, rotates to any new one, and
+**falls back to full re-authentication** if it was revoked. Marketing Cloud only
+re-authenticates.
 
 ### Winter '27 OAuth changes
 
@@ -400,8 +386,7 @@ has no refresh concept at all — its `TokenManager` only ever re-authenticates.
 
 ## Secrecy handling
 
-All sensitive credentials are wrapped in the [`secrecy`] crate's `SecretString`
-so they are never logged or `Display`ed:
+Credentials are [`secrecy`] `SecretString`s, so they are never logged or `Display`ed:
 
 - `ClientCredentials.client_secret`, `UsernamePassword.{client_secret, password,
   security_token}`, and `PkceChallenge.verifier` are all `SecretString`.
@@ -412,9 +397,8 @@ so they are never logged or `Display`ed:
 - Secrets are only unwrapped via `ExposeSecret::expose_secret()` at the moment a
   token request body is built — never held in plain `String` fields.
 
-Pass raw `&str` / `String` to the constructors; the authenticator wraps them in
-`SecretString` internally. Marketing Cloud's `InstalledPackageCredentials` takes
-its secret as an explicit `SecretString` argument.
+Constructors take `&str` / `String` and wrap them. Exception: Marketing Cloud's
+`InstalledPackageCredentials` takes a `SecretString`.
 
 ---
 

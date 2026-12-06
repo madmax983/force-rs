@@ -1,13 +1,8 @@
 //! OAuth 2.0 Client Credentials Flow implementation.
 //!
-//! This module provides the `ClientCredentials` authenticator for server-to-server
-//! authentication with Salesforce using the OAuth 2.0 Client Credentials grant type.
-//!
-//! # OAuth 2.0 Client Credentials Flow
-//!
-//! The client credentials flow is designed for machine-to-machine authentication where
-//! a client application needs to access its own resources or resources it has been
-//! authorized to access.
+//! `ClientCredentials`: server-to-server authentication with the OAuth 2.0
+//! Client Credentials grant. No user is involved; the app acts as its own
+//! run-as user.
 //!
 //! ## Flow Overview
 //!

@@ -14,17 +14,16 @@ The umbrella feature `agentforce` enables both.
 
 ## Host and authentication
 
-Both handlers target the **fixed host `https://api.salesforce.com`** with a version-less
-path — *not* the org `instance_url`. Override per-handler with `.with_host(...)` for
-Government Cloud (`https://api.gov.salesforce.com`) or testing.
+Both handlers call the **fixed host `https://api.salesforce.com`** with version-less
+paths, *not* the org `instance_url`. Use `.with_host(...)` for Government Cloud
+(`https://api.gov.salesforce.com`) or tests.
 
-They reuse the org's standard OAuth bearer token (no token exchange), **but the backing
-OAuth client must be registered as an External Client App** (not a classic connected app)
-with the Einstein/Models platform scopes enabled. See
-[choosing an auth flow](../02-choosing-an-auth-flow.md).
+They use the org's normal OAuth bearer token, with no exchange, **but the OAuth client
+must be an External Client App** (not a classic connected app) with the Einstein/Models
+platform scopes enabled. See [choosing an auth flow](../02-choosing-an-auth-flow.md).
 
-Models requests additionally carry two required headers, `x-sfdc-app-context` and
-`x-client-feature-id`, injected automatically.
+Models requests also need the `x-sfdc-app-context` and `x-client-feature-id` headers;
+the handler adds them.
 
 ## Models
 
@@ -58,9 +57,9 @@ println!("{:?}", chat.reply_text());
 | `generate_chat(model, &req)` | Multi-turn chat completion |
 | `generate_embeddings(model, &req)` | Embedding vectors |
 
-`ModelName` is an open newtype with constants like `DEFAULT_GPT4_OMNI`,
-`DEFAULT_GPT4_OMNI_MINI`, and `DEFAULT_OPENAI_TEXT_EMBEDDING_ADA_002`; typing across the
-Trust Layer is deliberately permissive.
+`ModelName` is an open newtype with constants such as `DEFAULT_GPT4_OMNI`,
+`DEFAULT_GPT4_OMNI_MINI` and `DEFAULT_OPENAI_TEXT_EMBEDDING_ADA_002`. Types across the
+Trust Layer are permissive on purpose.
 
 ## Agent
 
@@ -87,8 +86,7 @@ agents.end_session(&session.session_id, SessionEndReason::UserRequest).await?;
 | `send_text_stream(session_id, sequence_id, text)` | Stream a plain-text turn |
 | `end_session(session_id, reason)` | End the session (sends `x-session-end-reason` header) |
 
-`end_session` carries the `SessionEndReason` as the `x-session-end-reason` header.
-`AgentResponse::reply_text()` pulls the agent's text out of the polymorphic response.
+`AgentResponse::reply_text()` extracts the agent's text from the polymorphic response.
 
 **Streaming:** `send_message_stream` posts to `.../messages/stream` and returns a
 stream of `AgentStreamEvent`. The order is `ProgressIndicator`, `TextChunk` (when

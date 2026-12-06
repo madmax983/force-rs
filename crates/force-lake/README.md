@@ -2,21 +2,17 @@
 
 > One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink
 
-`force-lake` snapshots Salesforce objects into Apache Iceberg tables (targeting
-Amazon S3 Tables) for analytics. It is a **sink**, not a sync engine: data flows
-one way, Salesforce → lake, and the lake is never read back to drive Salesforce.
+`force-lake` snapshots Salesforce objects into Apache Iceberg tables on Amazon S3
+Tables for analytics. Data flows one way, Salesforce → lake; the lake never writes
+back.
 
 ## Scope
 
-- **Snapshot, not CDC.** The first cut materializes a full snapshot per object via
-  the Bulk API. Change-data-capture ingestion (via `force-pubsub`) is a documented
-  follow-up and shares no backfill path with the snapshot flow.
-- **Append / full-partition overwrite only.** iceberg-rust does not yet offer
-  native row-level deletes from Rust, so this sink appends data files (and, for
-  period-scoped refreshes, overwrites whole partitions). Row-level upsert / `MERGE`
-  is deferred to a documented Athena-`MERGE` path.
-- **No row-level deletes.** Deletes are handled by full-partition overwrite, not
-  Iceberg delete files.
+- **Snapshot, not CDC.** Each run takes a full snapshot of an object with the Bulk
+  API. CDC ingestion via `force-pubsub` is a planned follow-up with its own path.
+- **Append or full-partition overwrite only.** iceberg-rust has no row-level deletes
+  yet, so the sink appends data files, and overwrites whole partitions for
+  period-scoped refreshes. Row-level upsert (Athena `MERGE`) is deferred.
 
 See [ADR-030](../../docs/adr/030-force-lake-crate.md) for the full design.
 
@@ -27,9 +23,8 @@ describe → Iceberg schema → Arrow schema → Bulk query → RecordBatch
          → Parquet bytes → LakeCatalog::commit_snapshot
 ```
 
-The canonical Salesforce → Iceberg type mapping lives in the `force` crate
-(`force::schema::generate_iceberg_schema`, feature `schema`); `force-lake`
-consumes it and adds the Arrow / Parquet / catalog machinery.
+The Salesforce → Iceberg type mapping is `force::schema::generate_iceberg_schema`
+(feature `schema`); `force-lake` adds Arrow, Parquet and the catalog.
 
 ## Quick example
 
@@ -56,11 +51,10 @@ println!("wrote {} records in {} batch(es)", report.record_count, report.batch_c
 ## Catalog implementations
 
 - `MockCatalog` — in-memory test double that records every call.
-- `S3TablesCatalog` — real binding on the dedicated `iceberg-catalog-s3tables`
-  crate (SigV4-signed S3 Tables REST). `ensure_table` creates the namespace +
-  table; `commit_snapshot` stages the Parquet payload to the table's data
-  location via `FileIO`, then builds the Iceberg `DataFile` manifest entry and
-  issues a `fast_append` metadata commit (see ADR-030).
+- `S3TablesCatalog` — S3 Tables over SigV4-signed REST, via
+  `iceberg-catalog-s3tables`. `ensure_table` creates the namespace and table.
+  `commit_snapshot` writes the Parquet file to the table's data location with
+  `FileIO`, then commits a `DataFile` entry with `fast_append` (see ADR-030).
 
 ## License
 

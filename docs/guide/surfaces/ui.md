@@ -1,9 +1,8 @@
 # UI API
 
-Layout-aware record data, object metadata, list views, actions, lookups, and
-favorites via `/services/data/vXX.0/ui-api/`. Unlike the REST API (raw SObject
-data), the UI API returns presentation-ready structures: display values, layout
-sections, and user-context-aware field visibility.
+Records, object metadata, list views, actions, lookups and favorites via
+`/services/data/vXX.0/ui-api/`. Unlike REST, responses are ready to display: display
+values, layout sections, and field visibility for the current user.
 
 - **Feature flag:** `ui`
 - **Accessor:** `client.ui()` → `UiHandler`

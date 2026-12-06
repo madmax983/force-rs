@@ -1,13 +1,12 @@
 //! Salesforce SOAP Partner API handler.
 //!
-//! This module implements the classic, untyped [SOAP Partner API]. It reuses
-//! the client's OAuth token — placed in the SOAP `SessionHeader` as the
-//! `sessionId` — rather than the retiring SOAP `login()` call, and speaks XML
-//! over the `/services/Soap/u/{version}` endpoint.
+//! The classic, untyped [SOAP Partner API] over `/services/Soap/u/{version}`.
+//! The client's OAuth token goes in `SessionHeader` as `sessionId`; the retiring
+//! SOAP `login()` call is not used.
 //!
 //! # Feature flag
 //!
-//! This module requires the `soap` feature:
+//! Requires the `soap` feature:
 //! ```toml
 //! [dependencies]
 //! force = { version = "...", features = ["soap"] }
@@ -35,21 +34,21 @@
 //!
 //! # Typed convenience layer
 //!
-//! For callers who prefer their own structs over the generic [`SObject`] field
-//! bag, the `*_typed` methods ([`query_typed`](SoapHandler::query_typed),
+//! To use your own structs instead of [`SObject`], call the `*_typed` methods
+//! ([`query_typed`](SoapHandler::query_typed),
 //! [`retrieve_typed`](SoapHandler::retrieve_typed),
 //! [`create_typed`](SoapHandler::create_typed),
 //! [`update_typed`](SoapHandler::update_typed), and
-//! [`upsert_typed`](SoapHandler::upsert_typed)) bridge serde types to and from
-//! `SObject` and delegate to the untyped calls.
+//! [`upsert_typed`](SoapHandler::upsert_typed)). They convert through `SObject`
+//! and call the untyped methods.
 //!
 //! # Error model
 //!
 //! Whole-call failures (a `<soapenv:Fault>`, an `INVALID_SESSION_ID`, or an XML
-//! parse error) surface as [`ForceError`](crate::error::ForceError). Per-record
-//! failures are **not** errors: a partially-failed `create` returns
-//! `Ok(Vec<SaveResult>)` where individual results carry `success = false` and a
-//! populated `errors` list.
+//! parse error) return [`ForceError`](crate::error::ForceError). Per-record
+//! failures are **not** errors: a partly failed `create` returns
+//! `Ok(Vec<SaveResult>)`, and each failed result has `success = false` and an
+//! `errors` list.
 //!
 //! [SOAP Partner API]: https://developer.salesforce.com/docs/atlas.en-us.api.meta/api/
 
