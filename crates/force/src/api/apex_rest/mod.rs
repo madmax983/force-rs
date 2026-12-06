@@ -14,7 +14,13 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
+//! # #[derive(serde::Deserialize)] struct MyResponse {}
+//! # #[derive(serde::Deserialize)] struct Record {}
+//! # let request_body = serde_json::json!({});
 //! let client = builder().authenticate(auth).build().await?;
 //! let apex = client.apex_rest();
 //!
@@ -23,6 +29,8 @@
 //!
 //! // GET with query parameters
 //! let data: Vec<Record> = apex.get_with_params("MyService/records", &[("limit", "10")]).await?;
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::error::{HttpError, Result};
@@ -65,10 +73,14 @@ impl<A: crate::auth::Authenticator> ApexRestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # #[derive(serde::Deserialize)] struct MyRecord {}
     /// let records: Vec<MyRecord> = client.apex_rest()
     ///     .get("MyNamespace/records")
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         let url = self.inner.resolve_apex_rest_url(path).await?;
@@ -86,10 +98,14 @@ impl<A: crate::auth::Authenticator> ApexRestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # #[derive(serde::Deserialize)] struct MyRecord {}
     /// let records: Vec<MyRecord> = client.apex_rest()
     ///     .get_with_params("MyService/records", &[("limit", "10")])
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get_with_params<T: DeserializeOwned>(
         &self,
@@ -116,10 +132,15 @@ impl<A: crate::auth::Authenticator> ApexRestHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # #[derive(serde::Deserialize)] struct MyResponse {}
+    /// # let request_body = serde_json::json!({});
     /// let result: MyResponse = client.apex_rest()
     ///     .post("MyNamespace/MyEndpoint", &request_body)
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn post<T: DeserializeOwned>(
         &self,

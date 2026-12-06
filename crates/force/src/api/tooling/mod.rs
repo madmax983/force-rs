@@ -50,13 +50,19 @@ use std::sync::Arc;
 ///
 /// # Examples
 ///
-/// ```ignore
-/// use force::api::rest_operation::RestOperation;
+/// ```no_run
+/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::client::builder;
+/// # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
+/// # use force::api::RestOperation as _;
+/// use force::api::RestOperation;
 ///
 /// let client = builder().authenticate(auth).build().await?;
 /// let result = client.tooling()
 ///     .query::<serde_json::Value>("SELECT Id, Name FROM ApexClass")
 ///     .await?;
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug)]
 pub struct ToolingHandler<A: crate::auth::Authenticator> {

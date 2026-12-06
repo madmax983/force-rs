@@ -16,7 +16,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! let client = builder().authenticate(auth).build().await?;
 //! let analytics = client.analytics();
 //!
@@ -27,6 +30,8 @@
 //!
 //! // Read dashboard results.
 //! let dash = analytics.get_dashboard_results("01Z3000000ABCDE").await?;
+//! # Ok(())
+//! # }
 //! ```
 
 #![allow(clippy::doc_markdown)]

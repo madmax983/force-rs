@@ -20,10 +20,14 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::consent::PortabilityRequest;
     /// let req = PortabilityRequest::new("Contact", vec!["003xx000003GYk1".into()]);
     /// let resp = client.consent().request_portability(&req).await?;
     /// println!("Request ID: {}", resp.request_id);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn request_portability(
         &self,
@@ -53,7 +57,9 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::consent::PortabilityStatus;
     /// let status = client.consent()
     ///     .check_portability_status("req-001")
     ///     .await?;
@@ -63,6 +69,8 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///     PortabilityStatus::Pending => println!("Still compiling..."),
     ///     PortabilityStatus::Failed => println!("Export failed"),
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn check_portability_status(&self, request_id: &str) -> Result<PortabilityResponse> {
         let url = self.resolve_portability_url(request_id).await?;

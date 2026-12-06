@@ -15,7 +15,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! use force::api::graphql::GraphqlRequest;
 //!
 //! let client = builder().authenticate(auth).build().await?;
@@ -27,7 +30,10 @@
 //! // Typed query with variables
 //! let req = GraphqlRequest::new("query($limit: Int) { ... }")
 //!     .with_variables(serde_json::json!({"limit": 10}));
+//! # #[derive(serde::Deserialize)] struct MyData {}
 //! let result: MyData = gql.query(&req).await?;
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod error;

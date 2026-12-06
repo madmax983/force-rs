@@ -19,7 +19,9 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::consent::ConsentValue;
     /// let result = client.consent()
     ///     .read_consent("email", &["001xx000003GYk1", "001xx000003GYk2"])
     ///     .await?;
@@ -29,6 +31,8 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///         println!("{id}: email consent granted");
     ///     }
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn read_consent(&self, action: &str, ids: &[&str]) -> Result<ConsentResponse> {
         let url = self
@@ -64,7 +68,8 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let result = client.consent()
     ///     .read_consent_multi(
     ///         &["email", "track", "shouldForget"],
@@ -78,6 +83,8 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///         record.proceed.get("track"),
     ///     );
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn read_consent_multi(
         &self,

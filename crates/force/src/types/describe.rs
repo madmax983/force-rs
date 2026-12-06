@@ -15,11 +15,16 @@ use std::collections::HashMap;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # #[cfg(feature = "rest")]
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::api::RestOperation as _;
 /// let global = client.rest().describe_global().await?;
 /// for sobject in &global.sobjects {
 ///     println!("{}: {}", sobject.name, sobject.label);
 /// }
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,13 +96,18 @@ pub struct GlobalSObjectDescribe {
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # #[cfg(feature = "rest")]
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::api::RestOperation as _;
 /// let describe = client.rest().describe("Account").await?;
 /// println!("Object: {} ({})", describe.name, describe.label);
 ///
 /// for field in &describe.fields {
-///     println!("  Field: {} - {}", field.name, field.type_);
+///     println!("  Field: {} - {:?}", field.name, field.type_);
 /// }
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

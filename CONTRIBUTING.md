@@ -59,6 +59,12 @@ cargo fmt
 
 CI runs in three lanes: format, clippy and unit tests on every PR; the full feature matrix and cross-platform tests on push; live-contract tests nightly against a real org.
 
+Every PR also compiles every doc example:
+
+- Rustdoc examples are never ```` ```ignore ````. Use ```` ```no_run ```` with hidden `# ` setup lines for calls that need an org (`scripts/onramp/check_rustdoc_fences.py`). Doc tests run on every PR.
+- Every ```` ```rust ```` block in Markdown needs a harness in `scripts/onramp/`. Add a new page to `PAGES` in `compile_doc_fences.py`, or its `audit` fails.
+- The nightly live run also runs the read-only `crates/force/examples/`.
+
 ## Project structure
 
 ```

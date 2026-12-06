@@ -14,11 +14,15 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::api::api_catalog::McpServerCreateInput;
 //! let catalog = client.api_catalog();
 //! let input = McpServerCreateInput::external("weather", "https://mcp.example.com/mcp");
 //! let created = catalog.create_mcp_server(&input).await?;
 //! let assets = catalog.fetch_mcp_server(&created.server.id).await?;
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod types;

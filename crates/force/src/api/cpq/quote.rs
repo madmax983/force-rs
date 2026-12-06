@@ -25,9 +25,12 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let quote = client.cpq().read_quote("a0x000000000001AAA").await?;
     /// println!("Status: {:?}", quote.status);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn read_quote(&self, quote_id: &str) -> Result<QuoteModel> {
         let model = serde_json::json!({"quoteId": quote_id});
@@ -49,10 +52,13 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let mut quote = client.cpq().read_quote("a0x000000000001AAA").await?;
     /// // ... modify quote ...
     /// let saved = client.cpq().save_quote(&quote).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn save_quote(&self, quote: &QuoteModel) -> Result<QuoteModel> {
         let envelope = ServiceRouterRequest::new(loaders::QUOTE_SAVER, quote).map_err(|e| {
@@ -76,10 +82,13 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let quote = client.cpq().read_quote("a0x000000000001AAA").await?;
     /// let calculated = client.cpq().calculate_quote(&quote).await?;
     /// println!("Net amount: {:?}", calculated.net_amount);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn calculate_quote(&self, quote: &QuoteModel) -> Result<QuoteModel> {
         self.service_router_patch(loaders::QUOTE_CALCULATOR, quote)
@@ -98,7 +107,9 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::cpq::AddProductsRequest;
     /// let request = AddProductsRequest::new(vec![
     ///     "01t000000000001AAA".to_string(),
     ///     "01t000000000002AAA".to_string(),
@@ -106,6 +117,8 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     /// let updated = client.cpq()
     ///     .add_products("a0x000000000001AAA", &request)
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn add_products(
         &self,

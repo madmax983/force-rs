@@ -4,17 +4,19 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use futures::StreamExt;
-//!
+//! ```no_run
+//! # #[cfg(feature = "rest")]
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::api::RestOperation as _;
+//! # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
 //! let mut stream = client.rest().query_stream::<Account>("SELECT Id, Name FROM Account");
 //!
-//! while let Some(result) = stream.next().await {
-//!     match result {
-//!         Ok(record) => println!("Found account: {}", record.name),
-//!         Err(e) => eprintln!("Error: {}", e),
-//!     }
+//! // Fetches the next page lazily when the current one is exhausted.
+//! while let Some(record) = stream.next().await? {
+//!     println!("Found account: {}", record.name);
 //! }
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::api::rest_operation::RestOperation;

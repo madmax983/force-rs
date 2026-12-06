@@ -31,8 +31,9 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use force::auth::UsernamePassword;
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! use force::auth::{Authenticator, UsernamePassword};
 //!
 //! let auth = UsernamePassword::new_production(
 //!     "your_client_id",
@@ -43,6 +44,8 @@
 //! );
 //!
 //! let token = auth.authenticate().await?;
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::auth::token::{AccessToken, TokenResponse};

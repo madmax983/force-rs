@@ -19,17 +19,16 @@ Subscribe to and publish Change Data Capture (CDC) events, Platform Events and c
 ## Quick Start
 
 ```rust
+use futures::StreamExt;
 use force_pubsub::{PubSubConfig, PubSubHandler, ReplayPreset};
 
-// Build a force Session first (see force crate docs)
-let session = /* ... */;
-
+// `client` is an authenticated `force::client::ForceClient` (see the force crate docs)
 let config = PubSubConfig::default();
-let handler = PubSubHandler::connect(session, config).await?;
+let handler = PubSubHandler::connect(client.session(), config).await?;
 
 // Subscribe to Change Data Capture events
 let mut stream = handler
-    .subscribe("/data/AccountChangeEvent", ReplayPreset::Latest, None)
+    .subscribe("/data/AccountChangeEvent", ReplayPreset::Latest)
     .await?;
 
 while let Some(event) = stream.next().await {

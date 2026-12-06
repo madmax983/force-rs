@@ -16,7 +16,9 @@ use std::collections::HashMap;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+/// # use force::api::RestOperation as _;
 /// let results = client.rest()
 ///     .search("FIND {Acme} IN ALL FIELDS RETURNING Account(Name), Contact(Name)")
 ///     .await?;
@@ -24,9 +26,11 @@ use std::collections::HashMap;
 /// for record_set in &results.search_records {
 ///     println!("Object: {}", record_set.attributes.type_);
 ///     for record in &record_set.records {
-///         println!("  ID: {}", record.get("Id").must());
+///         println!("  ID: {}", record.get("Id").map_or("", |v| v.as_str().unwrap_or("")));
 ///     }
 /// }
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

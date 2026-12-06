@@ -55,7 +55,7 @@ durable workflow engine. See [ADR-036](../../docs/adr/036-durable-sync-on-autumn
 force-sync = { version = "0.6", features = ["durable"] }
 ```
 
-```rust,ignore
+```rust
 use force_sync::durable::{DurableSync, DurableSyncConfig, harvest_pool, migrate_harvest};
 
 migrate_harvest(&harvest_url).await?;
@@ -93,9 +93,10 @@ What it does:
   move the checkpoint too, so a quiet `Latest` stream resumes with no gap.
   The `force_sync_cdc_supervisor` schedule keeps every stream workflow running.
 
-```rust,ignore
+```rust
 use std::sync::Arc;
 use force_pubsub::{PubSubConfig, PubSubHandler};
+use force_sync::durable::{DurableSync, harvest_pool};
 use force_sync::{CdcStart, CdcStream};
 
 let pubsub = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;

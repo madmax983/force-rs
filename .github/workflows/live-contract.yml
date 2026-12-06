@@ -173,6 +173,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: cargo test -p force-sync --features durable --test live_cdc -- --ignored --test-threads=1
 
+      - name: Run read-only examples (crates/force/examples)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/onramp/run_live_examples.sh
+
       - name: Cleanup private key
         if: always()
         run: rm -f /tmp/jwt_live_key.pem

@@ -33,7 +33,9 @@
 //!
 //! # Example
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! # let received_code = "code-from-redirect";
 //! use force::auth::{AuthorizationCode, AuthorizeUrlBuilder, PkceChallenge};
 //! use force::auth::Authenticator;
 //!
@@ -61,6 +63,8 @@
 //!     pkce.verifier(),
 //! );
 //! let token = auth.authenticate().await?;
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! [RFC 7636]: https://datatracker.ietf.org/doc/html/rfc7636

@@ -208,7 +208,9 @@ impl<A: Authenticator> BatchRequest<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::rest::SoqlQueryBuilder;
     /// let query = SoqlQueryBuilder::new()
     ///     .select(&["Id", "Name"])
     ///     .from("Account")
@@ -218,6 +220,8 @@ impl<A: Authenticator> BatchRequest<A> {
     ///     .query(query)?
     ///     .execute()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[allow(clippy::needless_pass_by_value)] // Ownership consumed to enforce builder pattern
     pub fn query(self, query_builder: SoqlQueryBuilder) -> Result<Self> {

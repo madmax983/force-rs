@@ -35,7 +35,12 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
+//! use force::api::agent_api::SessionEndReason;
+//!
 //! let client = builder().authenticate(auth).build().await?;
 //! let agents = client.agents();
 //!
@@ -43,6 +48,8 @@
 //! let reply = agents.send_text(&session.session_id, 1, "How do I reset my password?").await?;
 //! println!("{:?}", reply.reply_text());
 //! agents.end_session(&session.session_id, SessionEndReason::UserRequest).await?;
+//! # Ok(())
+//! # }
 //! ```
 
 pub(crate) mod stream;

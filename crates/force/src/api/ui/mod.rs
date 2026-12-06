@@ -16,7 +16,10 @@
 //!
 //! # Usage
 //!
-//! ```ignore
+//! ```no_run
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # use force::client::builder;
+//! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
 //! let client = builder().authenticate(auth).build().await?;
 //! let ui = client.ui();
 //!
@@ -25,6 +28,8 @@
 //!
 //! // Get object metadata
 //! let info = ui.object_info("Account").await?;
+//! # Ok(())
+//! # }
 //! ```
 
 #![allow(clippy::doc_markdown)]

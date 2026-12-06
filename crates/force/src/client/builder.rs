@@ -87,7 +87,11 @@ impl ForceClientBuilder<NoAuth> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::client::ForceClientBuilder;
+    /// # let received_code = "code-from-redirect";
+    /// # let pkce = force::auth::PkceChallenge::generate();
     /// let client = ForceClientBuilder::new()
     ///     .with_authorization_code(
     ///         "client_id",
@@ -99,6 +103,8 @@ impl ForceClientBuilder<NoAuth> {
     ///     )
     ///     .build()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "auth_code")]
     pub fn with_authorization_code(
@@ -143,7 +149,10 @@ impl<A: Authenticator> AuthenticatedBuilder<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::client::ForceClientBuilder;
+    /// # let auth = force::auth::ClientCredentials::new_production("id", "secret");
     /// use force::auth::DataCloudConfig;
     ///
     /// let client = ForceClientBuilder::new()
@@ -151,6 +160,8 @@ impl<A: Authenticator> AuthenticatedBuilder<A> {
     ///     .with_data_cloud(DataCloudConfig::default())
     ///     .build()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "data_cloud")]
     #[must_use]

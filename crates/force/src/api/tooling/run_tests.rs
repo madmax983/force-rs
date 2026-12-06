@@ -152,7 +152,9 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
     /// use force::api::tooling::{RunTestsRequest, TestItem};
     ///
     /// let request = RunTestsRequest {
@@ -167,6 +169,8 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     /// if result.all_passed() {
     ///     println!("All {} tests passed!", result.num_tests_run);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn run_tests(
         &self,
@@ -207,7 +211,9 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
     /// use force::api::tooling::{RunTestsRequest, TestItem};
     ///
     /// let request = RunTestsRequest {
@@ -220,6 +226,8 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     ///
     /// let test_run_id = client.tooling().run_tests_async(&request).await?;
     /// println!("Test run ID: {}", test_run_id);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn run_tests_async(&self, request: &RunTestsRequest) -> crate::error::Result<String> {
         use crate::api::rest_operation::RestOperation;

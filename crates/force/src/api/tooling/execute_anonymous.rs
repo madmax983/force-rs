@@ -12,14 +12,17 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use force::api::rest_operation::RestOperation;
+//! ```no_run
+//! # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+//! use force::api::RestOperation;
 //!
 //! let result = client.tooling()
 //!     .execute_anonymous("System.debug('Hello from Apex');")
 //!     .await?;
 //!
 //! assert!(result.is_success());
+//! # Ok(())
+//! # }
 //! ```
 
 use crate::api::rest_operation::RestOperation;
@@ -102,7 +105,9 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::RestOperation as _;
     /// let result = client.tooling()
     ///     .execute_anonymous("System.debug('Hello');")
     ///     .await?;
@@ -114,6 +119,8 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     /// } else if result.is_runtime_error() {
     ///     println!("Runtime error: {}", result.exception_message.unwrap_or_default());
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn execute_anonymous(
         &self,

@@ -22,12 +22,16 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// # use force::api::cpq::GenerateDocumentRequest;
     /// let request = GenerateDocumentRequest::new("a0x000000000001AAA")
     ///     .with_template("a0z000000000001AAA")
     ///     .with_format("pdf");
     ///
     /// let result = client.cpq().generate_document(&request).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn generate_document(
         &self,

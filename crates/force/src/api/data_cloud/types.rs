@@ -7,10 +7,13 @@ use std::collections::HashMap;
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
 /// use force::api::data_cloud::SqlQueryRequest;
 ///
 /// let request = SqlQueryRequest::new("SELECT * FROM UnifiedProfile__dlm LIMIT 10");
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct SqlQueryRequest {

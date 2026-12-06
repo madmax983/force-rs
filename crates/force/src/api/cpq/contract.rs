@@ -22,11 +22,14 @@ impl<A: crate::auth::Authenticator> CpqHandler<A> {
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let amendment = client.cpq()
     ///     .amend_contract("800000000000001AAA")
     ///     .await?;
     /// println!("Amendment quote: {:?}", amendment.id);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn amend_contract(&self, contract_id: &str) -> Result<QuoteModel> {
         let model = serde_json::json!({"contractId": contract_id});
