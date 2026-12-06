@@ -1,14 +1,14 @@
 # force-sync
 
-`force-sync` is the Postgres-first sync engine for bidirectional Salesforce and Postgres convergence.
+Bidirectional Salesforce ↔ Postgres sync engine.
 
 ## Scope
 
-This crate owns the sync control plane: capture, planning, task leasing, apply routing, reconciliation, and recovery state. Postgres is the only v0.1 backend.
+Capture, planning, task leasing, apply routing, reconciliation and recovery. Postgres is the only backend in v0.1.
 
 ## Identity
 
-Canonical identity is `(tenant, object_name, external_id)`. Salesforce IDs and local database IDs are derived links, not primary identity.
+A record's identity is `(tenant, object_name, external_id)`. Salesforce IDs and local database IDs are links, not identity.
 
 ## Required Schema
 
@@ -26,28 +26,28 @@ Run the embedded migrations before using the crate:
 
 ## Outbox Contract
 
-Outbox rows must carry a raw, non-empty source cursor and a valid operation/tombstone pair. The current contract rejects:
+An outbox row needs a raw, non-empty source cursor and a valid operation/tombstone pair. Rejected:
 
 - empty tenant, object, or external ID
 - already-encoded cursors such as `postgres-lsn:...`
 - contradictory `op` / `tombstone` combinations
 
-Malformed rows are quarantined into `sync_dead_letter` and marked processed so one poison row does not wedge the batch.
+A malformed row goes to `sync_dead_letter` and is marked processed, so one bad row does not block the batch.
 
 ## Runtime Entry Points
 
-The runtime is explicit, not magical:
+You call each step:
 
 - `run_capture_postgres_once()`
 - `run_apply_once()`
 - `run_reconcile_once()`
 
-These are available through `SyncEngine` in [`src/runtime.rs`](src/runtime.rs).
+All three are on `SyncEngine` in [`src/runtime.rs`](src/runtime.rs).
 
 ## Durable Runtime (feature `durable`)
 
 The explicit runtime leaves scheduling, retries and crash recovery to you.
-The opt-in `durable` feature runs the same pipeline on
+The opt-in `durable` feature does them for you by running the same pipeline on
 [autumn-harvest](https://crates.io/crates/autumn-harvest), a Postgres-backed
 durable workflow engine. See [ADR-036](../../docs/adr/036-durable-sync-on-autumn-harvest.md).
 
@@ -91,8 +91,7 @@ What it does:
   event that can never be captured, such as a gap event or one for a record
   that force-sync never saw, goes to `sync_dead_letter`. Keepalives
   move the checkpoint too, so a quiet `Latest` stream resumes with no gap.
-  The
-  `force_sync_cdc_supervisor` schedule keeps every stream workflow running.
+  The `force_sync_cdc_supervisor` schedule keeps every stream workflow running.
 
 ```rust,ignore
 use std::sync::Arc;
@@ -133,9 +132,9 @@ same store with the durable lease owner.
 - a background supervisor hidden behind the explicit API (the `durable`
   feature is the opt-in supervisor)
 
-Warehouse delivery should consume from Postgres downstream.
+Warehouses should read from Postgres.
 
 ## Example
 
-See [`examples/postgres_to_salesforce.rs`](examples/postgres_to_salesforce.rs) for a compile-checked vertical slice,
-and [`examples/durable_sync.rs`](examples/durable_sync.rs) for the durable runtime.
+End to end: [`examples/postgres_to_salesforce.rs`](examples/postgres_to_salesforce.rs) (compile-checked).
+Durable runtime: [`examples/durable_sync.rs`](examples/durable_sync.rs).

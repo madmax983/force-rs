@@ -1,10 +1,8 @@
 # force-rs Operator's Guide
 
-Task-oriented documentation for running `force-rs` in production: installing and
-feature-gating the crate, selecting an auth flow, using each API surface, and
-operating, testing, and releasing against live Salesforce orgs. For architectural
-rationale see the [architecture overview](../../CLAUDE.md) and the
-[ADR index](../adr/README.md).
+How to install, authenticate, call each API surface, and operate, test and release
+`force-rs` against live Salesforce orgs. Design rationale is in the
+[architecture overview](../../CLAUDE.md) and the [ADR index](../adr/README.md).
 
 ## Contents
 
@@ -29,6 +27,8 @@ rationale see the [architecture overview](../../CLAUDE.md) and the
   - [Account Engagement](surfaces/account-engagement.md)
   - [SOAP](surfaces/soap.md)
   - [Agentforce](surfaces/agentforce.md)
+  - [API Catalog](surfaces/api-catalog.md)
+  - [Data utilities](surfaces/data-utility.md)
   - [Sibling crates](surfaces/sibling-crates.md)
 
 ### Operations
@@ -37,7 +37,7 @@ rationale see the [architecture overview](../../CLAUDE.md) and the
 - [04 — Live Contract Testing](04-live-contract-testing.md) — validating against real orgs.
 - [05 — Release and Versioning](05-release-and-versioning.md) — semver, feature stability, publishing.
 - [06 — Upgrading](06-upgrading.md) — breaking changes per release, with a before/after fix for each.
-- [07 — Troubleshooting](07-troubleshooting.md) — what first-run error messages mean and how to fix them.
+- [07 — Troubleshooting](07-troubleshooting.md) — first-run error messages and their fixes.
 
 ## See also
 

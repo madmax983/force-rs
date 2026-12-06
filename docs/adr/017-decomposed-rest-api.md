@@ -18,7 +18,7 @@ We have decomposed the REST API module into specialized sub-modules:
 8.  **`search`**: SOSL search execution.
 9.  **`soql`**: SOQL query builder utilities.
 
-We utilized the facade module pattern (`mod.rs`), where `crates/force/src/api/rest/mod.rs` exposes only the necessary public interfaces via `pub use`. Domain-specific endpoints are separated into their respective modules by utilizing localized `impl<A: Authenticator> RestHandler<A>` blocks, rather than relying on extension traits or a single massive `impl` block.
+A facade `crates/force/src/api/rest/mod.rs` re-exports only the public interface with `pub use`. Each endpoint group lives in its own module with its own `impl<A: Authenticator> RestHandler<A>` block, instead of extension traits or one large `impl` block.
 
 **Consequences:**
 ### Positive

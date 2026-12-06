@@ -2,16 +2,14 @@
 
 ## Install
 
-Add `force` to your `Cargo.toml`. The default feature is `rest`; enable additional
-API surfaces and auth flows explicitly.
+The default feature is `rest`. Enable other API surfaces and auth flows by name.
 
 ```toml
 [dependencies]
 force = { version = "0.6", features = ["rest", "bulk", "jwt"] }
 ```
 
-To opt out of the default REST surface, disable default features and select only
-what you need:
+To drop REST, disable default features:
 
 ```toml
 [dependencies]
@@ -20,8 +18,8 @@ force = { version = "0.6", default-features = false, features = ["tooling"] }
 
 ## Feature-flag matrix
 
-Every gate defined in `crates/force/Cargo.toml`. The "Pulls in" column lists the
-literal dependency edges from the `[features]` table.
+Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges from its
+`[features]` table.
 
 | Feature | Pulls in | Surface / capability |
 | --- | --- | --- |
@@ -66,48 +64,42 @@ full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
 all  = ["full", "schema", "data_utility", "composite_graph", "cpq"]
 ```
 
-- `full` is the common set: the standard API surfaces plus the `jwt` and
-  `auth_code` flows. It deliberately omits `schema`, `data_utility`,
-  `composite_graph`, and `cpq`.
-- `all` is `full` plus `schema`, `data_utility`, `composite_graph`, and `cpq`.
+- `full`: the standard surfaces plus the `jwt` and `auth_code` flows. It omits
+  `schema`, `data_utility`, `composite_graph` and `cpq`.
+- `all`: `full` plus those four.
 
-Note `username_password` and `mock` are in neither meta-feature; enable them
-explicitly.
+`username_password` and `mock` are in neither; enable them by name.
 
 ### Pub/Sub is not a `force` feature
 
-There is no `pub_sub` gate in `force`. The gRPC Pub/Sub API lives in the separate
-`force-pubsub` crate. See [sibling crates](surfaces/sibling-crates.md).
+Use the separate `force-pubsub` crate for the gRPC Pub/Sub API. See
+[sibling crates](surfaces/sibling-crates.md).
 
 ## MSRV
 
-Rust **1.92** (edition **2024**), set by `rust-version` in the workspace
-`Cargo.toml`. The `force-lake` crate raised the workspace MSRV to 1.92 (it depends
-on `iceberg` 0.9 / S3 Tables). Building only `force` still requires 1.92 because the
-workspace pins a single `rust-version`.
+Rust **1.92** (edition **2024**), from `rust-version` in the workspace `Cargo.toml`.
+`force-lake` set it (it depends on `iceberg` 0.9 / S3 Tables), and the workspace pins one
+`rust-version`, so building only `force` still needs 1.92.
 
 ## TLS / rustls
 
-`force` uses **rustls**, not OpenSSL. `reqwest` is configured workspace-wide with
+`force` uses **rustls**, not OpenSSL. The workspace sets `reqwest` to
 `default-features = false, features = ["rustls-tls", "json"]`, so there is no
-OpenSSL/native-tls dependency.
+OpenSSL or native-tls dependency.
 
 ### Crypto-provider interaction with `force-lake`
 
-rustls selects a process-wide default `CryptoProvider` (either `aws-lc-rs` or
-`ring`). A binary can end up linking **two** provider backends:
+If one binary links both `force` and `force-lake`, rustls **panics at runtime** on the
+first TLS handshake ("no process-level CryptoProvider available" / "multiple crypto
+providers"). rustls picks one process-wide `CryptoProvider` (`aws-lc-rs` or `ring`),
+and this combination can link **two**:
 
 - `force` links rustls via `reqwest`'s `rustls-tls` feature.
 - `force-lake` pulls the AWS S3 Tables / Iceberg tree
   (`iceberg-catalog-s3tables` → `reqsign`), which brings `ring` transitively
   (documented in the workspace `deny.toml`).
 
-When more than one crypto provider is compiled into the same binary, rustls cannot
-pick a process-wide default on its own and will **panic at runtime** on the first
-TLS handshake ("no process-level CryptoProvider available" / "multiple crypto
-providers"). If you link both `force` and `force-lake` (or otherwise pull two
-providers), install a default provider once at process startup before making any
-requests, e.g.:
+Fix: install a default provider once at startup, before any request:
 
 ```rust
 // Choose the provider your dependency tree actually compiles.
@@ -116,13 +108,12 @@ rustls::crypto::ring::default_provider()
     .expect("install rustls crypto provider");
 ```
 
-This detail depends on your resolved dependency graph. If you use only `force`
-(single provider), no manual installation is required. Inspect your `Cargo.lock`
-to confirm which providers are present before choosing one to install.
+With `force` alone (one provider) you do not need this. Check `Cargo.lock` for which
+providers you compile before choosing one.
 
 ## Quick start
 
-Client-credentials auth plus a typed SOQL query (mirrors
+Client-credentials auth and a typed SOQL query (same as
 `crates/force/examples/readme_quick_start.rs`):
 
 ```rust

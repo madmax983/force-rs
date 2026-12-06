@@ -1,14 +1,12 @@
 //! Salesforce Models API handler (Einstein LLM gateway).
 //!
-//! The Models API exposes Salesforce-hosted large language models for text
-//! generation, chat completion, and embeddings. Unlike the org data APIs, it
-//! targets the fixed host [`AI_PLATFORM_HOST`] (`https://api.salesforce.com`)
-//! with a version-less path (`/einstein/platform/v1/`), not the org
-//! `instance_url`.
+//! Text generation, chat and embeddings from Salesforce-hosted LLMs. Requests go
+//! to the fixed host [`AI_PLATFORM_HOST`] (`https://api.salesforce.com`) at the
+//! version-less path `/einstein/platform/v1/`, not the org `instance_url`.
 //!
 //! # Feature Flag
 //!
-//! This module requires the `models` feature flag:
+//! Requires the `models` feature:
 //! ```toml
 //! [dependencies]
 //! force = { version = "...", features = ["models"] }
@@ -16,11 +14,10 @@
 //!
 //! # Authentication
 //!
-//! The Models API reuses the org's standard OAuth 2.0 bearer token (for example
-//! the client-credentials flow). No token exchange is required. The backing
-//! OAuth client must be registered as an **External Client App** (not a classic
-//! connected app) with the Einstein/Models platform scopes enabled — the wire
-//! auth flow is otherwise identical to the other handlers.
+//! Uses the org's normal OAuth 2.0 bearer token (for example from client
+//! credentials), with no exchange. The OAuth client must be an **External
+//! Client App** (not a classic connected app) with the Einstein/Models platform
+//! scopes enabled.
 //!
 //! # Government Cloud
 //!

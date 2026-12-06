@@ -1,11 +1,8 @@
 # SOAP Partner API
 
-Available behind the `soap` feature gate; design in
-[ADR-032](../../adr/032-soap-api-design.md).
-
-Classic untyped SOAP **Partner** API: generic records (no per-org WSDL codegen), CRUD, query,
-search, describe, and utility calls. There is no SOAP `login()` — the handler reuses the client's
-existing OAuth token in the SOAP `SessionHeader`.
+The classic untyped SOAP **Partner** API: generic records (no per-org WSDL codegen), CRUD,
+query, search, describe and utility calls. There is no SOAP `login()`; the client's OAuth token
+goes in `SessionHeader`. Design: [ADR-032](../../adr/032-soap-api-design.md).
 
 ## Feature gate
 
@@ -14,8 +11,8 @@ existing OAuth token in the SOAP `SessionHeader`.
 force = { version = "*", features = ["soap"] }   # soap = ["dep:quick-xml"]
 ```
 
-`soap` is included in the `full` (and `all`) aggregate. XML is parsed with `quick-xml` 0.41
-(event-based, no serde-derive, rustls-only posture).
+`soap` is in `full` and `all`. XML is parsed with `quick-xml` 0.41 (event-based, no
+serde-derive).
 
 Endpoint: `{instance_url}/services/Soap/u/{version}` (the leading `v` is stripped, e.g. `v68.0`
 → `68.0`).
@@ -32,8 +29,8 @@ let soap = client.soap().with_client(None::<String>);
 
 ## Methods
 
-All return `force::error::Result<...>`. CRUD calls accept up to 200 records; results are
-positional (one per input, in order).
+All return `force::error::Result<...>`. CRUD calls take up to 200 records and return one result
+per input, in order.
 
 ### CRUD
 
@@ -73,9 +70,9 @@ When `QueryResult::done == false`, pass `QueryResult::query_locator` to `query_m
 
 ### Typed convenience layer
 
-Bridges serde structs ↔ the generic `SObject` field bag; delegates to the untyped calls. The
-Partner API returns every field as a **string** — target `T` fields should be `String` /
-`Option<String>` (or use `#[serde(deserialize_with = "…")]`).
+Converts between serde structs and `SObject`, then calls the untyped methods. The Partner API
+returns every field as a **string**, so make `T`'s fields `String` / `Option<String>` (or use
+`#[serde(deserialize_with = "…")]`).
 
 | Method | Returns |
 | --- | --- |
@@ -150,16 +147,13 @@ while !page.done {
 
 ## Error handling
 
-Two distinct failure channels:
-
-- **Whole-call faults → `Err(ForceError::Soap(SoapFault))`.** A transport-level SOAP fault
-  (malformed query, invalid session, XML parse failure) surfaces as `ForceError::Soap`.
-  `SoapFault` carries `fault_code`, `fault_string`, and optional `exception_code`; use
-  `fault.is_invalid_session()` to detect `INVALID_SESSION_ID`.
-- **Per-record failures are NOT errors.** A partially-failed `create`/`update`/`upsert`/`delete`
-  returns `Ok(Vec<...Result>)` on an HTTP 200; a failed row has `success == false` and a
-  populated `errors: Vec<SoapError>` (`status_code`, `message`, `fields`). Always inspect each
-  result, not just the outer `Result`.
+- **Whole-call faults → `Err(ForceError::Soap(SoapFault))`**: malformed query, invalid
+  session, XML parse failure. `SoapFault` has `fault_code`, `fault_string` and optional
+  `exception_code`; `fault.is_invalid_session()` detects `INVALID_SESSION_ID`.
+- **Per-record failures are NOT errors.** A partly failed `create`/`update`/`upsert`/`delete`
+  returns `Ok(Vec<...Result>)` on HTTP 200. A failed row has `success == false` and
+  `errors: Vec<SoapError>` (`status_code`, `message`, `fields`). Check every result, not just
+  the outer `Result`.
 
 ```rust
 match client.soap().create(&records).await {
@@ -181,12 +175,12 @@ match client.soap().create(&records).await {
 }
 ```
 
-An expired session surfaces as an HTTP 500 fault (not a 401), so the shared 401-refresh
-middleware never fires. The handler detects `INVALID_SESSION_ID`, force-refreshes the token, and
-retries **exactly once**; a second session fault returns `ForceError::Soap`.
+An expired session comes back as an HTTP 500 fault, not a 401, so the 401-refresh middleware
+does not fire. The handler detects `INVALID_SESSION_ID`, refreshes the token, and retries
+**exactly once**; a second session fault returns `ForceError::Soap`.
 
 ## Out of scope
 
-Nested relationship records / child subqueries (flat record model), `merge`, `convertLead`,
-`setPassword`, streaming `queryMore` ergonomics, and `LimitInfoHeader` surfacing are documented
-follow-ups. See [ADR-032](../../adr/032-soap-api-design.md).
+Planned follow-ups: nested relationship records and child subqueries (records are flat),
+`merge`, `convertLead`, `setPassword`, streaming `queryMore`, and `LimitInfoHeader`. See
+[ADR-032](../../adr/032-soap-api-design.md).

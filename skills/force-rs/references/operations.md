@@ -36,7 +36,9 @@ Defaults: `v68.0`, `Production`, 30 s, 3 retries. No `ClientConfig::builder()`.
   `TokenExpired`, `TokenRefreshFailed`, `InvalidToken`, `JwtCreationFailed`,
   `InvalidJwtConfig`.
 - `Http(HttpError)`: `RequestFailed`, `StatusError { status_code, message }`,
-  `RateLimitExceeded`, `Timeout`, `InvalidUrl`, `RequestBuildError`, `PayloadTooLarge`.
+  `RateLimitExceeded`, `Timeout`, `InvalidUrl`, `RequestBuildError`, `PayloadTooLarge`,
+  `ApiVersionRetired { api_version, message }` (410 on a version below v55; set a newer
+  `api_version`, check with `err.is_api_version_retired()`).
 - `Api(ApiError)`: `{ message, error_code, fields }` from the Salesforce error body.
 - `Config`, `Serialization`, `InvalidId`, `InvalidInput`, `Io`, `NotImplemented`.
 - Feature-gated: `GraphQL`, `Cpq`, `Soap`.

@@ -1,8 +1,7 @@
 # Upgrading
 
-Guide for upgrading between `force` releases: what breaks and the minimal
-before/after fix, so upgrading is a search-and-replace instead of an
-archaeology dig through [CHANGELOG.md](../../CHANGELOG.md).
+What breaks in each `force` release, with a before/after fix. The full change list is
+in [CHANGELOG.md](../../CHANGELOG.md).
 
 ## 0.5 → 0.6 (jiff, durable sync)
 
@@ -47,8 +46,8 @@ channel with no gap.
 
 ### 3. force-sync `durable` needs Rust 1.88+
 
-The new opt-in `durable` feature follows the autumn-harvest MSRV. Builds
-without it are unaffected.
+The opt-in `durable` feature inherits autumn-harvest's MSRV. Builds without it
+do not change.
 
 ## 0.4 → 0.5 (Winter '27, API v68.0)
 
@@ -75,20 +74,15 @@ See [ADR-035](../adr/035-winter-27-v68-adoption.md) and the CHANGELOG `Breaking`
 
 ## 0.3 → 0.4
 
-0.4.0 made three semver-breaking API-shape corrections, all found by live-org
-contract testing: the old shapes compiled but could not deserialize a real
-org's response. If your code accessed any of these three directly, upgrading
-breaks the build until you apply the matching fix below. It also raised the
-workspace's minimum supported Rust version, which is a separate, more common
-way this upgrade breaks a build.
+0.4.0 raised the MSRV and fixed three API shapes that compiled but could not
+deserialize a real org's response (found by live-contract tests). Code that uses
+any of the three fails to build until you apply its fix below.
 
 ### 0. Minimum supported Rust version: 1.85 → 1.92
 
-0.3.0's workspace built on Rust 1.85; 0.4.0 raised the floor to **1.92**
-(`crates/force/Cargo.toml` inherits `rust-version = "1.92"` from the
-workspace). If your toolchain is older, `cargo build`/`cargo check` fails
-immediately with an MSRV error naming `force`, before any of the API changes
-below are reached. Fix:
+0.4.0 needs Rust **1.92** (`crates/force/Cargo.toml` inherits
+`rust-version = "1.92"`). On an older toolchain, `cargo build` fails at once with an
+MSRV error naming `force`. Fix:
 
 ```
 rustup update stable
@@ -99,18 +93,18 @@ See [Release and Versioning: MSRV policy](05-release-and-versioning.md#msrv-poli
 
 ### 1. `OrgLimits` fields are now `Option`-wrapped
 
-Real orgs omit some limits from the response (not every edition returns
-`DailyBatchApexExecutions`, for example), so every named field on `OrgLimits`
-moved from a bare `LimitInfo` to `Option<LimitInfo>`.
+Every named field on `OrgLimits` changed from `LimitInfo` to `Option<LimitInfo>`,
+because orgs omit some limits (not every edition returns
+`DailyBatchApexExecutions`).
 
-Before (0.3), accessed directly:
+Before (0.3):
 
 ```rust,ignore
 let limits = client.rest().limits().await?;
 println!("{}/{}", limits.daily_api_requests.remaining, limits.daily_api_requests.max);
 ```
 
-After (0.4), the field must be unwrapped or matched:
+After (0.4), unwrap or match:
 
 <!-- onramp-fragment: upgrade_org_limits -->
 ```rust
@@ -122,18 +116,17 @@ if let Some(daily) = &limits.daily_api_requests {
 
 ### 2. `RecordDefaultsRepresentation.object_info` → `object_infos`
 
-The UI API's record-defaults payload actually returns a map of object infos
-(one per referenced object on the layout), not a single value. The field was
-renamed to its real, plural shape.
+The record-defaults payload returns a map with one object info per object on the
+layout, not a single value.
 
-Before (0.3), a single value:
+Before (0.3):
 
 ```rust,ignore
 let defaults = client.ui().create_defaults("Account").await?;
 let account_info = defaults.object_info;
 ```
 
-After (0.4), look up by API name in the map:
+After (0.4), look up by API name:
 
 <!-- onramp-fragment: upgrade_object_infos -->
 ```rust
@@ -143,17 +136,13 @@ let account_info = defaults.object_infos.get("Account");
 
 ### 3. GraphQL `query_raw` now returns `Err` on GraphQL errors
 
-Previously, a response carrying `errors` alongside null-filled `data` came
-back as `Ok(Value::Null)`-shaped data — the `?` operator never caught
-anything, and callers had to inspect the raw JSON themselves to notice a
-partial failure. `query_raw` is the one method this affects: it now surfaces
-a non-empty `errors` array as `Err(ForceError::GraphQL(_))`, instead of
-silently returning it. If you need to inspect partial success (both `data`
-and `errors` present) rather than treat any error as fatal, use
-`query_with_errors`, which returns the full envelope and never errors on
-your behalf.
+`query_raw` now returns a non-empty `errors` array as
+`Err(ForceError::GraphQL(_))`. In 0.3 it returned `Ok` with null-filled `data`, so
+`?` missed partial failures. To inspect partial success (both `data` and `errors`),
+use `query_with_errors`, which returns the full envelope and never errors on
+GraphQL errors.
 
-Before (0.3), a partial failure was silent:
+Before (0.3), the failure was silent:
 
 ```rust,ignore
 let data = client.graphql().query_raw(query, None).await?;
@@ -161,7 +150,7 @@ let data = client.graphql().query_raw(query, None).await?;
 // failed -- nothing above ever returned `Err`.
 ```
 
-After (0.4), the same `?` now catches it:
+After (0.4), `?` catches it:
 
 <!-- onramp-fragment: upgrade_query_raw -->
 ```rust

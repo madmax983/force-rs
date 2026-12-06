@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+#### `force`
+- `HttpError` has a new variant. Code that matches every `HttpError` variant without a wildcard must handle `ApiVersionRetired`, and code that checked `StatusError { status_code: 410, .. }` should match `ApiVersionRetired { .. }` or call `ForceError::is_api_version_retired()`.
+
 ### Added
+
+#### `force`
+- `HttpError::ApiVersionRetired { api_version, message }`: a request against a retired API version (HTTP 410 GONE) now returns this typed error instead of a generic `StatusError { status_code: 410, .. }`. It applies when the request URL (`/services/data/vNN.0/` or `/services/Soap/u/NN.0`) names a version below `ApiVersion::MIN_SUPPORTED`; a 410 at a supported version means a retired or removed resource and stays a `StatusError`, now with a fix hint. The message names the version, says to set a supported `api_version`, and links the [troubleshooting guide](docs/guide/07-troubleshooting.md). It is never retried. Salesforce makes v31.0–v40.0 unsupported in Summer '27. Also adds `ForceError::is_api_version_retired()` and `HttpError::status_code()`.
+
+#### Repository
 - Agent skill in [`skills/force-rs/`](skills/force-rs/SKILL.md) for coding agents that use force-rs. CI compiles each snippet and checks that it covers every feature and surface (`scripts/onramp/check_skill.py`).
 
 ## [0.6.0] - 2026-12-04

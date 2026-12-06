@@ -1,7 +1,7 @@
 # Files API
 
 Upload and download Salesforce Files (`ContentVersion`) and link them to records
-(`ContentDocumentLink`), without hand-rolling multipart requests.
+(`ContentDocumentLink`).
 
 - **Feature flag:** `files` (depends on `rest`)
 - **Accessor:** `client.files()` → `FilesHandler`
@@ -12,10 +12,9 @@ force = { version = "...", features = ["files"] }
 
 ## Methods
 
-`upload`, `download`, `link_to_record`. Bodies are capped at 100 MiB
-(`ContentVersion`) / 10 MiB (`ContentDocumentLink` response) and held in memory —
-this is not a chunked/streaming transfer; see [ADR-004](../../adr/004-feature-gates.md)
-for the feature-gate rationale.
+`upload`, `download`, `link_to_record`. Bodies are held in memory, not streamed, and
+capped at 100 MiB (`ContentVersion`) / 10 MiB (`ContentDocumentLink` response).
+Feature-gate rationale: [ADR-004](../../adr/004-feature-gates.md).
 
 ```rust
 // Upload a new ContentVersion

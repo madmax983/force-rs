@@ -1,12 +1,11 @@
 # Documentation Index
 
-This directory contains the operator's guide, architecture records, operational runbooks, and governance policies for `force-rs`.
+Guide, architecture records, runbooks and governance policies for `force-rs`.
 
 ## Guide
 
-- [`guide/README.md`](guide/README.md): Operator's Guide — install and feature-gate the
-  crate, choose an auth flow, use each API surface, and operate/test/release against
-  live Salesforce orgs. Start here for task-oriented "how do I..." questions.
+- [`guide/README.md`](guide/README.md): Operator's Guide. Start here for "how do I" questions:
+  install, features, auth flows, each API surface, and operating, testing and releasing.
 
 ## Agent skill
 

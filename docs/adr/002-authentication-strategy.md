@@ -22,7 +22,6 @@ We need an authentication architecture that:
 - Is testable and mockable
 - Follows async Rust best practices
 
-How should we design the authentication layer to meet these requirements?
 
 ## Decision Drivers
 
@@ -113,7 +112,7 @@ pub struct ForceClient {
 
 **Chosen: Option 2 - Trait-Based Authenticator with Static Dispatch**
 
-We will use a trait-based design with generic `ForceClient<Auth>` where `Auth: Authenticator`. This provides compile-time safety and zero-cost abstractions.
+Use a trait-based design: generic `ForceClient<Auth>` where `Auth: Authenticator`, for compile-time safety at zero runtime cost.
 
 ### Core Trait Design
 
@@ -466,7 +465,7 @@ async fn test_token_caching() {
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Implementation of `Authenticator` trait with TDD
 2. `ClientCredentials` and `JwtBearer` implementations
 3. `TokenManager` with caching tests

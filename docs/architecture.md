@@ -1,6 +1,6 @@
 # Architecture Documentation
 
-This document describes the high-level architecture of the Force SDK.
+Diagrams of the `force` crate's structure and main flows.
 
 ## C4 Context Diagram
 
@@ -18,7 +18,7 @@ C4Context
 
 ## C4 Component Diagram
 
-The following diagram illustrates the internal module structure and dependencies. The `Session` module acts as the shared state holder.
+Modules and their dependencies. `Session` holds the shared state.
 
 ```mermaid
 C4Component
@@ -44,7 +44,7 @@ C4Component
 
 ## Class Diagram
 
-The core library uses a `Session` struct pattern for shared state and thread safety.
+Handlers share state through a thread-safe `Session` struct.
 
 ```mermaid
 classDiagram
@@ -74,7 +74,7 @@ classDiagram
 
 ## Sequence Diagram: Token Storage
 
-The following sequence diagram illustrates how the Client interacts with the Session and TokenManager to retrieve and persist authentication tokens.
+How the client gets and stores tokens through `Session` and `TokenManager`.
 
 ```mermaid
 sequenceDiagram
@@ -108,7 +108,7 @@ sequenceDiagram
 
 ## C4 Component Diagram: Bulk API & Smart Ingest
 
-The Bulk API module includes a high-level utility `SmartIngest` that orchestrates the complex lifecycle of bulk jobs.
+`SmartIngest` runs the whole bulk job lifecycle for you.
 
 ```mermaid
 C4Component
@@ -130,7 +130,7 @@ C4Component
 
 ## Sequence Diagram: Smart Ingest Lifecycle
 
-The following sequence diagram illustrates the `SmartIngest::execute_stream` workflow, handling chunking, uploading, and polling.
+`SmartIngest::execute_stream`: chunking, upload and polling.
 
 ```mermaid
 sequenceDiagram
@@ -172,7 +172,7 @@ sequenceDiagram
 
 ## C4 Component Diagram: HTTP Layer
 
-The HTTP layer is decomposed into specialized modules for execution, retry logic, and observability.
+The HTTP layer is split into execution, retry and observability modules.
 
 ```mermaid
 C4Component
@@ -192,7 +192,7 @@ C4Component
 
 ## C4 Component Diagram: REST API Module
 
-The REST API layer is decomposed into specialized sub-modules for specific Salesforce API operations, united by a common handler.
+The REST API is split into one sub-module per operation group behind one handler.
 
 ```mermaid
 C4Component

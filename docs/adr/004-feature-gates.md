@@ -110,7 +110,7 @@ force-soap/
 
 **Chosen: Option 2 - Fine-Grained Feature Flags**
 
-We will use Cargo features to gate API surfaces and heavy dependencies. The `rest` feature is default, all others are opt-in.
+Cargo features gate API surfaces and heavy dependencies. `rest` is the default; everything else is opt-in.
 
 ### Feature Structure
 
@@ -448,7 +448,7 @@ async fn test_rest_to_bulk_workflow() {
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Compile time benchmarks (default vs full vs all)
 2. Binary size measurements
 3. CI matrix tests covering key combinations
