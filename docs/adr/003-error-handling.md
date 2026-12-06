@@ -21,7 +21,6 @@ force-rs will encounter errors from multiple sources:
 - **Serialization** - JSON parsing, type conversion
 - **Configuration** - Invalid URLs, malformed API versions
 
-How should we structure our error types to handle these diverse failure modes?
 
 ## Decision Drivers
 
@@ -111,7 +110,7 @@ pub type Result<T> = anyhow::Result<T>;
 
 **Chosen: Option 2 - Hierarchical Error Types with thiserror**
 
-We will create a layered error hierarchy where each module defines its own error type, and they compose into a top-level `ForceError`.
+Each module defines its own error type, and they compose into a top-level `ForceError`.
 
 ### Error Hierarchy
 
@@ -461,7 +460,7 @@ impl From<url::ParseError> for ConfigError {
 
 ✅ **Type safety** - Callers can match on specific error types
 ✅ **Error context** - Rich information about what went wrong
-✅ **Composability** - `?` operator works seamlessly
+✅ **Composability** - `?` works across layers
 ✅ **Debuggability** - Clear error messages with structured data
 ✅ **No unwrap** - Compile-time enforcement via lints
 ✅ **Standard pattern** - Follows Rust error handling best practices
@@ -520,7 +519,7 @@ mod tests {
 
 ## Validation
 
-This decision will be validated through:
+Validated by:
 1. Implementation with TDD (error cases first)
 2. Ergonomics of `?` operator in real code
 3. Clarity of error messages in integration tests

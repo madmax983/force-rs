@@ -1,9 +1,8 @@
 # CPQ API
 
-Typed Salesforce CPQ (Configure-Price-Quote) client: quote lifecycle, product
-configuration, document generation, and contract amendment. Requests are
-dispatched through the CPQ **ServiceRouter** (a double-serialized JSON
-envelope) over Apex REST — so **CPQ layers on the `apex_rest` feature**.
+Typed Salesforce CPQ (Configure-Price-Quote): quotes, product configuration, documents
+and contract amendments. Calls go through the CPQ **ServiceRouter** (a
+double-serialized JSON envelope) over Apex REST, so **`cpq` turns on `apex_rest`**.
 
 - **Feature flag:** `cpq` (depends on `apex_rest`)
 - **Accessor:** `client.cpq()` → `CpqHandler`

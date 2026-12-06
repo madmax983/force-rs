@@ -1,9 +1,8 @@
 # GraphQL API
 
-Unified query interface over `/services/data/vXX.0/graphql`: request specific
-fields, traverse relationships, and query multiple objects in a single POST.
-Handler wraps a custom deserialization pipeline that surfaces GraphQL errors as
-`Result` failures (or lets you inspect partial success).
+Specific fields, relationships and several objects in one POST to
+`/services/data/vXX.0/graphql`. GraphQL errors come back as `Err`, or you can
+inspect partial success.
 
 - **Feature flag:** `graphql`
 - **Accessor:** `client.graphql()` → `GraphqlHandler`

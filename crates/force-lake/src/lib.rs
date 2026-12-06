@@ -1,19 +1,15 @@
 //! One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink.
 //!
-//! `force-lake` periodically snapshots Salesforce objects into Apache Iceberg
-//! tables (targeting Amazon S3 Tables) for analytics. It is a *sink*, not a sync
-//! engine: data flows one way, Salesforce → lake, and the lake is never read back
-//! to drive Salesforce.
+//! Snapshots Salesforce objects into Apache Iceberg tables on Amazon S3 Tables.
+//! Data flows one way, Salesforce → lake; the lake never writes back.
 //!
 //! # Scope
 //!
-//! * **Snapshot, not CDC.** The first cut materializes a full snapshot per object
-//!   via the Bulk API. Change-data-capture ingestion (via `force-pubsub`) is a
-//!   documented follow-up and shares no backfill path with the snapshot flow.
-//! * **Append / full-partition overwrite only.** iceberg-rust does not yet offer
-//!   native row-level deletes from Rust, so this sink appends data files (and, for
-//!   period-scoped refreshes, overwrites whole partitions). Row-level
-//!   upsert / `MERGE` is deferred to a documented Athena-`MERGE` path.
+//! * **Snapshot, not CDC.** Each run takes a full snapshot of an object with the
+//!   Bulk API. CDC ingestion via `force-pubsub` is a planned follow-up.
+//! * **Append or full-partition overwrite only.** iceberg-rust has no row-level
+//!   deletes yet, so the sink appends data files, and overwrites whole partitions
+//!   for period-scoped refreshes. Row-level upsert (Athena `MERGE`) is deferred.
 //!
 //! # Pipeline
 //!
@@ -22,9 +18,8 @@
 //!          → Parquet bytes → LakeCatalog::commit_snapshot
 //! ```
 //!
-//! The canonical Salesforce → Iceberg type mapping lives in the `force` crate
-//! ([`force::schema::generate_iceberg_schema`]); this crate consumes it and adds
-//! the Arrow / Parquet / catalog machinery.
+//! The type mapping is [`force::schema::generate_iceberg_schema`]; this crate
+//! adds Arrow, Parquet and the catalog.
 //!
 //! # Example
 //!

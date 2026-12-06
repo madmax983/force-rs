@@ -1,25 +1,18 @@
 # Live Contract Testing
 
-Operator guide for provisioning and running the tiered live-contract test suite
-against real Salesforce, Pardot, and Marketing Cloud tenants.
-
-See [ADR-033](../adr/033-live-contract-test-harness.md) for the design rationale
-and safety guarantees, and the harness README at
-`crates/force/tests/README.md`.
+How to provision and run the live-contract tests against real Salesforce, Pardot and
+Marketing Cloud tenants. Design: [ADR-033](../adr/033-live-contract-test-harness.md).
+Harness README: `crates/force/tests/README.md`.
 
 ## Overview
 
-Every live test is marked `#[ignore]`, so the default `cargo test` stays fully
-hermetic — no network, no credentials required. Live tests are opt-in via
-`-- --ignored`.
+Live tests are `#[ignore]`, so plain `cargo test` needs no network or credentials.
+Run them with `-- --ignored`.
 
-Live tests **skip cleanly**: when a tier's credentials are absent, the test
-prints a standardized `SKIP <test>: <missing var>` line, returns `Ok(())`, and
-counts as green. A run with no secrets passes with every live test skipped, so
-partial-credential CI runs are meaningful rather than red.
+A test whose tier credentials are missing prints `SKIP <test>: <missing var>` and
+passes. A run with some secrets missing stays green and tests what it can.
 
-Each test is also `#[cfg(feature = …)]` for its surface; the full matrix runs
-under `--all-features`.
+Each test is also `#[cfg(feature = …)]` for its surface; `--all-features` runs all.
 
 ## Binaries
 
@@ -36,8 +29,7 @@ under `--all-features`.
 
 ### `live_salesforce` and `live_core` (core org)
 
-Both need one core credential set (see [Credential resolution](#credential-resolution-order)
-below) plus the shared config var.
+Both need one core credential set (see [Credential resolution](#credential-resolution-order)).
 
 | Env var | Required | Notes |
 | --- | --- | --- |
@@ -54,8 +46,8 @@ Optional `live_core` external-id upsert path (skips when any is unset):
 
 ### `live_special` (specialized surfaces)
 
-Each surface requires the core creds **and** its own gate var. Surfaces whose
-gate var is unset skip individually.
+Each surface needs the core creds **and** its own gate var; without the gate var it
+skips.
 
 | Surface | Required | Optional |
 | --- | --- | --- |
@@ -68,8 +60,8 @@ gate var is unset skip individually.
 
 ### `live_soap` (SOAP Partner API)
 
-Reuses the core creds and OAuth token (placed in `SessionHeader`); no extra gate
-var. Requires `--features soap`. See [ADR-032](../adr/032-soap-api-design.md).
+Uses the core creds; the OAuth token goes in `SessionHeader`. No gate var. Needs
+`--features soap`. See [ADR-032](../adr/032-soap-api-design.md).
 
 ### `live_account_engagement` (Pardot v5)
 
@@ -91,9 +83,9 @@ var. Requires `--features soap`. See [ADR-032](../adr/032-soap-api-design.md).
 
 ## Credential resolution order
 
-`live_core`, `live_special`, `live_soap`, and `live_account_engagement` share one
-loader (`crates/force/tests/common/mod.rs`) that mirrors `live_salesforce.rs`. It tries
-each mechanism in order and uses the first fully-configured one:
+`live_core`, `live_special`, `live_soap` and `live_account_engagement` share one
+loader (`crates/force/tests/common/mod.rs`, same order as `live_salesforce.rs`). It uses
+the first mechanism whose variables are all set:
 
 1. **JWT Bearer** (feature `jwt`) — `SF_JWT_CLIENT_ID`, `SF_JWT_USERNAME`,
    `SF_JWT_PRIVATE_KEY_PATH`, optional `SF_JWT_LOGIN_URL`.
@@ -110,7 +102,7 @@ Shared across all mechanisms: `SF_API_VERSION` (default `v62.0`).
 
 ### Salesforce org / Connected App (JWT — recommended)
 
-JWT Bearer is the primary, renewable flow used by the nightly workflow.
+The nightly workflow uses JWT Bearer.
 
 1. Create (or reuse) a Connected App in the target org with OAuth enabled.
 2. Generate an X.509 cert / RSA key pair; upload the certificate to the
@@ -128,7 +120,7 @@ JWT Bearer is the primary, renewable flow used by the nightly workflow.
 
 ### Salesforce org / Connected App (Client Credentials)
 
-For server-to-server without a subject user.
+
 
 1. In the Connected App, enable the **Client Credentials Flow** and assign a
    run-as integration user.
@@ -152,8 +144,8 @@ Set the core creds plus the surface's gate var(s):
 
 ### Pardot business unit (Account Engagement)
 
-1. Ensure Account Engagement (Pardot) is provisioned and the running user has
-   access to the target business unit.
+1. Provision Account Engagement (Pardot) and give the running user access to the
+   business unit.
 2. Grant the `pardot_api` OAuth scope on the Connected App used for core auth.
 3. Find the business unit id (Setup → Account Engagement → Business Unit Setup;
    a `0Uv…` id).
@@ -193,11 +185,11 @@ cargo test -p force-marketingcloud --test live_marketingcloud -- --ignored --tes
 cargo test -p force --all-features --test live_core -- --ignored --test-threads=1 --nocapture
 ```
 
-Run live binaries with `--test-threads=1` so mutating tests do not interleave.
+Use `--test-threads=1` so mutating tests do not interleave.
 
 ## Nightly workflow
 
-`.github/workflows/live-contract.yml` runs the suite on a schedule and on demand:
+`.github/workflows/live-contract.yml`:
 
 - **Triggers**: `schedule` cron `0 4 * * *` (04:00 UTC nightly) and
   `workflow_dispatch` (manual).
@@ -215,22 +207,20 @@ Run live binaries with `--test-threads=1` so mutating tests do not interleave.
   5. `force` `--test live_account_engagement`
   6. `force-marketingcloud` `--test live_marketingcloud`
   7. `force-pubsub` `--test live_salesforce_pubsub`
-- **Config**: `SF_API_VERSION` defaults to `v62.0`; all secrets/vars are wired
-  from `secrets`/`vars`. No secret values are hardcoded; unset tiers skip.
+- **Config**: `SF_API_VERSION` defaults to `v62.0`. Values come from `secrets` and
+  `vars`; none are hardcoded. Unset tiers skip.
 
 ## Safety guarantees
 
 - **Prefixed records** — every record created by a mutating test carries the
   `force-rs-live-test` prefix (`LIVE_TEST_PREFIX`) in its `LastName`/`Name`.
-- **Best-effort cleanup always runs** — mutating tests capture the created id,
-  run the body so assertion failures surface as returned errors (via
-  `anyhow::ensure!`, never a panic that would skip teardown), then best-effort
-  `delete` before propagating any error.
-- **Only test-created records are deleted** — no destructive operation touches
-  pre-existing org data.
-- **Read-only smokes** for surfaces that cannot mutate safely: bulk uses a
-  read-only query stream, and Account Engagement and Marketing Cloud only
-  list/read.
+- **Cleanup always runs** — assertions use `anyhow::ensure!`, which returns an error
+  instead of panicking, so the test still deletes the record it created before it
+  returns the error.
+- **Only test-created records are deleted** — no destructive call touches existing
+  org data.
+- **Read-only smokes** where mutation is unsafe: bulk runs a query stream, and
+  Account Engagement and Marketing Cloud only list and read.
 
 ## See also
 

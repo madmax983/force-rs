@@ -1,21 +1,21 @@
 # Account Engagement (Pardot) API v5
 
-Typed access to the Account Engagement (formerly Pardot) v5 object model: prospects, lists,
-list memberships, campaigns, custom fields, forms, and emails.
+Typed Account Engagement (formerly Pardot) v5: prospects, lists, list memberships,
+campaigns, custom fields, forms and emails.
 
 - **Feature flag:** `account_engagement`
 - **Handler accessor:** `client.account_engagement(business_unit_id)` → `AccountEngagementHandler`
 
 ## Important differences from the core APIs
 
-- **Separate host.** Requests do *not* go to the org `instance_url`. They target
-  `https://pi.pardot.com` (production/training) or `https://pi.demo.pardot.com`
-  (sandbox/demo), derived from the client `Environment`. Override with `.with_host(...)`.
-- **Business-unit header is required.** The `0Uv…` business unit id you pass to
-  `account_engagement(...)` is sent on every request as the `Pardot-Business-Unit-Id`
-  header. The connected app must also carry the `pardot_api` OAuth scope.
-- **`fields` is mandatory.** Query/read endpoints return no object data unless you pass a
-  `fields` list (comma-separated). This is the single most common cause of "empty" responses.
+- **Separate host.** Requests do *not* go to the org `instance_url`. The client
+  `Environment` picks `https://pi.pardot.com` (production/training) or
+  `https://pi.demo.pardot.com` (sandbox/demo). Override with `.with_host(...)`.
+- **Business-unit header is required.** The `0Uv…` id you pass to
+  `account_engagement(...)` goes on every request as `Pardot-Business-Unit-Id`. The
+  connected app also needs the `pardot_api` OAuth scope.
+- **`fields` is mandatory.** Without a comma-separated `fields` list, query and read
+  endpoints return no object data. This is the most common cause of "empty" responses.
 - **Integer IDs.** v5 object IDs are integers, not the 15/18-char Salesforce IDs.
 
 ## Example
@@ -41,13 +41,13 @@ pagination envelope. On the follow-up page, pass only `fields` + `nextPageToken`
 fields are absent on the final page.
 
 Prospects have full CRUD (`query_prospects`, `get_prospect`, `create_prospect`,
-`update_prospect`, `delete_prospect`); lists, list memberships, campaigns, custom fields,
-forms, and emails each expose their own typed methods (see their modules).
+`update_prospect`, `delete_prospect`). The other objects have typed methods in their own
+modules.
 
 ## Escape hatch
 
-For objects not yet modeled, use the raw helpers (path relative to `/api/v5/`, BU header
-applied automatically):
+For objects not modeled yet, use the raw helpers. Paths are relative to `/api/v5/`, and
+the BU header is added for you:
 
 ```rust
 let visits = ae.get_raw("objects/visits", Some(&[("fields", "id,prospectId")])).await?;

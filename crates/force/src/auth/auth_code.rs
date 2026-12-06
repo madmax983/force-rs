@@ -1,20 +1,15 @@
 //! OAuth 2.0 Authorization Code Flow with PKCE.
 //!
-//! This module implements the OAuth 2.0 Authorization Code grant type extended
-//! with Proof Key for Code Exchange (PKCE, [RFC 7636]). Salesforce recommends
-//! this flow — combined with PKCE — as the replacement for the deprecated
-//! user-agent and username-password flows for interactive (browser-based)
-//! clients.
+//! The Authorization Code grant with Proof Key for Code Exchange (PKCE,
+//! [RFC 7636]). Salesforce recommends it for interactive (browser-based)
+//! clients, in place of the deprecated user-agent and username-password flows.
 //!
-//! # Requirements
-//!
-//! This module requires the `auth_code` feature flag to be enabled.
+//! Requires the `auth_code` feature.
 //!
 //! # A Non-Headless Flow
 //!
 //! Unlike [`ClientCredentials`](crate::auth::ClientCredentials) or JWT Bearer,
-//! the Authorization Code flow **cannot complete without a user interaction**.
-//! The library therefore splits the work into three stages:
+//! this flow **needs a person to log in**, so it runs in three stages:
 //!
 //! 1. **Generate** a [`PkceChallenge`] and build an authorization URL with
 //!    [`AuthorizeUrlBuilder`]. Redirect the user's browser there.
@@ -24,10 +19,9 @@
 //!    tokens by constructing an [`AuthorizationCode`] authenticator and calling
 //!    [`Authenticator::authenticate`](crate::auth::Authenticator::authenticate).
 //!
-//! After the initial exchange the authenticator stores the returned
-//! `refresh_token` and transparently rotates it on
-//! [`Authenticator::refresh`](crate::auth::Authenticator::refresh), exactly like
-//! the username-password authenticator.
+//! The authenticator then stores the `refresh_token` and rotates it on
+//! [`Authenticator::refresh`](crate::auth::Authenticator::refresh), like the
+//! username-password authenticator.
 //!
 //! # PKCE
 //!

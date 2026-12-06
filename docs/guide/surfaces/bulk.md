@@ -1,9 +1,8 @@
 # Bulk API 2.0
 
-High-volume ingest and query over `/services/data/vXX.0/jobs/`. The handler
-manages the full job lifecycle for you — create job, upload CSV, close, poll to
-completion — and streams query results back. Use it for thousands to millions of
-records where the REST API would burn call limits.
+Ingest and query thousands to millions of records over `/services/data/vXX.0/jobs/`
+without spending REST call limits. The handler creates the job, uploads CSV, closes
+and polls it, and streams query results.
 
 - **Feature flag:** `bulk` (pulls in `dep:csv` for CSV encode/decode)
 - **Accessor:** `client.bulk()` → `BulkHandler`
@@ -51,7 +50,7 @@ let refresh = client
 
 ## Query (streaming)
 
-`query::<T>` polls the query job, then hands back a stream of typed records:
+`query::<T>` polls the job, then returns a stream of typed records:
 
 ```rust
 use futures::StreamExt;
@@ -66,8 +65,8 @@ while let Some(row) = stream.next().await {
 }
 ```
 
-Lower-level job control is available too: `update_job`, `delete_job`,
-`query_results`, `delete_query_job`, plus `BulkPollPolicy` to tune polling.
+Lower-level control: `update_job`, `delete_job`, `query_results`, `delete_query_job`,
+and `BulkPollPolicy` for polling.
 
 ## See also
 

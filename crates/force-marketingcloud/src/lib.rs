@@ -8,12 +8,10 @@
 #![allow(clippy::similar_names)]
 //! Salesforce Marketing Cloud Engagement REST API client.
 //!
-//! `force-marketingcloud` is a standalone, REST-first client for the Salesforce
-//! Marketing Cloud Engagement (formerly ExactTarget) platform. It is intentionally
-//! decoupled from the core `force` crate: Marketing Cloud uses a wholly separate
-//! authentication model (per-tenant auth subdomain, Installed-Package JSON client
-//! credentials, ~20-minute tokens with no refresh token, and business-unit/MID
-//! tenancy), so it does not share the core client's session or auth types.
+//! For Marketing Cloud Engagement (formerly ExactTarget). It does not depend on
+//! `force`, because Marketing Cloud auth is different: per-tenant auth
+//! subdomain, Installed-Package JSON client credentials, ~20-minute tokens with
+//! no refresh token, and business-unit (MID) tenancy.
 //!
 //! # Quick start
 //!

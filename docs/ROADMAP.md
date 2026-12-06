@@ -1,11 +1,8 @@
 # force-rs Roadmap
 
-This page tracks what is still to build across the `force-rs` workspace. What
-already shipped is summarised below and recorded in detail in
-[CHANGELOG.md](../CHANGELOG.md). Each `force` API surface has a usage page in
-[guide/surfaces/](guide/surfaces/README.md). Design specs for unbuilt work live
-in [vantage/](vantage/README.md), and the reasoning behind each decision lives
-in [adr/](adr/README.md).
+What is left to build in the `force-rs` workspace, after a summary of what shipped.
+Details: [CHANGELOG.md](../CHANGELOG.md). Usage: [guide/surfaces/](guide/surfaces/README.md).
+Specs for unbuilt work: [vantage/](vantage/README.md). Decisions: [adr/](adr/README.md).
 
 Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 
@@ -46,8 +43,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 
 ## Next
 
-Ranked by proposed priority. The order is a proposal for review; reorder it
-as priorities change.
+Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|

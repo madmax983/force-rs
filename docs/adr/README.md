@@ -1,32 +1,10 @@
 # Architecture Decision Records (ADRs)
 
-This directory contains Architecture Decision Records (ADRs) for force-rs. ADRs document significant architectural and design decisions made during the development of the project.
-
-## What is an ADR?
-
-An Architecture Decision Record (ADR) captures a single architectural decision and its context. Each ADR describes:
-- The context and problem statement
-- The decision drivers and constraints
-- Options considered
-- The chosen decision and rationale
-- Consequences (positive, negative, neutral)
-- Related decisions
+Each ADR records one design decision for force-rs: the problem, the options, the choice and why, and the consequences.
 
 ## Format
 
-ADRs follow this structure:
-1. **Title** - Decision number and descriptive name
-2. **Status** - Proposed, Accepted, Deprecated, Superseded
-3. **Date** - When the decision was made
-4. **Deciders** - Who made the decision
-5. **Context** - Problem statement and background
-6. **Decision Drivers** - Constraints and requirements
-7. **Considered Options** - Alternatives evaluated
-8. **Decision Outcome** - What was chosen and why
-9. **Consequences** - Positive/negative/neutral impacts
-10. **Validation** - How success will be measured
-11. **Related Decisions** - Links to other ADRs
-12. **References** - External documentation
+Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Decision Drivers**, **Considered Options**, **Decision Outcome**, **Consequences**, **Validation**, **Related Decisions**, **References**.
 
 ## Index
 
@@ -71,19 +49,6 @@ ADRs follow this structure:
 | [037](037-cdc-sparse-change-events.md) | Sparse Salesforce change events in force-sync capture | Accepted | 2026-10-31 |
 | [038](038-jiff-date-time.md) | jiff for date and time, replacing chrono | Accepted | 2026-11-30 |
 
-## Decision Process
-
-When making significant architectural decisions:
-
-1. **Identify the decision** - What needs to be decided?
-2. **Research options** - What are the alternatives?
-3. **Evaluate tradeoffs** - Pros/cons of each option
-4. **Make decision** - Choose and document rationale
-5. **Create ADR** - Document in this directory
-6. **Review** - Get team feedback
-7. **Accept** - Mark as accepted and implement
-8. **Validate** - Verify assumptions through implementation
-
 ## Relationships Between ADRs
 
 ```mermaid
@@ -124,66 +89,24 @@ graph TD
 
 ## Key Decisions Summary
 
-### ADR-001: Workspace Structure
-- **Decision**: Use Cargo workspace with single `force` library crate in `crates/force/`
-- **Rationale**: Ready for future expansion while keeping initial complexity low
-- **Impact**: Clear module boundaries, workspace-level lints
-
-### ADR-002: Authentication Strategy
-- **Decision**: Trait-based `Authenticator` with generic `ForceClient<Auth>`
-- **Rationale**: Compile-time auth safety, zero-cost abstraction, extensible
-- **Impact**: Can't create unauthenticated clients, type-safe auth flows
-
-### ADR-003: Error Handling
-- **Decision**: Hierarchical error types with `thiserror`
-- **Rationale**: Type-safe error handling, clear error context for callers
-- **Impact**: Users can match on specific errors, `?` operator works seamlessly
-
-### ADR-004: Feature Gates
-- **Decision**: Fine-grained features for API surfaces (default: `rest`)
-- **Rationale**: Zero-cost abstraction, only compile what's needed
-- **Impact**: Fast compile times, small binaries, opt-in dependencies
-
-### ADR-005: Compile-Time Auth Safety
-- **Decision**: Phantom type state pattern for builder
-- **Rationale**: Prevent unauthenticated clients at compile time
-- **Impact**: `ForceClientBuilder<State>` with type transitions, zero runtime cost
-
-### ADR-006: Handler Pattern
-- **Decision**: Lightweight handler objects for API operations (`client.rest()`, `client.bulk()`)
-- **Rationale**: Clear namespacing, feature isolation, organized documentation
-- **Impact**: Slightly longer calls but better organization and discoverability
-
-### ADR-007: REST API Design
-- **Decision**: Hybrid approach with both dynamic (`query()`) and typed (`query_typed<T>()`) methods
-- **Rationale**: Flexibility for dynamic queries, type safety when needed, zero-cost abstraction
-- **Impact**: Two query patterns to learn, but clear upgrade path from dynamic to typed
-
-### ADR-008: Bulk API Design
-- **Decision**: Use typestate pattern for job lifecycle and feature gates
-- **Rationale**: Compile-time safety for complex job states, optional bloat
-- **Impact**: Safe but verbose API, smaller binaries for non-bulk users
-
-### ADR-009: Decouple Storage from Core
-- **Decision**: Move persistence logic to a dedicated crate/boundary
-- **Rationale**: Resolve circular dependencies and improve build times
-- **Impact**: Modular architecture but increased complexity
-
-### ADR-033: Tiered, Env-Gated Live-Contract Test Harness
-- **Decision**: Add sibling live-test binaries (`live_core`, `live_special`, `live_account_engagement`, and the MC crate's `live_marketingcloud`) plus a shared `tests/common/mod.rs`, leaving `live_salesforce.rs` untouched
-- **Rationale**: Broader live coverage with per-surface env tiers, skip-not-fail, and a single credential contract, without editing the contention-prone existing file
-- **Impact**: More live coverage and clean partial-credential CI runs, at the cost of a duplicated auth loader between the two harnesses
+- **ADR-001: Workspace Structure.** Use Cargo workspace with single `force` library crate in `crates/force/`. Why: ready for future expansion while keeping initial complexity low. Impact: clear module boundaries, workspace-level lints.
+- **ADR-002: Authentication Strategy.** Trait-based `Authenticator` with generic `ForceClient<Auth>`. Why: compile-time auth safety, zero-cost abstraction, extensible. Impact: can't create unauthenticated clients, type-safe auth flows.
+- **ADR-003: Error Handling.** Hierarchical error types with `thiserror`. Why: type-safe error handling, clear error context for callers. Impact: users can match on specific errors, `?` operator works seamlessly.
+- **ADR-004: Feature Gates.** Fine-grained features for API surfaces (default: `rest`). Why: zero-cost abstraction, only compile what's needed. Impact: fast compile times, small binaries, opt-in dependencies.
+- **ADR-005: Compile-Time Auth Safety.** Phantom type state pattern for builder. Why: prevent unauthenticated clients at compile time. Impact: `ForceClientBuilder<State>` with type transitions, zero runtime cost.
+- **ADR-006: Handler Pattern.** Lightweight handler objects for API operations (`client.rest()`, `client.bulk()`). Why: clear namespacing, feature isolation, organized documentation. Impact: slightly longer calls but better organization and discoverability.
+- **ADR-007: REST API Design.** Hybrid approach with both dynamic (`query()`) and typed (`query_typed<T>()`) methods. Why: flexibility for dynamic queries, type safety when needed, zero-cost abstraction. Impact: two query patterns to learn, but clear upgrade path from dynamic to typed.
+- **ADR-008: Bulk API Design.** Use typestate pattern for job lifecycle and feature gates. Why: compile-time safety for complex job states, optional bloat. Impact: safe but verbose API, smaller binaries for non-bulk users.
+- **ADR-009: Decouple Storage from Core (superseded by ADR-015).** Move persistence logic to a dedicated crate/boundary. Why: resolve circular dependencies and improve build times. Impact: modular architecture but increased complexity.
+- **ADR-033: Tiered, Env-Gated Live-Contract Test Harness.** Add sibling live-test binaries (`live_core`, `live_special`, `live_account_engagement`, and the MC crate's `live_marketingcloud`) plus a shared `tests/common/mod.rs`, leaving `live_salesforce.rs` untouched. Why: broader live coverage with per-surface env tiers, skip-not-fail, and a single credential contract, without editing the contention-prone existing file. Impact: more live coverage and clean partial-credential CI runs, at the cost of a duplicated auth loader between the two harnesses.
 
 ## Contributing ADRs
 
-When adding a new ADR:
-
-1. Use the next sequential number (e.g., `005-title.md`)
-2. Follow the standard ADR template
-3. Include mermaid diagrams for architecture
-4. Link related ADRs bidirectionally
-5. Update this README index
-6. Get team review before marking as "Accepted"
+1. Take the next number (for example `039-title.md`) and follow the format above.
+2. Add mermaid diagrams for architecture.
+3. Link related ADRs both ways.
+4. Add the ADR to the index above.
+5. Get a review before marking it Accepted.
 
 ## Status Meanings
 
