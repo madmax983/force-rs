@@ -43,6 +43,7 @@ MAPPING: dict[str, str] = {
     "consent-portability-api.md": "consent",
     "data-cloud-api.md": "data_cloud",
     "soap-api.md": "soap",
+    "metadata-api.md": "metadata",
     # Verified against crates/force/src/data/data_faker.rs: generate_mock_record()
     # matches data-faker.md's acceptance criteria (createable/auto_number/
     # calculated field handling, picklist defaults) exactly -- a full

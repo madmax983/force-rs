@@ -54,6 +54,9 @@ pub mod soap;
 #[cfg(feature = "api_catalog")]
 pub mod api_catalog;
 
+#[cfg(feature = "metadata")]
+pub mod metadata;
+
 pub(crate) mod query_stream;
 pub(crate) mod rest_operation;
 pub(crate) mod soql;

@@ -30,7 +30,6 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 
 ## Metadata and Tooling
 
-- [`metadata-api.md`](metadata-api.md): Metadata API deployment and retrieval operations.
 - [`query-plan-analyzer.md`](query-plan-analyzer.md): configurable relative-cost threshold for the shipped `analyze_query_plan` (narrowed — see the status banner in that file).
 
 ## Content and Files

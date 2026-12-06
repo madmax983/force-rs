@@ -59,6 +59,12 @@ pub enum ForceError {
     #[cfg(feature = "soap")]
     #[error("SOAP fault: {0}")]
     Soap(#[from] crate::api::soap::SoapFault),
+
+    /// Metadata API job failures: failed deploy or retrieve, or a polling
+    /// timeout (feature-gated).
+    #[cfg(feature = "metadata")]
+    #[error("Metadata API: {0}")]
+    Metadata(#[from] crate::api::metadata::MetadataError),
 }
 
 /// Troubleshooting page linked from hinted error messages.

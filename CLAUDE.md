@@ -111,13 +111,14 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `analytics` - Reports & Dashboards REST API (report runs/instances/describe, dashboard results/refresh/status)
 - `soap` - Classic SOAP Partner API (untyped generic CRUD/query/search/describe over `/services/Soap/u/`, OAuth token in `SessionHeader`)
 - `api_catalog` - API Catalog MCP server registry (`/api-catalog/mcp-servers`, v68.0+)
+- `metadata` - Metadata API (deploy/retrieve zips over `/services/Soap/m/`, status polling, zip helpers; depends on `soap`)
 - `jwt` - JWT Bearer authentication flow
 - `auth_code` - OAuth 2.0 Authorization Code + PKCE flow (interactive/browser-based clients)
 - `saml_bearer` - OAuth 2.0 SAML Bearer Assertion flow (exchange an IdP-signed SAML assertion, RFC 7522)
 - `username_password` - Username-password flow (deprecated by Salesforce, feature-gated as speed bump)
 - `mock` - Testing utilities (wiremock-backed test doubles)
 - `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog)
-- `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq)
+- `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq + metadata)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
 
@@ -310,6 +311,12 @@ crates/force/src/
     │   ├── describe.rs    # describe_sobject/describe_sobjects/describe_global
     │   ├── typed.rs       # serde bridge: *_typed::<T> (query/retrieve/create/update/upsert)
     │   └── misc.rs        # get_user_info/get_server_timestamp
+    ├── metadata/          # Feature: metadata (Metadata API, /services/Soap/m/)
+    │   ├── mod.rs         # MetadataHandler: deploy/retrieve/status/cancel + poll + *_and_wait
+    │   ├── types.rs       # AsyncProcessId, DeployOptions, RetrieveRequest, DeployResult, RetrieveResult
+    │   ├── wire.rs        # Metadata SOAP envelopes + response parsers
+    │   ├── error.rs       # MetadataError (DeployFailed/RetrieveFailed/Timeout)
+    │   └── zip.rs         # zip_dir/zip_entries/read_entries/unzip_to_dir with limits
     └── ...                # Other API surfaces
 ```
 
@@ -658,6 +665,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing chrono
 - [ADR-039](docs/adr/039-data-cloud-query-connect.md) - Data Cloud Query Connect (`ssot/query-sql`)
 - [ADR-040](docs/adr/040-saml-bearer-flow.md) - SAML Bearer Assertion Flow
+- [ADR-041](docs/adr/041-metadata-api-design.md) - Metadata API Design
 
 ## Contributing
 
