@@ -1,0 +1,193 @@
+# One snippet for each surface
+
+Each block assumes `client` is a built `ForceClient` and the surface's feature is on.
+
+## Files (`files`)
+
+```rust
+let version_id = client.files().upload("Invoice", "invoice.pdf", file_bytes).await?;
+let bytes = client.files().download(&version_id).await?;
+client.files().link_to_record(&content_document_id, &account_id).await?;
+```
+
+## Tooling (`tooling`)
+
+```rust
+use force::api::RestOperation;
+
+let tooling = client.tooling();
+let classes = tooling.query::<serde_json::Value>("SELECT Id, Name FROM ApexClass").await?;
+let exec = tooling.execute_anonymous("System.debug('hi');").await?;
+if !exec.is_success() { /* is_compile_error() or is_runtime_error() */ }
+```
+
+## Bulk 2.0 (`bulk`)
+
+```rust
+use futures::StreamExt;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Row {
+    #[serde(rename = "Name")]
+    name: String,
+}
+
+let job = client.bulk().insert("Account", &[Row { name: "Acme".into() }]).await?;
+if job.number_records_failed.unwrap_or(0) > 0 { /* fetch failed rows */ }
+
+let stream = client.bulk().query::<Row>("SELECT Name FROM Account").await?.into_stream();
+let mut stream = std::pin::pin!(stream);
+while let Some(row) = stream.next().await {
+    let row = row?;
+}
+```
+
+## Composite (`composite`, `composite_graph`)
+
+```rust
+let response = client.composite()
+    .batch()
+    .get("Account", "001000000000001AAA")?
+    .post("Contact", json!({ "LastName": "Doe" }))?
+    .execute()
+    .await?;
+if response.has_errors { /* check each response.results[i].status_code */ }
+
+let graph = client.composite().graph(); // sObject nodes only, max 500
+```
+
+## UI (`ui`)
+
+```rust
+let account = client.ui().get_record("001000000000001AAA", Some(&["Account.Name", "Account.Industry"])).await?;
+```
+
+## GraphQL (`graphql`)
+
+```rust
+use force::api::graphql::GraphqlRequest;
+
+let request = GraphqlRequest::new("query { uiapi { query { Account(first: 5) { edges { node { Id } } } } } }");
+let data: serde_json::Value = client.graphql().query(&request).await?;
+```
+
+## Data Cloud (`data_cloud`)
+
+Build the client with `.with_data_cloud(DataCloudConfig::default())` (see auth.md).
+
+```rust
+let result = client.data_cloud()?.query_sql("SELECT Id FROM UnifiedProfile__dlm LIMIT 10").await?;
+for record in &result.data { /* ... */ }
+```
+
+## Apex REST (`apex_rest`)
+
+```rust
+// POST /services/apexrest/MyNamespace/MyEndpoint
+let out: serde_json::Value = client.apex_rest().post("MyNamespace/MyEndpoint", &json!({})).await?;
+let raw = client.apex_rest().post_raw("MyService/action", &json!({})).await?;
+```
+
+## CPQ (`cpq`)
+
+```rust
+let cpq = client.cpq();
+let quote = cpq.read_quote("a0x000000000001AAA").await?;
+let calculated = cpq.calculate_quote(&quote).await?;
+let saved = cpq.save_quote(&calculated).await?;
+```
+
+## Consent (`consent`)
+
+```rust
+use force::api::consent::ConsentValue;
+
+let result = client.consent().read_consent("email", &["001xx000003GYk1"]).await?;
+for (id, record) in &result {
+    let ok = record.proceed.get("email") == Some(&ConsentValue::Yes);
+}
+```
+
+## Analytics (`analytics`)
+
+```rust
+let results = client.analytics().run_report("00O3000000B5Yn2", true).await?;
+let total = &results.fact_map["T!T"].aggregates[0].label;
+let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).await?;
+```
+
+## Account Engagement (`account_engagement`)
+
+```rust
+let ae = client.account_engagement("0Uv000000000001AAA"); // business unit id
+let page = ae.query_prospects("id,email", &[("limit", "50")]).await?; // fields required
+let one = ae.get_prospect("42", "id,email,score").await?; // integer ids
+```
+
+## SOAP (`soap`)
+
+```rust
+let results = client.soap().create(&records).await?;
+for r in results {
+    if !r.success { /* r.errors has status_code, message, fields */ }
+}
+```
+
+## API Catalog (`api_catalog`)
+
+```rust
+use force::api::api_catalog::{McpServerAuthorizationInput, McpServerCreateInput};
+
+let input = McpServerCreateInput::external("weather", "https://mcp.example.com/mcp")
+    .with_authorization(McpServerAuthorizationInput::no_auth());
+let created = client.api_catalog().create_mcp_server(&input).await?;
+```
+
+## Agentforce (`models`, `agent_api`)
+
+```rust
+use force::api::agent_api::SessionEndReason;
+use force::api::models::{GenerateTextRequest, ModelName};
+
+let reply = client.models()
+    .generate_text(ModelName::DEFAULT_GPT4_OMNI, &GenerateTextRequest::new("Name 3 donuts"))
+    .await?;
+
+let agents = client.agents();
+let session = agents.start_session_default("0XxHr000000ysOSKAY").await?;
+let answer = agents.send_text(&session.session_id, 1, "Reset my password").await?;
+agents.end_session(&session.session_id, SessionEndReason::UserRequest).await?;
+```
+
+## Schema (`schema`)
+
+```rust
+use force::api::RestOperation;
+
+let describe = client.rest().describe("Account").await?;
+let rust_src = force::schema::generate_rust_struct(&describe);
+```
+
+## Data utility (`data_utility`)
+
+```rust
+use force::api::RestOperation;
+
+let describe = client.rest().describe("Account").await?;
+let fake = force::data::generate_mock_record(&describe); // fix reference fields before insert
+```
+
+## Pub/Sub (`force-pubsub` crate)
+
+```rust
+use futures::StreamExt;
+use force_pubsub::{PubSubConfig, PubSubEvent, PubSubHandler, ReplayPreset};
+
+let handler = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;
+let mut stream = handler.subscribe("/data/AccountChangeEvent", ReplayPreset::Latest).await?;
+while let Some(item) = stream.next().await {
+    if let Ok(PubSubEvent::Event(msg)) = item {
+        println!("{}", msg.event_id);
+    }
+}
+```

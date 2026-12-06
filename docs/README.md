@@ -7,6 +7,10 @@ Guide, architecture records, runbooks and governance policies for `force-rs`.
 - [`guide/README.md`](guide/README.md): Operator's Guide. Start here for "how do I" questions:
   install, features, auth flows, each API surface, and operating, testing and releasing.
 
+## Agent skill
+
+- [`../skills/force-rs/SKILL.md`](../skills/force-rs/SKILL.md): skill that teaches coding agents to use force-rs
+
 ## Roadmap
 
 - [`ROADMAP.md`](ROADMAP.md): what shipped, what's next (ranked), and what is not planned

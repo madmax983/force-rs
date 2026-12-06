@@ -87,6 +87,9 @@ jobs:
       - name: Compile every surface-guide rust fence against the workspace crate
         run: python3 scripts/onramp/compile_surface_fragments.py
 
+      - name: Check the agent skill (skills/force-rs) compiles and covers every surface
+        run: python3 scripts/onramp/check_skill.py
+
       - name: Check every Markdown rust fence has a harness (or a documented exemption)
         run: python3 scripts/onramp/compile_doc_fences.py audit
 
