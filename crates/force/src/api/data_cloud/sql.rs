@@ -184,7 +184,7 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
     ) -> Result<SqlQueryResult> {
         let first = self.submit_sql_query(request, options).await?;
         let query_id = first.status.query_id.clone();
-        let metadata = first.metadata;
+        let mut metadata = first.metadata;
         let mut data = first.data;
         let status = self
             .wait_for_sql_query(first.status, options, policy)
@@ -192,16 +192,23 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
 
         let row_limit = policy.row_limit.max(1);
         let mut offset = data.len() as u64;
-        let mut returned = offset;
+        // `None` until a page with rows has been seen: a submission that
+        // returned no rows must not stop paging before the first read.
+        let mut returned = (offset > 0).then_some(offset);
         loop {
             match next_page(offset, returned, status.row_count, policy.max_rows) {
                 Ok(PageStep::Done) => break,
                 Ok(PageStep::Fetch(at)) => {
+                    let omit_schema = !metadata.is_empty();
                     let page = self
-                        .sql_query_rows(&query_id, at, row_limit, true, options)
+                        .sql_query_rows(&query_id, at, row_limit, omit_schema, options)
                         .await?;
-                    returned = page.data.len() as u64;
-                    offset = offset.saturating_add(returned);
+                    if metadata.is_empty() {
+                        metadata = page.metadata;
+                    }
+                    let n = page.data.len() as u64;
+                    returned = Some(n);
+                    offset = offset.saturating_add(n);
                     data.extend(page.data);
                 }
                 Err(e) => return Err(page_error(&query_id, e)),
@@ -412,6 +419,106 @@ mod tests {
         assert_eq!(ns, vec![0, 1, 2, 3, 4]);
         assert_eq!(result.records()[4].get("n"), Some(&json!(4)));
         assert!(result.status.is_complete());
+    }
+
+    /// Regression: a submission that returns no rows (still running) must
+    /// still read the rows once the query completes, and fetch the schema.
+    #[tokio::test]
+    async fn execute_sql_reads_first_page_when_submission_has_no_rows() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BASE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "returnedRows": 0,
+                "status": status("Running", 0, 0.0)
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(status("Finished", 3, 1.0)))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "0"))
+            .and(query_param_is_missing("omitSchema"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "metadata": [{"name": "n", "type": "bigint"}],
+                "data": [[0], [1]]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "2"))
+            .and(query_param("omitSchema", "true"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [[2]]})))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = dc_client(&server).await;
+        let dc = client.data_cloud().must();
+        let result = dc
+            .execute_sql_with(
+                &QuerySqlRequest::new("SELECT n FROM T"),
+                &QuerySqlOptions::default(),
+                fast_policy(),
+            )
+            .await
+            .must();
+        assert_eq!(result.data.len(), 3);
+        assert_eq!(result.metadata[0].name, "n");
+    }
+
+    /// Regression: a completed status without `rowCount` and an empty
+    /// submission still triggers one read instead of silently returning empty.
+    #[tokio::test]
+    async fn execute_sql_reads_once_when_row_count_unknown() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BASE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": {"queryId": "q1", "completionStatus": "Running"}
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"queryId": "q1", "completionStatus": "Finished"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "metadata": [{"name": "n"}],
+                "data": [[7]]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = dc_client(&server).await;
+        let dc = client.data_cloud().must();
+        let result = dc.execute_sql("SELECT n FROM T").await.must();
+        assert_eq!(result.data, vec![vec![json!(7)]]);
     }
 
     #[tokio::test]
