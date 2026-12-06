@@ -76,8 +76,8 @@ The changes that affect `force-rs`:
 ## Follow-ups (out of scope)
 
 - Full DPoP support (proof signing, nonce retry).
-- Data Cloud Query Connect API (`ssot/query-sql` with status and row paging).
-  `query_sql` still uses the legacy `ssot/query` path.
+- ~~Data Cloud Query Connect API (`ssot/query-sql` with status and row paging).
+  `query_sql` still uses the legacy `ssot/query` path.~~ Done after v0.6.0, see ADR-039.
 - Prompt Template generations, Invocable Actions, Agentforce Testing API,
   Named Credentials, Agent Data Libraries, hosted MCP client.
 - ~~A typed error for HTTP 410 (retired API version). v31.0–v40.0 become

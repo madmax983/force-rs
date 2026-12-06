@@ -98,7 +98,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `schema` - Iceberg schema generation (`generate_iceberg_schema`, depends on `rest`)
 - `ui` - UI API (layout-aware records, metadata, list views, favorites)
 - `graphql` - GraphQL API (queries, mutations, variables)
-- `data_cloud` - Data Cloud REST Connect API (SQL queries, two-step token exchange)
+- `data_cloud` - Data Cloud REST Connect API (Query Connect SQL with status and row paging, two-step token exchange)
 - `apex_rest` - Generic Apex REST API (custom `/services/apexrest/` endpoints)
 - `cpq` - Salesforce CPQ API (quote lifecycle, product config, documents, amendments)
 - `consent` - Consent & Portability API (GDPR/CCPA consent checks, data export)
@@ -252,7 +252,9 @@ crates/force/src/
     ├── data_cloud/        # Feature: data_cloud
     │   ├── mod.rs         # DataCloudHandler + URL resolution (ssot/) + HTTP helpers
     │   ├── types.rs       # SqlQueryRequest, DataCloudRecord, ColumnMetadata
-    │   └── query.rs       # SQL query endpoint (query_sql)
+    │   ├── query_connect.rs # Query Connect types, CompletionStatus, SqlQueryPolicy, paging plan
+    │   ├── sql.rs         # execute_sql(_with), submit/status/rows/cancel (ssot/query-sql)
+    │   └── query.rs       # Legacy ssot/query endpoint (query_sql, deprecated)
     ├── apex_rest/         # Feature: apex_rest
     │   └── mod.rs         # ApexRestHandler + resolve_apex_rest_url + HTTP methods
     ├── cpq/               # Feature: cpq (depends on apex_rest)
@@ -650,6 +652,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md) - Durable force-sync on autumn-harvest
 - [ADR-037](docs/adr/037-cdc-sparse-change-events.md) - Sparse Salesforce change events in force-sync capture
 - [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing chrono
+- [ADR-039](docs/adr/039-data-cloud-query-connect.md) - Data Cloud Query Connect (`ssot/query-sql`)
 
 ## Contributing
 

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### `force`
 - `HttpError::ApiVersionRetired { api_version, message }`: a request against a retired API version (HTTP 410 GONE) now returns this typed error instead of a generic `StatusError { status_code: 410, .. }`. It applies when the request URL (`/services/data/vNN.0/` or `/services/Soap/u/NN.0`) names a version below `ApiVersion::MIN_SUPPORTED`; a 410 at a supported version means a retired or removed resource and stays a `StatusError`, now with a fix hint. The message names the version, says to set a supported `api_version`, and links the [troubleshooting guide](docs/guide/07-troubleshooting.md). It is never retried. Salesforce makes v31.0–v40.0 unsupported in Summer '27. Also adds `ForceError::is_api_version_retired()` and `HttpError::status_code()`.
+- Data Cloud Query Connect API (`ssot/query-sql`), see [ADR-039](docs/adr/039-data-cloud-query-connect.md). `DataCloudHandler::execute_sql` submits a query, long-polls its status until it is complete and reads every row page; `execute_sql_with` takes bind parameters (`SqlParameter`), a data space and workload name (`QuerySqlOptions`) and limits (`SqlQueryPolicy`: wait, timeout with cancel, page size, `max_rows`). `submit_sql_query`, `sql_query_status`, `sql_query_rows` and `cancel_sql_query` expose each step. `SqlQueryResult::records()` returns column-name maps like the legacy result.
 
 #### Repository
 - Agent skill in [`skills/force-rs/`](skills/force-rs/SKILL.md) for coding agents that use force-rs. CI compiles each snippet and checks that it covers every feature and surface (`scripts/onramp/check_skill.py`).
@@ -26,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every rustdoc example is compiled: the 104 `ignore` fences are now `no_run` doctests (one on a crate-private function became `text`), and doc tests run on every PR. Fixing them corrected examples that called methods that do not exist (`BulkHandler::wait_for_query_job`, `JwtBearerFlow::builder`) or used private module paths.
 - Every Rust block in the Markdown docs is compiled or has a written exemption (`scripts/onramp/compile_doc_fences.py`). This fixed stale examples in `crates/force/examples/README.md` and the `force-pubsub` and `force-sync` READMEs.
 - The nightly live-contract run also runs the read-only examples in `crates/force/examples/`.
+
+### Deprecated
+
+#### `force`
+- `DataCloudHandler::query_sql`, which calls the legacy `ssot/query` endpoint. Use `execute_sql` and `SqlQueryResult::records()`.
 
 ## [0.6.0] - 2026-12-04
 

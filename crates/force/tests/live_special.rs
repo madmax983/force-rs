@@ -40,7 +40,9 @@ async fn live_special_data_cloud_query() -> anyhow::Result<()> {
         .await?;
 
     let dc = client.data_cloud()?;
-    let _ = dc.query_sql("SELECT 1").await?;
+    let result = dc.execute_sql("SELECT 1").await?;
+    assert!(result.status.is_complete());
+    assert_eq!(result.data.len(), 1, "SELECT 1 returns one row");
     Ok(())
 }
 

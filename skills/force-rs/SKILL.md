@@ -110,7 +110,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
 | UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
 | GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. |
-| Data Cloud | `data_cloud` | `client.data_cloud()?` | Needs `.with_data_cloud(..)` on the builder. Returns `Result`. |
+| Data Cloud | `data_cloud` | `client.data_cloud()?` | Needs `.with_data_cloud(..)` on the builder. Returns `Result`. SQL: `execute_sql` (Query Connect); `query_sql` is deprecated. |
 | Apex REST | `apex_rest` | `client.apex_rest()` | Paths are relative to `/services/apexrest/`. |
 | CPQ | `cpq` | `client.cpq()` | Read, then calculate, then save. Pass the whole model back. |
 | Consent | `consent` | `client.consent()` | Results are keyed by record id. |
