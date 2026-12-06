@@ -44,7 +44,7 @@ impl Node {
     }
 
     /// Parses the first direct child with the given name as a boolean.
-    fn child_bool(&self, name: &str) -> Option<bool> {
+    pub fn child_bool(&self, name: &str) -> Option<bool> {
         self.child_text(name).and_then(|t| match t.as_str() {
             "true" => Some(true),
             "false" => Some(false),
@@ -53,12 +53,12 @@ impl Node {
     }
 
     /// Parses the first direct child with the given name as an `i64`.
-    fn child_i64(&self, name: &str) -> Option<i64> {
+    pub fn child_i64(&self, name: &str) -> Option<i64> {
         self.child_text(name).and_then(|t| t.parse().ok())
     }
 
     /// Iterates over direct children with the given local name.
-    fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Self> {
+    pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Self> {
         self.children.iter().filter(move |c| c.name == name)
     }
 

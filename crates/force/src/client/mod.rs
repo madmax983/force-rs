@@ -195,6 +195,15 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     }
 
     handler_accessor! {
+        /// Creates a Metadata API handler for this client.
+        ///
+        /// Deploys and retrieves metadata zip files over
+        /// `/services/Soap/m/{version}`, with status polling.
+        #[cfg(feature = "metadata")]
+        pub fn metadata -> crate::api::metadata::MetadataHandler<A>
+    }
+
+    handler_accessor! {
         /// Creates an API Catalog handler for this client (v68.0+).
         ///
         /// Manages the MCP server registry under

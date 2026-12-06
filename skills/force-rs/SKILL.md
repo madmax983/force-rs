@@ -118,6 +118,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Account Engagement | `account_engagement` | `client.account_engagement(bu_id)` | Pardot host, not the org. `fields` is required. Ids are integers. |
 | SOAP | `soap` | `client.soap()` | Per-record failures are `Ok` with `success == false`. |
 | API Catalog | `api_catalog` | `client.api_catalog()` | v68.0+. |
+| Metadata | `metadata` | `client.metadata()` | Deploy and retrieve are async: use `*_and_wait`. A failed deploy is `ForceError::Metadata(DeployFailed)`. |
 | Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |
 | Agent API | `agent_api` | `client.agents()` | Same host and app rule. Increase the sequence id by 1 for each message. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. |

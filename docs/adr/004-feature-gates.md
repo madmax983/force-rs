@@ -289,6 +289,7 @@ impl<Auth: Authenticator> ForceClient<Auth> {
 | `jwt` | jsonwebtoken | +200 KB | +5s |
 | `pub_sub` | tonic, prost, apache-avro | +3 MB | +45s |
 | `soap` | quick-xml | +150 KB | +4s |
+| `metadata` | zip (deflate only), plus `soap` | not measured | not measured |
 | `full` | csv, jsonwebtoken | +250 KB | +7s |
 | `all` | All of the above | +3.5 MB | +55s |
 

@@ -146,6 +146,16 @@ let input = McpServerCreateInput::external("weather", "https://mcp.example.com/m
 let created = client.api_catalog().create_mcp_server(&input).await?;
 ```
 
+## Metadata (`metadata`)
+
+```rust
+use force::api::metadata::{DeployOptions, MetadataPollPolicy, zip};
+
+let package = zip::zip_dir("src/")?; // package.xml at the root
+let options = DeployOptions { check_only: Some(true), ..DeployOptions::default() };
+let result = client.metadata().deploy_and_wait(&package, &options, MetadataPollPolicy::default()).await?;
+```
+
 ## Agentforce (`models`, `agent_api`)
 
 ```rust

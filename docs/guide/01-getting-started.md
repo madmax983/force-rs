@@ -50,6 +50,7 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `analytics` | — | Reports & Dashboards REST API. |
 | `soap` | `dep:quick-xml` | Classic SOAP Partner API: CRUD, query/search, describe (see [ADR-032](../adr/032-soap-api-design.md)). |
 | `api_catalog` | — | API Catalog MCP server registry (v68.0+, see [ADR-035](../adr/035-winter-27-v68-adoption.md)). |
+| `metadata` | `soap`, `dep:zip` | Metadata API: deploy and retrieve zips with status polling (see [ADR-041](../adr/041-metadata-api-design.md)). |
 | `full` | see below | Common set of surfaces + auth flows. |
 | `all` | `full` + extras | Everything, including specialized/heavier surfaces. |
 
@@ -62,12 +63,12 @@ full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
         "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
         "agent_api", "account_engagement", "analytics", "soap",
         "api_catalog"]
-all  = ["full", "schema", "data_utility", "composite_graph", "cpq"]
+all  = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 ```
 
 - `full`: the standard surfaces plus the `jwt`, `auth_code` and `saml_bearer` flows. It omits
-  `schema`, `data_utility`, `composite_graph` and `cpq`.
-- `all`: `full` plus those four.
+  `schema`, `data_utility`, `composite_graph`, `cpq` and `metadata`.
+- `all`: `full` plus those five.
 
 `username_password` and `mock` are in neither; enable them by name.
 
