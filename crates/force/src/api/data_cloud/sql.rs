@@ -231,20 +231,19 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
     ) -> Result<SqlQueryStatus> {
         let started = Instant::now();
         while !status.is_complete() {
-            let elapsed = started.elapsed();
-            if elapsed >= policy.timeout {
-                // Best effort: free server resources before giving up.
-                let _ = self.cancel_sql_query(&status.query_id, options).await;
-                return Err(HttpError::Timeout {
-                    timeout_seconds: policy.timeout.as_secs(),
-                }
-                .into());
+            let remaining = policy.timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Err(self.give_up(&status.query_id, options, policy).await);
             }
-            let wait = policy.wait_time.min(policy.timeout.saturating_sub(elapsed));
+            let wait = policy.wait_time.min(remaining);
             let call_started = Instant::now();
-            status = self
-                .sql_query_status(&status.query_id, Some(wait), options)
-                .await?;
+            // `waitTimeMs` bounds the server's long poll, not the request:
+            // bound the call itself by the deadline too.
+            let call = self.sql_query_status(&status.query_id, Some(wait), options);
+            status = match tokio::time::timeout(remaining, call).await {
+                Ok(result) => result?,
+                Err(_) => return Err(self.give_up(&status.query_id, options, policy).await),
+            };
             let took = call_started.elapsed();
             if !status.is_complete() && took < policy.poll_interval {
                 // Never sleep past the deadline.
@@ -253,6 +252,21 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
             }
         }
         Ok(status)
+    }
+
+    /// Cancels the query (best effort, to free server resources) and returns
+    /// the timeout error.
+    async fn give_up(
+        &self,
+        query_id: &str,
+        options: &QuerySqlOptions,
+        policy: SqlQueryPolicy,
+    ) -> ForceError {
+        let _ = self.cancel_sql_query(query_id, options).await;
+        HttpError::Timeout {
+            timeout_seconds: policy.timeout.as_secs(),
+        }
+        .into()
     }
 }
 
@@ -598,6 +612,60 @@ mod tests {
         );
         assert!(
             started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// Regression: a slow status response cannot outlast the policy timeout.
+    #[tokio::test]
+    async fn execute_sql_bounds_a_slow_status_call_by_the_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BASE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": status("Running", 0, 0.0)
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(status("Finished", 0, 1.0))
+                    .set_delay(Duration::from_secs(3)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path(format!("{BASE}/q1")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = dc_client(&server).await;
+        let dc = client.data_cloud().must();
+        let policy = SqlQueryPolicy {
+            timeout: Duration::from_millis(100),
+            ..fast_policy()
+        };
+        let started = std::time::Instant::now();
+        let err = dc
+            .execute_sql_with(
+                &QuerySqlRequest::new("SELECT 1"),
+                &QuerySqlOptions::default(),
+                policy,
+            )
+            .await
+            .err()
+            .must();
+        assert!(
+            matches!(err, ForceError::Http(HttpError::Timeout { .. })),
+            "got {err:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
             "{:?}",
             started.elapsed()
         );
