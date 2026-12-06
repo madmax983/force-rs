@@ -49,6 +49,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [037](037-cdc-sparse-change-events.md) | Sparse Salesforce change events in force-sync capture | Accepted | 2026-10-31 |
 | [038](038-jiff-date-time.md) | jiff for date and time, replacing chrono | Accepted | 2026-11-30 |
 | [039](039-data-cloud-query-connect.md) | Data Cloud Query Connect (`ssot/query-sql`) | Accepted | 2026-12-06 |
+| [040](040-saml-bearer-flow.md) | SAML bearer assertion flow | Accepted | 2026-12-06 |
 
 ## Relationships Between ADRs
 

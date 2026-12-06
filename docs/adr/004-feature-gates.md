@@ -25,7 +25,7 @@ The Salesforce Platform offers 15+ distinct API surfaces, each with unique depen
 | UI API | None | Pre-built UI components |
 | SOAP API | quick-xml | Legacy integrations |
 | JWT Auth | jsonwebtoken | Service account auth |
-| SAML Auth | jsonwebtoken | SSO auth |
+| SAML Auth | None (`saml_bearer`, uses `base64`) | SSO auth (see ADR-040) |
 
 **Problem:** Most applications only use 2-3 API surfaces. Forcing all dependencies increases compile time, binary size, and attack surface.
 

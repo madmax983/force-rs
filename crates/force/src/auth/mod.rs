@@ -5,6 +5,7 @@
 //!
 //! - Client Credentials (machine-to-machine)
 //! - JWT Bearer (server-to-server with certificates)
+//! - SAML Bearer Assertion (exchange an IdP-signed SAML assertion)
 //! - Authorization Code + PKCE (interactive/browser-based clients)
 //! - Username-Password (legacy, not recommended)
 //! - Refresh Token (session extension)
@@ -12,6 +13,7 @@
 //! # Features
 //!
 //! - `jwt`: Enables JWT bearer token flow (requires `jsonwebtoken` dependency)
+//! - `saml_bearer`: Enables the SAML 2.0 bearer assertion flow (RFC 7522)
 //! - `auth_code`: Enables the OAuth 2.0 Authorization Code + PKCE flow
 //!   (requires `sha2` and `getrandom` dependencies)
 
@@ -23,6 +25,8 @@ pub(crate) mod client_credentials;
 pub(crate) mod data_cloud;
 #[cfg(feature = "jwt")]
 pub(crate) mod jwt_bearer;
+#[cfg(feature = "saml_bearer")]
+pub(crate) mod saml_bearer;
 pub(crate) mod token;
 pub(crate) mod token_manager;
 #[cfg(feature = "username_password")]
@@ -36,6 +40,8 @@ pub use client_credentials::ClientCredentials;
 pub use data_cloud::{DataCloudAuthenticator, DataCloudConfig};
 #[cfg(feature = "jwt")]
 pub use jwt_bearer::JwtBearerFlow;
+#[cfg(feature = "saml_bearer")]
+pub use saml_bearer::{SamlAssertion, SamlAssertionProvider, SamlBearerFlow};
 pub use token::{AccessToken, TokenResponse};
 pub use token_manager::TokenManager;
 #[cfg(feature = "username_password")]

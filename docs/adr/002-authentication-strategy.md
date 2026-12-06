@@ -10,7 +10,7 @@
 Salesforce supports multiple OAuth 2.0 authentication flows, each suited for different use cases:
 - **Client Credentials** - Server-to-server integration
 - **JWT Bearer** - Service accounts with RSA key pairs
-- **SAML Bearer** - SSO scenarios
+- **SAML Bearer** - SSO scenarios (shipped as `saml_bearer`, see [ADR-040](040-saml-bearer-flow.md))
 - **Username/Password** - Legacy/testing (deprecated)
 - **Web Server** - Interactive user login
 - **Refresh Token** - Long-lived sessions

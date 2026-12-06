@@ -13,7 +13,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Area | What shipped | Design |
 |------|--------------|--------|
 | Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md) |
-| Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), username-password (`username_password`), refresh-token rotation, DPoP fail-fast guard | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md) |
+| Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), username-password (`username_password`), refresh-token rotation, DPoP fail-fast guard | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md) |
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
 | Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations | [008](adr/008-bulk-api-design.md) |
@@ -47,16 +47,15 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | SAML bearer flow | `force` | Last missing standard OAuth flow | [vantage/saml-bearer-flow.md](vantage/saml-bearer-flow.md) |
-| 2 | Metadata API (deploy, retrieve, status polling) | `force` | Largest unbuilt platform surface; needed for CI/CD use | [vantage/metadata-api.md](vantage/metadata-api.md) |
-| 3 | Full DPoP support (proof signing, nonce retry) | `force` | Only a fail-fast guard ships today | [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 4 | SOAP follow-ups: `merge`, `convertLead`, `setPassword`, nested relationship records, `LimitInfoHeader` | `force` | Fill gaps in the v1 Partner client | [ADR-032](adr/032-soap-api-design.md) |
-| 5 | CDC ingestion via `force-pubsub` and row-level upsert via Athena `MERGE` | `force-lake` | Snapshot-only today | [ADR-030](adr/030-force-lake-crate.md) |
-| 6 | CDC follow-ups: decode `changedFields`/`nulledFields` bitmaps, fan out multi-record events, Composite Graph apply lane | `force-sync` | Explicit nulls and multi-record events are dropped or quarantined today | [ADR-037](adr/037-cdc-sparse-change-events.md), [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
-| 7 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 8 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
-| 9 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 10 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | Metadata API (deploy, retrieve, status polling) | `force` | Largest unbuilt platform surface; needed for CI/CD use | [vantage/metadata-api.md](vantage/metadata-api.md) |
+| 2 | Full DPoP support (proof signing, nonce retry) | `force` | Only a fail-fast guard ships today | [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
+| 3 | SOAP follow-ups: `merge`, `convertLead`, `setPassword`, nested relationship records, `LimitInfoHeader` | `force` | Fill gaps in the v1 Partner client | [ADR-032](adr/032-soap-api-design.md) |
+| 4 | CDC ingestion via `force-pubsub` and row-level upsert via Athena `MERGE` | `force-lake` | Snapshot-only today | [ADR-030](adr/030-force-lake-crate.md) |
+| 5 | CDC follow-ups: decode `changedFields`/`nulledFields` bitmaps, fan out multi-record events, Composite Graph apply lane | `force-sync` | Explicit nulls and multi-record events are dropped or quarantined today | [ADR-037](adr/037-cdc-sparse-change-events.md), [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
+| 6 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
+| 7 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
+| 8 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
+| 9 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 

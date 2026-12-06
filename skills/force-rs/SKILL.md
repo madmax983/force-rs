@@ -20,7 +20,7 @@ serde_json = "1"
 ```
 
 - Default feature: `rest`. Enable only the surfaces you call. Feature list: §4.
-- `full` = common surfaces + `jwt` + `auth_code`. `all` = `full` + `schema`,
+- `full` = common surfaces + `jwt` + `auth_code` + `saml_bearer`. `all` = `full` + `schema`,
   `data_utility`, `composite_graph`, `cpq`.
 - `username_password` and `mock` are in neither umbrella. Enable them by name.
 - MSRV 1.92, edition 2024. TLS is rustls (no OpenSSL).
@@ -45,7 +45,7 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 - `ForceClient` is `Arc`-backed. Clone it to share across tasks. Do not build one
   per request.
 - Pick the flow: client credentials (server-to-server, no feature), `jwt` (cert,
-  act as a user), `auth_code` (interactive, PKCE). Details: [references/auth.md](references/auth.md).
+  act as a user), `auth_code` (interactive, PKCE), `saml_bearer` (IdP-signed SAML assertion). Details: [references/auth.md](references/auth.md).
 - Config is a plain struct, not a builder:
 
 ```rust

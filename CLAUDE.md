@@ -28,6 +28,7 @@ graph TB
         CC[ClientCredentials]
         JWT[JWT Bearer]
         AC[Auth Code + PKCE]
+        SAML[SAML Bearer]
         TM[TokenManager]
     end
 
@@ -65,6 +66,7 @@ graph TB
     AT --> CC
     AT --> JWT
     AT --> AC
+    AT --> SAML
     AT --> TM
     TM --> HTTP
     HTTP --> MW
@@ -111,9 +113,10 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `api_catalog` - API Catalog MCP server registry (`/api-catalog/mcp-servers`, v68.0+)
 - `jwt` - JWT Bearer authentication flow
 - `auth_code` - OAuth 2.0 Authorization Code + PKCE flow (interactive/browser-based clients)
+- `saml_bearer` - OAuth 2.0 SAML Bearer Assertion flow (exchange an IdP-signed SAML assertion, RFC 7522)
 - `username_password` - Username-password flow (deprecated by Salesforce, feature-gated as speed bump)
 - `mock` - Testing utilities (wiremock-backed test doubles)
-- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog)
+- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog)
 - `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
@@ -216,6 +219,7 @@ crates/force/src/
 │   ├── client_credentials.rs
 │   ├── jwt_bearer.rs      # Feature-gated: jwt
 │   ├── auth_code.rs       # Feature-gated: auth_code (Authorization Code + PKCE)
+│   ├── saml_bearer.rs     # Feature-gated: saml_bearer (SAML 2.0 bearer assertion, RFC 7522)
 │   ├── username_password.rs # Feature-gated: username_password
 │   └── data_cloud.rs      # Feature-gated: data_cloud (decorator authenticator)
 ├── http/
@@ -653,6 +657,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-037](docs/adr/037-cdc-sparse-change-events.md) - Sparse Salesforce change events in force-sync capture
 - [ADR-038](docs/adr/038-jiff-date-time.md) - jiff for date and time, replacing chrono
 - [ADR-039](docs/adr/039-data-cloud-query-connect.md) - Data Cloud Query Connect (`ssot/query-sql`)
+- [ADR-040](docs/adr/040-saml-bearer-flow.md) - SAML Bearer Assertion Flow
 
 ## Contributing
 
