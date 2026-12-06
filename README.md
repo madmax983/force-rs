@@ -327,6 +327,13 @@ Sync engine: [`crates/force-sync`](crates/force-sync), design in [`docs/adr/026-
 
 Design decisions: [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md)). Planned work: [roadmap](docs/ROADMAP.md).
 
+## Agent Skill
+
+[`skills/force-rs/`](skills/force-rs/SKILL.md) is an [Agent Skill](https://agentskills.io) that
+teaches coding agents to use force-rs: features, auth, client setup, each surface, errors and
+tests. CI compiles every snippet in it. To use it with Claude Code, copy the folder to
+`~/.claude/skills/` or to `.claude/skills/` in your project.
+
 ## Testing
 
 Unit and integration tests mock HTTP with wiremock:
