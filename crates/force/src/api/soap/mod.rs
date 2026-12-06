@@ -213,11 +213,9 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
         }
 
         if !status.is_success() {
-            return Err(HttpError::StatusError {
-                status_code: status.as_u16(),
-                message: text,
-            }
-            .into());
+            return Err(
+                crate::http::error::status_error_for_url(status.as_u16(), text, &url).into(),
+            );
         }
 
         Ok(Dispatch::Ok(text))

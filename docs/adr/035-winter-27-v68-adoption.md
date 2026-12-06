@@ -80,5 +80,5 @@ The changes that affect `force-rs`:
   `query_sql` still uses the legacy `ssot/query` path.
 - Prompt Template generations, Invocable Actions, Agentforce Testing API,
   Named Credentials, Agent Data Libraries, hosted MCP client.
-- A typed error for HTTP 410 (retired API version). v31.0–v40.0 become
-  unsupported in Summer '27.
+- ~~A typed error for HTTP 410 (retired API version). v31.0–v40.0 become
+  unsupported in Summer '27.~~ Done after v0.6.0: `HttpError::ApiVersionRetired`.

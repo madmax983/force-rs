@@ -88,6 +88,8 @@ fn http_hint(status: u16, msg: &str) -> String {
         "Enable API access: use an org edition with API access and grant the 'API Enabled' permission"
     } else if msg.contains("MALFORMED_QUERY") {
         "Check the SOQL syntax and that field and object API names exist"
+    } else if status == 410 {
+        "The resource or API version was retired or removed by Salesforce; check the configured API version and the resource path"
     } else if msg.contains("NOT_FOUND") || status == 404 {
         "Check the sObject or record API name (custom objects end in __c) and the API version"
     } else {
@@ -178,6 +180,72 @@ pub enum HttpError {
         /// The byte limit that was exceeded.
         limit_bytes: usize,
     },
+
+    /// The requested Salesforce API version is retired (HTTP 410 GONE).
+    ///
+    /// Salesforce answers every request against a retired API version with
+    /// `410 GONE`. Versions 7.0–30.0 are retired; 31.0–40.0 become
+    /// unsupported in Summer '27 and are retired in Summer '28. A 410 is
+    /// mapped here when the request URL's version is below
+    /// [`ApiVersion::MIN_SUPPORTED`](crate::types::ApiVersion::MIN_SUPPORTED);
+    /// a 410 at a supported version (a retired or removed resource) stays a
+    /// [`StatusError`](Self::StatusError). Raise `ClientConfig::api_version`,
+    /// for example to [`ApiVersion::DEFAULT`](crate::types::ApiVersion::DEFAULT).
+    /// This error is never retried.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use force::error::HttpError;
+    /// use force::types::ApiVersion;
+    ///
+    /// let err = HttpError::ApiVersionRetired {
+    ///     api_version: ApiVersion::new(31),
+    ///     message: "[GONE] gone".to_string(),
+    /// };
+    /// assert_eq!(err.status_code(), Some(410));
+    /// assert!(err.to_string().starts_with("API version v31.0 is retired (HTTP 410)"));
+    /// ```
+    #[error(
+        "API version {api_version} is retired (HTTP 410): {message} -- Set ClientConfig api_version to a supported version such as {default}. See {TROUBLESHOOTING_URL}",
+        default = crate::types::ApiVersion::DEFAULT
+    )]
+    ApiVersionRetired {
+        /// The API version of the rejected request, from its URL.
+        api_version: crate::types::ApiVersion,
+        /// The error message Salesforce returned.
+        message: String,
+    },
+}
+
+impl HttpError {
+    /// HTTP status code carried by this error, if it came from a response status.
+    ///
+    /// Returns `Some` for [`StatusError`](Self::StatusError) and
+    /// [`ApiVersionRetired`](Self::ApiVersionRetired) (always 410),
+    /// and `None` for transport, timeout and local errors.
+    #[must_use]
+    pub const fn status_code(&self) -> Option<u16> {
+        match self {
+            Self::StatusError { status_code, .. } => Some(*status_code),
+            Self::ApiVersionRetired { .. } => Some(410),
+            Self::RateLimitExceeded { .. } => Some(429),
+            Self::RequestFailed(_)
+            | Self::Timeout { .. }
+            | Self::InvalidUrl(_)
+            | Self::RequestBuildError(_)
+            | Self::PayloadTooLarge { .. } => None,
+        }
+    }
+}
+
+impl ForceError {
+    /// Returns true when Salesforce rejected the request because its API
+    /// version is retired (HTTP 410). See [`HttpError::ApiVersionRetired`].
+    #[must_use]
+    pub const fn is_api_version_retired(&self) -> bool {
+        matches!(self, Self::Http(HttpError::ApiVersionRetired { .. }))
+    }
 }
 
 /// Salesforce API-specific errors.
@@ -323,6 +391,76 @@ mod tests {
             message: "gone".to_string(),
         };
         assert!(err.to_string().contains("custom objects end in __c"));
+    }
+
+    #[test]
+    fn test_api_version_retired_display() {
+        let err = HttpError::ApiVersionRetired {
+            api_version: crate::types::ApiVersion::new(31),
+            message: "[GONE] gone".to_string(),
+        };
+        let shown = err.to_string();
+        assert!(shown.starts_with("API version v31.0 is retired (HTTP 410): [GONE] gone"));
+        assert!(shown.contains(&crate::types::ApiVersion::DEFAULT.to_string()));
+        assert!(shown.contains("07-troubleshooting.md"));
+    }
+
+    #[test]
+    fn test_http_hint_status_410_at_supported_version() {
+        let err = HttpError::StatusError {
+            status_code: 410,
+            message: "[GONE] removed".to_string(),
+        };
+        let shown = err.to_string();
+        assert!(shown.contains("retired or removed"), "{shown}");
+        assert!(shown.contains("07-troubleshooting.md"), "{shown}");
+    }
+
+    #[test]
+    fn test_http_error_status_code() {
+        assert_eq!(
+            HttpError::StatusError {
+                status_code: 503,
+                message: String::new()
+            }
+            .status_code(),
+            Some(503)
+        );
+        assert_eq!(
+            HttpError::RateLimitExceeded {
+                retry_after_seconds: 1
+            }
+            .status_code(),
+            Some(429)
+        );
+        assert_eq!(
+            HttpError::Timeout { timeout_seconds: 1 }.status_code(),
+            None
+        );
+        assert_eq!(
+            HttpError::PayloadTooLarge { limit_bytes: 1 }.status_code(),
+            None
+        );
+        assert_eq!(HttpError::InvalidUrl(String::new()).status_code(), None);
+        assert_eq!(
+            HttpError::RequestBuildError(String::new()).status_code(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_force_error_is_api_version_retired() {
+        let retired = ForceError::Http(HttpError::ApiVersionRetired {
+            api_version: crate::types::ApiVersion::new(30),
+            message: String::new(),
+        });
+        assert!(retired.is_api_version_retired());
+        let other = ForceError::Http(HttpError::StatusError {
+            status_code: 410,
+            message: String::new(),
+        });
+        assert!(!other.is_api_version_retired());
+        assert!(!ForceError::InvalidInput("x".into()).is_api_version_retired());
     }
 
     #[test]

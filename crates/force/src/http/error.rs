@@ -86,6 +86,61 @@ pub fn parse_api_error(status_code: u16, body: &str) -> HttpError {
     }
 }
 
+/// Builds the typed error for a non-success HTTP status of a request to `url`.
+///
+/// A `410 GONE` for a URL whose API version is below
+/// [`ApiVersion::MIN_SUPPORTED`](crate::types::ApiVersion::MIN_SUPPORTED)
+/// becomes [`HttpError::ApiVersionRetired`]: Salesforce answers every request
+/// against a retired version with 410, and every version Salesforce has
+/// retired or scheduled for retirement is below that floor. A 410 at a
+/// supported version means a retired or removed *resource*, so it stays a
+/// [`HttpError::StatusError`] (with a display hint), as does every other status.
+pub fn status_error_for_url(status_code: u16, message: String, url: &str) -> HttpError {
+    if status_code == 410 {
+        if let Some(api_version) = api_version_from_url(url).filter(|v| !v.is_supported()) {
+            return HttpError::ApiVersionRetired {
+                api_version,
+                message,
+            };
+        }
+    }
+    HttpError::StatusError {
+        status_code,
+        message,
+    }
+}
+
+/// Extracts the Salesforce API version from a request URL.
+///
+/// Recognises the versioned prefixes this crate calls:
+/// `/services/data/vNN.0/...` (REST, Tooling, UI, GraphQL, Analytics, ...)
+/// and `/services/Soap/{u,c,m,T}/NN.0` (SOAP). Only the segment directly after
+/// the prefix counts, so record names or external IDs later in the path
+/// never change the result. Returns `None` for any other URL.
+pub fn api_version_from_url(url: &str) -> Option<crate::types::ApiVersion> {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let mut segments = path.split('/');
+    while let Some(segment) = segments.next() {
+        if segment != "services" {
+            continue;
+        }
+        return match segments.next()? {
+            "data" => segments.next()?.parse().ok(),
+            "Soap" => {
+                let _endpoint_kind = segments.next()?;
+                let raw = segments.next()?;
+                // SOAP URLs carry `NN.0` without the `v` prefix.
+                if raw.starts_with('v') {
+                    return None;
+                }
+                format!("v{raw}").parse().ok()
+            }
+            _ => None,
+        };
+    }
+    None
+}
+
 /// Upper bound on the capacity `read_capped_body_bytes` will eagerly
 /// pre-allocate from a response's declared `Content-Length`, regardless of
 /// how large that header claims to be. `Content-Length` is attacker-
@@ -176,6 +231,7 @@ pub async fn response_to_force_error(
     fallback_message: &str,
 ) -> crate::error::ForceError {
     let status_code = response.status().as_u16();
+    let url = response.url().to_string();
 
     let body = match read_capped_body(response, 1024 * 1024).await {
         Ok(body) => body,
@@ -187,7 +243,13 @@ pub async fn response_to_force_error(
     } else {
         body
     };
-    parse_api_error(status_code, &payload).into()
+    match parse_api_error(status_code, &payload) {
+        HttpError::StatusError {
+            status_code,
+            message,
+        } => status_error_for_url(status_code, message, &url).into(),
+        other => other.into(),
+    }
 }
 
 #[cfg(test)]
@@ -302,6 +364,173 @@ mod tests {
             panic!("Expected StatusError");
         }
     }
+    // ── HTTP 410: retired API version ────────────────────────────────
+
+    #[test]
+    fn test_api_version_from_url_rest_path() {
+        let v = api_version_from_url("https://na1.salesforce.com/services/data/v31.0/query?q=x");
+        assert_eq!(v, Some(crate::types::ApiVersion::new(31)));
+    }
+
+    #[test]
+    fn test_api_version_from_url_tooling_and_analytics_paths() {
+        assert_eq!(
+            api_version_from_url("https://x.my.salesforce.com/services/data/v40.0/tooling/query"),
+            Some(crate::types::ApiVersion::new(40))
+        );
+        assert_eq!(
+            api_version_from_url(
+                "https://x.my.salesforce.com/services/data/v35.0/analytics/reports/00O"
+            ),
+            Some(crate::types::ApiVersion::new(35))
+        );
+    }
+
+    #[test]
+    fn test_api_version_from_url_soap_path() {
+        assert_eq!(
+            api_version_from_url("https://x.my.salesforce.com/services/Soap/u/30.0"),
+            Some(crate::types::ApiVersion::new(30))
+        );
+        assert_eq!(
+            api_version_from_url("https://x.my.salesforce.com/services/Soap/u/30.0/00Dxx"),
+            Some(crate::types::ApiVersion::new(30))
+        );
+    }
+
+    #[test]
+    fn test_api_version_from_url_without_version() {
+        assert_eq!(
+            api_version_from_url("https://x.my.salesforce.com/services/apexrest/Foo/v2"),
+            None
+        );
+        assert_eq!(
+            api_version_from_url("https://login.salesforce.com/services/oauth2/token"),
+            None
+        );
+        assert_eq!(api_version_from_url("not a url"), None);
+        assert_eq!(api_version_from_url(""), None);
+    }
+
+    #[test]
+    fn test_api_version_from_url_ignores_record_segments_that_look_like_versions() {
+        // A record name or external ID such as `v12.0` after the version segment
+        // must not override the real version.
+        assert_eq!(
+            api_version_from_url(
+                "https://x.my.salesforce.com/services/data/v38.0/sobjects/Thing__c/Ext__c/v12.0"
+            ),
+            Some(crate::types::ApiVersion::new(38))
+        );
+    }
+
+    #[test]
+    fn test_parse_api_error_410_without_url_stays_status_error() {
+        // `parse_api_error` has no URL, so it cannot tell a retired version
+        // from a removed resource.
+        let body = r#"[{"errorCode":"GONE","message":"The requested resource no longer exists"}]"#;
+        let error = parse_api_error(410, body);
+        assert!(
+            matches!(
+                &error,
+                HttpError::StatusError { status_code: 410, message }
+                    if message == "[GONE] The requested resource no longer exists"
+            ),
+            "got {error:?}"
+        );
+    }
+
+    #[test]
+    fn test_status_error_for_url_410_below_floor_is_retired() {
+        let error = status_error_for_url(
+            410,
+            "Gone".to_string(),
+            "https://x.my.salesforce.com/services/data/v31.0/query",
+        );
+        assert!(
+            matches!(
+                &error,
+                HttpError::ApiVersionRetired { api_version, message }
+                    if api_version.major() == 31 && message == "Gone"
+            ),
+            "got {error:?}"
+        );
+        assert_eq!(error.status_code(), Some(410));
+    }
+
+    #[test]
+    fn test_status_error_for_url_410_at_supported_version_is_status_error() {
+        // A 410 at a supported version is a retired or removed resource.
+        for url in [
+            "https://x.my.salesforce.com/services/data/v68.0/sobjects/Foo",
+            "https://x.my.salesforce.com/services/data/v55.0/sobjects/Foo",
+            "https://x.my.salesforce.com/services/apexrest/Foo",
+        ] {
+            let error = status_error_for_url(410, "Gone".to_string(), url);
+            assert!(
+                matches!(
+                    error,
+                    HttpError::StatusError {
+                        status_code: 410,
+                        ..
+                    }
+                ),
+                "{url}: got {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_status_error_for_url_non_410_is_unchanged() {
+        let error = status_error_for_url(
+            404,
+            "nope".to_string(),
+            "https://x/services/data/v31.0/sobjects",
+        );
+        assert!(matches!(
+            error,
+            HttpError::StatusError {
+                status_code: 404,
+                ..
+            }
+        ));
+    }
+
+    proptest::proptest! {
+        /// Any `/services/data/vN.0/` URL yields exactly version N.
+        #[test]
+        fn prop_api_version_from_rest_url_roundtrips(major in 1u16..=999, tail in "[a-zA-Z0-9/_]{0,40}") {
+            let url = format!("https://x.my.salesforce.com/services/data/v{major}.0/{tail}");
+            proptest::prop_assert_eq!(api_version_from_url(&url), Some(crate::types::ApiVersion::new(major)));
+        }
+
+        /// The extractor never panics on arbitrary input.
+        #[test]
+        fn prop_api_version_from_url_total(s in ".{0,200}") {
+            let _ = api_version_from_url(&s);
+        }
+
+        /// `ApiVersionRetired` iff status is 410 and the URL version is below the floor.
+        #[test]
+        fn prop_retired_iff_410_below_floor(status in 400u16..600, major in 1u16..=999, body in ".{0,64}") {
+            let url = format!("https://x.my.salesforce.com/services/data/v{major}.0/query");
+            let error = status_error_for_url(status, body.clone(), &url);
+            let expect_retired = status == 410 && major < crate::types::ApiVersion::MIN_SUPPORTED.major();
+            match error {
+                HttpError::ApiVersionRetired { api_version, message } => {
+                    proptest::prop_assert!(expect_retired);
+                    proptest::prop_assert_eq!(api_version.major(), major);
+                    proptest::prop_assert_eq!(message, body);
+                }
+                HttpError::StatusError { status_code, message } => {
+                    proptest::prop_assert!(!expect_retired);
+                    proptest::prop_assert_eq!(status_code, status);
+                    proptest::prop_assert_eq!(message, body);
+                }
+                other => proptest::prop_assert!(false, "unexpected {:?}", other),
+            }
+        }
+    }
 }
 
 #[cfg(all(test, feature = "mock"))]
@@ -386,5 +615,58 @@ mod integration_tests {
         } else {
             panic!("Expected PayloadTooLarge error, got: {:?}", result);
         }
+    }
+
+    #[tokio::test]
+    async fn test_response_to_force_error_410_carries_version_from_url() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v31.0/query"))
+            .respond_with(ResponseTemplate::new(410).set_body_string(
+                r#"[{"errorCode":"GONE","message":"API version 31.0 is retired"}]"#,
+            ))
+            .mount(&mock_server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let url = format!("{}/services/data/v31.0/query", mock_server.uri());
+        let response = client.get(&url).send().await.must();
+
+        let error = response_to_force_error(response, "fallback").await;
+        match &error {
+            crate::error::ForceError::Http(HttpError::ApiVersionRetired {
+                api_version, ..
+            }) => assert_eq!(*api_version, crate::types::ApiVersion::new(31)),
+            other => panic!("Expected ApiVersionRetired, got {other:?}"),
+        }
+        let shown = error.to_string();
+        assert!(shown.contains("v31.0"), "{shown}");
+        assert!(shown.contains("retired"), "{shown}");
+        assert!(shown.contains("07-troubleshooting.md"), "{shown}");
+        assert!(error.is_api_version_retired());
+    }
+
+    #[tokio::test]
+    async fn test_response_to_force_error_410_empty_body_uses_fallback() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v20.0/limits"))
+            .respond_with(ResponseTemplate::new(410))
+            .mount(&mock_server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let url = format!("{}/services/data/v20.0/limits", mock_server.uri());
+        let response = client.get(&url).send().await.must();
+
+        let error = response_to_force_error(response, "Limits request failed").await;
+        assert!(
+            matches!(
+                &error,
+                crate::error::ForceError::Http(HttpError::ApiVersionRetired { api_version: v, message })
+                    if v.major() == 20 && message == "Limits request failed"
+            ),
+            "got {error:?}"
+        );
     }
 }
