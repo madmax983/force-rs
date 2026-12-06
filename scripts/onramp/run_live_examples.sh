@@ -25,6 +25,8 @@ export SF_MY_DOMAIN_URL="$base"
 export SALESFORCE_CLIENT_ID="$SF_CLIENT_ID"
 export SALESFORCE_CLIENT_SECRET="$SF_CLIENT_SECRET"
 export SALESFORCE_MY_DOMAIN_URL="$base"
+# Examples with an offline fallback (generate_struct) fail instead of using it.
+export FORCE_EXAMPLES_STRICT=1
 
 EXAMPLES=(
     org_limits

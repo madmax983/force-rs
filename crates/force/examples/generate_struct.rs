@@ -35,6 +35,10 @@ async fn main() -> anyhow::Result<()> {
                 println!(
                     "Failed to retrieve describe metadata: {e}. Are your credentials correct?"
                 );
+                // CI's live run sets this so the offline fallback can't pass for a live success.
+                if env::var_os("FORCE_EXAMPLES_STRICT").is_some() {
+                    return Err(e.into());
+                }
                 return fallback_demonstration();
             }
             c
@@ -43,6 +47,9 @@ async fn main() -> anyhow::Result<()> {
             println!(
                 "Failed to authenticate: {e}. Please set SALESFORCE_CLIENT_ID, SALESFORCE_CLIENT_SECRET, and SALESFORCE_MY_DOMAIN_URL to valid credentials."
             );
+            if env::var_os("FORCE_EXAMPLES_STRICT").is_some() {
+                return Err(e.into());
+            }
             return fallback_demonstration();
         }
     };

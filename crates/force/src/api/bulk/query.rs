@@ -21,9 +21,14 @@
 //! let request = BulkQueryRequest::new("SELECT Id, Name FROM Account");
 //! let job = client.bulk().create_query_job(request).await?;
 //!
-//! // Wait for completion (`client.bulk().query(soql)` does steps 1-3 for you)
-//! while client.bulk().get_query_job(&job.id).await?.state != JobState::JobComplete {
-//!     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+//! // Wait for completion, bounded (`client.bulk().query(soql)` does steps 1-3 for you)
+//! for attempt in 0.. {
+//!     match client.bulk().get_query_job(&job.id).await?.state {
+//!         JobState::JobComplete => break,
+//!         JobState::Failed | JobState::Aborted => return Err("bulk query job did not complete".into()),
+//!         _ if attempt >= 30 => return Err("bulk query job timed out".into()),
+//!         _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+//!     }
 //! }
 //!
 //! // Stream results
