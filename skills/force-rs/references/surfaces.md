@@ -76,8 +76,11 @@ let data: serde_json::Value = client.graphql().query(&request).await?;
 Build the client with `.with_data_cloud(DataCloudConfig::default())` (see auth.md).
 
 ```rust
-let result = client.data_cloud()?.query_sql("SELECT Id FROM UnifiedProfile__dlm LIMIT 10").await?;
-for record in &result.data { /* ... */ }
+// Query Connect (ssot/query-sql): submits, waits for completion, reads every page.
+let result = client.data_cloud()?.execute_sql("SELECT Id FROM UnifiedProfile__dlm LIMIT 10").await?;
+for record in result.records() { /* HashMap<String, Value> */ }
+// Step by step: submit_sql_query, sql_query_status, sql_query_rows, cancel_sql_query.
+// query_sql (legacy ssot/query) is deprecated.
 ```
 
 ## Apex REST (`apex_rest`)

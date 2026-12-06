@@ -1,8 +1,9 @@
 //! Data Cloud SQL Query API.
 //!
 //! Provides access to the Data Cloud SQL query endpoint at
-//! `POST /services/data/vXX.0/ssot/query` (Query API v2, now legacy). The
-//! Query Connect API (`ssot/query-sql`) is a follow-up; see ADR-035.
+//! `POST /services/data/vXX.0/ssot/query` (Query API v2, now legacy).
+//! New code should use the Query Connect API (`ssot/query-sql`) through
+//! [`DataCloudHandler::execute_sql`](super::DataCloudHandler::execute_sql); see ADR-039.
 
 use super::types::{ColumnMetadata, DataCloudRecord, SqlQueryRequest};
 use crate::error::Result;
@@ -34,7 +35,12 @@ pub struct SqlQueryResponse {
 }
 
 impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
-    /// Executes a SQL query against Data Cloud.
+    /// Executes a SQL query against the legacy Data Cloud `ssot/query` endpoint.
+    ///
+    /// Deprecated: Salesforce replaced this endpoint with the Query Connect
+    /// API. Use [`execute_sql`](Self::execute_sql), whose
+    /// [`records`](super::SqlQueryResult::records) gives the same
+    /// column-name maps.
     ///
     /// # Arguments
     ///
@@ -43,6 +49,7 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
     /// # Examples
     ///
     /// ```no_run
+    /// # #![allow(deprecated)]
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// let dc = client.data_cloud()?;
     /// let result = dc.query_sql("SELECT Id, Name__c FROM UnifiedProfile__dlm LIMIT 10").await?;
@@ -56,6 +63,10 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the query fails or the response cannot be parsed.
+    #[deprecated(
+        since = "0.7.0",
+        note = "legacy ssot/query endpoint; use DataCloudHandler::execute_sql (Query Connect)"
+    )]
     pub async fn query_sql(&self, sql: &str) -> Result<SqlQueryResponse> {
         let request = SqlQueryRequest::new(sql);
         self.post("query", &request, "Data Cloud SQL query failed")
@@ -131,6 +142,7 @@ mod tests {
     }
 
     #[cfg(feature = "mock")]
+    #[allow(deprecated)]
     mod integration {
         use crate::auth::DataCloudConfig;
         use crate::client::builder;

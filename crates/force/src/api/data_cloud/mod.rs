@@ -4,6 +4,15 @@
 //! Salesforce Data Cloud (formerly CDP) platform, including SQL queries,
 //! calculated insights, and data ingestion.
 //!
+//! SQL runs through the Query Connect API (`ssot/query-sql`):
+//! [`execute_sql`](DataCloudHandler::execute_sql) submits, waits and pages in
+//! one call, and [`submit_sql_query`](DataCloudHandler::submit_sql_query),
+//! [`sql_query_status`](DataCloudHandler::sql_query_status),
+//! [`sql_query_rows`](DataCloudHandler::sql_query_rows) and
+//! [`cancel_sql_query`](DataCloudHandler::cancel_sql_query) expose each step.
+//! The legacy `ssot/query` endpoint is still reachable through the deprecated
+//! `query_sql`.
+//!
 //! Data Cloud uses a separate tenant endpoint and requires a two-step token
 //! exchange. The [`DataCloudHandler`] manages this transparently via the
 //! [`DataCloudAuthenticator`] decorator.
@@ -31,16 +40,22 @@
 //!     .await?;
 //!
 //! let dc = client.data_cloud()?;
-//! let result = dc.query_sql("SELECT * FROM UnifiedProfile__dlm LIMIT 10").await?;
+//! let result = dc.execute_sql("SELECT * FROM UnifiedProfile__dlm LIMIT 10").await?;
 //! # Ok(())
 //! # }
 //! ```
 
 pub(crate) mod query;
+pub(crate) mod query_connect;
+pub(crate) mod sql;
 pub(crate) mod types;
 
 pub use query::SqlQueryResponse;
-pub use types::{DataCloudRecord, SqlQueryRequest};
+pub use query_connect::{
+    CompletionStatus, QuerySqlOptions, QuerySqlRequest, QuerySqlResponse, SqlParameter,
+    SqlQueryPolicy, SqlQueryResult, SqlQueryRows, SqlQueryStatus,
+};
+pub use types::{ColumnMetadata, DataCloudRecord, SqlQueryRequest};
 
 use crate::auth::data_cloud::DataCloudAuthenticator;
 use crate::error::Result;

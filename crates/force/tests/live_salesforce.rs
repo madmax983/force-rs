@@ -1957,7 +1957,7 @@ mod data_cloud_tests {
 
             // Execute a minimal SQL query — this triggers the full token exchange.
             // On a non-DC org the exchange itself will fail, which is fine.
-            dc.query_sql("SELECT 1").await
+            dc.execute_sql("SELECT 1").await
         })
         .await
         .map_err(|_| HttpError::Timeout {
@@ -1969,7 +1969,7 @@ mod data_cloud_tests {
                 // Org has Data Cloud — exchange succeeded!
                 eprintln!(
                     "Data Cloud query succeeded — row_count: {:?}, columns: {}",
-                    response.row_count,
+                    response.status.row_count,
                     response.metadata.len(),
                 );
             }

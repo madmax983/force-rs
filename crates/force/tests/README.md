@@ -13,7 +13,7 @@ Design: [ADR-033](../../../docs/adr/033-live-contract-test-harness.md). Auth flo
 | --- | --- | --- | --- |
 | **Auth flows** — `live_salesforce` | one auth set (see below) | JWT / Client-Credentials / Username-Password authenticate + refresh + failure, REST/tooling/composite/ui/graphql/bulk smokes, error payloads, bulk round-trips, Data Cloud token exchange | live-tested |
 | **Core** — `live_core` | core creds (see below) | REST CRUD lifecycle, upsert, query + `query_more` pagination, SOSL, describe (global + object), org limits, composite batch, composite graph, bulk 2.0 query stream, tooling query + `execute_anonymous`, UI object-info + create-defaults, GraphQL | live-tested |
-| **Data Cloud** — `live_special` | core + `SF_DATA_CLOUD=1` (opt: `SF_DATA_CLOUD_TOKEN_URL`, `SF_DATA_CLOUD_API_VERSION`) | two-step token exchange + `query_sql` | live-tested |
+| **Data Cloud** — `live_special` | core + `SF_DATA_CLOUD=1` (opt: `SF_DATA_CLOUD_TOKEN_URL`, `SF_DATA_CLOUD_API_VERSION`) | two-step token exchange + `execute_sql` (Query Connect) | live-tested |
 | **Apex REST** — `live_special` | core + `SF_APEX_REST_PATH` | GET a custom `/services/apexrest/{path}` endpoint | live-tested |
 | **Consent** — `live_special` | core + `SF_CONSENT_ACTION` + `SF_CONSENT_IDS` (comma-sep) | `read_consent` | live-tested |
 | **Models** — `live_special` | core + `SF_MODELS_MODEL` | `generate_text` on `api.salesforce.com` | live-tested |

@@ -21,7 +21,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Tooling | Shared `RestOperation` CRUD, execute anonymous, run tests, completions, `apexCompileResults`, `symbols`, Test Discovery | [019](adr/019-tooling-api-design.md) |
 | UI API | Records, object info, layouts, list views, actions, lookups, favorites | [020](adr/020-ui-api-design.md) |
 | GraphQL | Typed and partial-success queries, `lookupValues` | [021](adr/021-graphql-api-design.md) |
-| Data Cloud | Two-step token exchange, legacy `ssot/query` SQL | [022](adr/022-data-cloud-api-design.md) |
+| Data Cloud | Two-step token exchange, Query Connect SQL (`ssot/query-sql`: submit, long-poll status, row paging, cancel, bind parameters) | [022](adr/022-data-cloud-api-design.md), [039](adr/039-data-cloud-query-connect.md) |
 | Apex REST, CPQ | Generic `/services/apexrest/` access, typed CPQ quote lifecycle | [023](adr/023-apex-rest-cpq-design.md) |
 | Consent | Consent reads, portability requests | [024](adr/024-consent-portability-api-design.md) |
 | Agentforce | Models API (text, chat, embeddings), Agent API sessions and SSE streaming | [028](adr/028-agentforce-api-design.md) |
@@ -47,17 +47,16 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | Data Cloud Query Connect (`ssot/query-sql` with status and row paging) | `force` | `query_sql` still calls the legacy `ssot/query` path | [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 2 | SAML bearer flow | `force` | Last missing standard OAuth flow | [vantage/saml-bearer-flow.md](vantage/saml-bearer-flow.md) |
-| 3 | Metadata API (deploy, retrieve, status polling) | `force` | Largest unbuilt platform surface; needed for CI/CD use | [vantage/metadata-api.md](vantage/metadata-api.md) |
-| 4 | Full DPoP support (proof signing, nonce retry) | `force` | Only a fail-fast guard ships today | [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 5 | SOAP follow-ups: `merge`, `convertLead`, `setPassword`, nested relationship records, `LimitInfoHeader` | `force` | Fill gaps in the v1 Partner client | [ADR-032](adr/032-soap-api-design.md) |
-| 6 | CDC ingestion via `force-pubsub` and row-level upsert via Athena `MERGE` | `force-lake` | Snapshot-only today | [ADR-030](adr/030-force-lake-crate.md) |
-| 7 | CDC follow-ups: decode `changedFields`/`nulledFields` bitmaps, fan out multi-record events, Composite Graph apply lane | `force-sync` | Explicit nulls and multi-record events are dropped or quarantined today | [ADR-037](adr/037-cdc-sparse-change-events.md), [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
-| 8 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 9 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
-| 10 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 11 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | SAML bearer flow | `force` | Last missing standard OAuth flow | [vantage/saml-bearer-flow.md](vantage/saml-bearer-flow.md) |
+| 2 | Metadata API (deploy, retrieve, status polling) | `force` | Largest unbuilt platform surface; needed for CI/CD use | [vantage/metadata-api.md](vantage/metadata-api.md) |
+| 3 | Full DPoP support (proof signing, nonce retry) | `force` | Only a fail-fast guard ships today | [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
+| 4 | SOAP follow-ups: `merge`, `convertLead`, `setPassword`, nested relationship records, `LimitInfoHeader` | `force` | Fill gaps in the v1 Partner client | [ADR-032](adr/032-soap-api-design.md) |
+| 5 | CDC ingestion via `force-pubsub` and row-level upsert via Athena `MERGE` | `force-lake` | Snapshot-only today | [ADR-030](adr/030-force-lake-crate.md) |
+| 6 | CDC follow-ups: decode `changedFields`/`nulledFields` bitmaps, fan out multi-record events, Composite Graph apply lane | `force-sync` | Explicit nulls and multi-record events are dropped or quarantined today | [ADR-037](adr/037-cdc-sparse-change-events.md), [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
+| 7 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
+| 8 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
+| 9 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
+| 10 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 
