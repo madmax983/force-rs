@@ -34,8 +34,8 @@
 //! [RFC 7522]: https://www.rfc-editor.org/rfc/rfc7522
 
 use crate::auth::authenticator::Authenticator;
-use crate::auth::token::{AccessToken, TokenResponse};
-use crate::error::{AuthenticationError, ForceError, HttpError, Result};
+use crate::auth::token::AccessToken;
+use crate::error::{AuthenticationError, ForceError, Result};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -194,6 +194,8 @@ pub struct SamlBearerFlow {
     provider: Arc<dyn SamlAssertionProvider>,
     token_url: String,
     http_client: reqwest::Client,
+    /// DPoP signer (feature `dpop`).
+    dpop: crate::auth::DpopHandle,
 }
 
 impl SamlBearerFlow {
@@ -206,6 +208,7 @@ impl SamlBearerFlow {
             provider: Arc::new(provider),
             token_url: token_url.into(),
             http_client: crate::auth::default_auth_http_client(),
+            dpop: crate::auth::DpopHandle::default(),
         }
     }
 
@@ -269,6 +272,15 @@ impl SamlBearerFlow {
         self
     }
 
+    /// Signs token requests and API calls with DPoP (RFC 9449), for an app
+    /// with **Require DPoP**. See [`Dpop`](crate::auth::Dpop).
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub fn with_dpop(mut self, dpop: crate::auth::Dpop) -> Self {
+        self.dpop = Some(dpop);
+        self
+    }
+
     /// The token endpoint URL.
     #[must_use]
     pub fn token_url(&self) -> &str {
@@ -295,26 +307,15 @@ impl Authenticator for SamlBearerFlow {
             ("grant_type", SAML2_BEARER_GRANT),
             ("assertion", assertion.encoded_value()),
         ];
-        let response = self
-            .http_client
-            .post(&self.token_url)
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
-
-        if !response.status().is_success() {
-            return Err(crate::auth::handle_oauth_error(
-                response,
-                Some("SAML bearer assertion rejected"),
-            )
-            .await);
-        }
-
-        let bytes = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
-        let token_response = serde_json::from_slice::<TokenResponse>(&bytes)
-            .map_err(crate::error::SerializationError::from)?;
-        Ok(AccessToken::from_response(token_response))
+        let token_response = crate::auth::request_token(
+            &self.http_client,
+            &self.token_url,
+            &params,
+            &self.dpop,
+            Some("SAML bearer assertion rejected"),
+        )
+        .await?;
+        Ok(AccessToken::from_response(token_response).with_dpop_handle(&self.dpop))
     }
 
     async fn refresh(&self) -> Result<AccessToken> {

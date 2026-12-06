@@ -140,6 +140,11 @@ pub enum AuthenticationError {
     #[cfg(feature = "jwt")]
     #[error("invalid JWT configuration: {0}")]
     InvalidJwtConfig(String),
+
+    /// A DPoP key or proof could not be created (feature-gated).
+    #[cfg(feature = "dpop")]
+    #[error("DPoP failed: {0}")]
+    Dpop(String),
 }
 
 /// HTTP communication errors.

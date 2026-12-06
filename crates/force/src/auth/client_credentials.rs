@@ -33,8 +33,8 @@
 //! # }
 //! ```
 
-use crate::auth::token::{AccessToken, TokenResponse};
-use crate::error::{ForceError, HttpError, Result};
+use crate::auth::token::AccessToken;
+use crate::error::Result;
 use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 
@@ -56,6 +56,9 @@ pub struct ClientCredentials {
 
     /// HTTP client for making requests.
     client: reqwest::Client,
+
+    /// DPoP signer (feature `dpop`).
+    dpop: crate::auth::DpopHandle,
 }
 
 impl ClientCredentials {
@@ -95,6 +98,7 @@ impl ClientCredentials {
             client_secret: SecretString::new(client_secret.into().into()),
             token_url: token_url.into(),
             client: crate::auth::default_auth_http_client(),
+            dpop: crate::auth::DpopHandle::default(),
         }
     }
 
@@ -104,6 +108,15 @@ impl ClientCredentials {
     #[must_use]
     pub fn with_client(mut self, client: reqwest::Client) -> Self {
         self.client = client;
+        self
+    }
+
+    /// Signs token requests and API calls with DPoP (RFC 9449), for an app
+    /// with **Require DPoP**. See [`Dpop`](crate::auth::Dpop).
+    #[cfg(feature = "dpop")]
+    #[must_use]
+    pub fn with_dpop(mut self, dpop: crate::auth::Dpop) -> Self {
+        self.dpop = Some(dpop);
         self
     }
 
@@ -178,25 +191,10 @@ impl crate::auth::authenticator::Authenticator for ClientCredentials {
             ("client_secret", self.client_secret.expose_secret()),
         ];
 
-        // Make POST request to token endpoint
-        let response = self
-            .client
-            .post(&self.token_url)
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| ForceError::Http(HttpError::RequestFailed(e)))?;
-
-        if !response.status().is_success() {
-            return Err(crate::auth::handle_oauth_error(response, None).await);
-        }
-
-        // Parse successful token response
-        let bytes = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
-        let token_response = serde_json::from_slice::<TokenResponse>(&bytes)
-            .map_err(crate::error::SerializationError::from)?;
-
-        Ok(AccessToken::from_response(token_response))
+        let token_response =
+            crate::auth::request_token(&self.client, &self.token_url, &params, &self.dpop, None)
+                .await?;
+        Ok(AccessToken::from_response(token_response).with_dpop_handle(&self.dpop))
     }
 
     async fn refresh(&self) -> Result<AccessToken> {
@@ -212,7 +210,7 @@ mod tests {
     #[cfg(feature = "mock")]
     use crate::auth::Authenticator;
     #[cfg(feature = "mock")]
-    use crate::error::AuthenticationError;
+    use crate::error::{AuthenticationError, ForceError, HttpError};
     #[cfg(feature = "mock")]
     use crate::test_utils::must::Must;
 

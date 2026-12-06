@@ -36,6 +36,7 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `username_password` | — | Username-password auth flow (deprecated by Salesforce; gated as a speed bump). |
 | `auth_code` | `dep:sha2`, `dep:getrandom` | OAuth 2.0 Authorization Code + PKCE flow. |
 | `saml_bearer` | — | OAuth 2.0 SAML Bearer Assertion flow (RFC 7522). |
+| `dpop` | `dep:p256`, `dep:sha2`, `dep:getrandom`, `dep:zeroize` | DPoP (RFC 9449) ES256 proofs for apps with "Require DPoP" (see [ADR-042](../adr/042-dpop-support.md)). |
 | `mock` | `dep:wiremock` | Testing utilities (wiremock-backed doubles). |
 | `ui` | — | UI API: layout-aware records, object info, list views, lookups, favorites. |
 | `graphql` | — | GraphQL API: typed queries, variables, partial-success envelopes. |
@@ -62,11 +63,11 @@ From the actual definitions:
 full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
         "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
         "agent_api", "account_engagement", "analytics", "soap",
-        "api_catalog"]
+        "api_catalog", "dpop"]
 all  = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 ```
 
-- `full`: the standard surfaces plus the `jwt`, `auth_code` and `saml_bearer` flows. It omits
+- `full`: the standard surfaces plus the `jwt`, `auth_code` and `saml_bearer` flows and `dpop`. It omits
   `schema`, `data_utility`, `composite_graph`, `cpq` and `metadata`.
 - `all`: `full` plus those five.
 

@@ -147,15 +147,17 @@ impl HttpExecutor {
         );
         let _request_span_guard = request_span.enter();
 
+        // Fail fast on an unusable token before any network call.
         Self::inject_auth_header(&mut request, token)?;
 
-        self.retry_loop(request, refresh_token, request_class, &ctx)
+        self.retry_loop(request, token, refresh_token, request_class, &ctx)
             .await
     }
 
     async fn retry_loop<F, Fut>(
         &self,
-        mut request: Request,
+        request: Request,
+        token: &AccessToken,
         refresh_token: F,
         request_class: RequestRetryClass,
         ctx: &TelemetryContext,
@@ -166,12 +168,16 @@ impl HttpExecutor {
     {
         let mut retry_attempt = 0;
         let mut refreshed = false;
+        let mut nonce_retried = false;
         let max_retries = self.max_retries_for(request_class);
+        let mut current_token = token.clone();
 
         loop {
-            let req_clone = request.try_clone().ok_or_else(|| {
+            let mut req_clone = request.try_clone().ok_or_else(|| {
                 HttpError::RequestBuildError("cannot clone request for retry: streaming bodies cannot be retried automatically".to_string())
             })?;
+            // Re-sign per attempt: a DPoP proof is single-use.
+            Self::inject_auth_header(&mut req_clone, &current_token)?;
 
             let response_result = self.execute_attempt(req_clone, retry_attempt, ctx).await;
 
@@ -187,11 +193,15 @@ impl HttpExecutor {
             };
 
             let status = response.status();
+            let nonce_challenge = Self::record_dpop_nonce(&current_token, &response);
 
             if status == StatusCode::UNAUTHORIZED {
+                if nonce_challenge && !nonce_retried {
+                    nonce_retried = true;
+                    continue;
+                }
                 if !refreshed {
-                    let new_token = refresh_token().await?;
-                    Self::inject_auth_header(&mut request, &new_token)?;
+                    current_token = refresh_token().await?;
                     refreshed = true;
                     continue;
                 }
@@ -288,6 +298,7 @@ impl HttpExecutor {
     {
         let mut retry_attempt = 0;
         let mut refreshed = false;
+        let mut nonce_retried = false;
         let max_retries = self.max_retries_for(request_class);
 
         // The current auth token, updated in place after a 401-triggered refresh.
@@ -311,8 +322,13 @@ impl HttpExecutor {
             };
 
             let status = response.status();
+            let nonce_challenge = Self::record_dpop_nonce(&current_token, &response);
 
             if status == StatusCode::UNAUTHORIZED {
+                if nonce_challenge && !nonce_retried {
+                    nonce_retried = true;
+                    continue;
+                }
                 if !refreshed {
                     current_token = refresh_token().await?;
                     refreshed = true;
@@ -349,7 +365,32 @@ impl HttpExecutor {
         request
             .headers_mut()
             .insert(reqwest::header::AUTHORIZATION, header_value.clone());
+        #[cfg(feature = "dpop")]
+        if let Some(dpop) = token.dpop() {
+            let proof = dpop.proof_header(request.method(), request.url(), Some(token.as_str()))?;
+            request
+                .headers_mut()
+                .insert(crate::auth::dpop::DPOP_HEADER, proof);
+        }
         Ok(())
+    }
+
+    /// Caches a `DPoP-Nonce` from the response for a DPoP-bound token.
+    ///
+    /// Returns true when the response is a 401 `use_dpop_nonce` challenge.
+    #[cfg(feature = "dpop")]
+    fn record_dpop_nonce(token: &AccessToken, response: &Response) -> bool {
+        let Some(dpop) = token.dpop() else {
+            return false;
+        };
+        dpop.record_nonce(response.url(), response.headers());
+        response.status() == StatusCode::UNAUTHORIZED
+            && crate::auth::dpop::is_resource_nonce_challenge(response.headers())
+    }
+
+    #[cfg(not(feature = "dpop"))]
+    const fn record_dpop_nonce(_token: &AccessToken, _response: &Response) -> bool {
+        false
     }
 
     async fn execute_attempt(

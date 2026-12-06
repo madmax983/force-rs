@@ -59,7 +59,7 @@ async fn fetch_tenant_id<A: Authenticator>(session: &Arc<Session<A>>) -> Result<
 
     let resp = reqwest::Client::new()
         .get(&userinfo_url)
-        .bearer_auth(token.as_str())
+        .bearer_auth(token.bearer_secret("Pub/Sub userinfo")?)
         .send()
         .await
         .map_err(|e| PubSubError::Config(format!("userinfo request failed: {e}")))?;

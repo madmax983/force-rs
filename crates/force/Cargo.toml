@@ -38,6 +38,8 @@ csv = { workspace = true, optional = true }
 wiremock = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 quick-xml = { workspace = true, optional = true }
 zip = { workspace = true, optional = true }
@@ -73,6 +75,8 @@ username_password = []
 saml_bearer = []
 # OAuth 2.0 Authorization Code + PKCE flow
 auth_code = ["dep:sha2", "dep:getrandom"]
+# DPoP (RFC 9449) proofs for token and API requests
+dpop = ["dep:p256", "dep:sha2", "dep:getrandom", "dep:zeroize"]
 
 # Testing utilities
 mock = ["dep:wiremock"]
@@ -119,7 +123,7 @@ api_catalog = []
 bench-internals = ["soap"]
 
 # Meta features
-full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog"]
+full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog", "dpop"]
 all = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 
 [[example]]
