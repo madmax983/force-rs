@@ -21,10 +21,12 @@
 //! Partner API's explicit-null mechanism) rather than an empty element, matching
 //! Salesforce semantics for `update`/`upsert`.
 
-use super::{SObject, SaveResult, SoapHandler, UpsertResult, crud, parse};
+use super::{
+    QueryResult, Relationship, SObject, SaveResult, SoapHandler, UpsertResult, crud, parse,
+};
 use crate::error::{ForceError, Result, SerializationError};
 use serde::Serialize;
-use serde::de::value::{Error as ValueError, MapDeserializer};
+use serde::de::value::{Error as ValueError, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, Deserializer, IntoDeserializer, Visitor};
 
 /// Converts a serializable record into an [`SObject`] of the given type.
@@ -57,17 +59,26 @@ fn sobject_from_serializable<T: Serialize>(sobject_type: &str, record: &T) -> Re
     Ok(obj)
 }
 
-/// A borrowing deserializer for a single SOAP field value.
+/// A borrowing deserializer for a single SOAP field or relationship value.
 ///
 /// A `Some(&str)` field deserializes as a string; a `None` field (an `xsi:nil`
 /// response value) deserializes as null — yielding `None` for an `Option<_>`
 /// target and an error for a required scalar. This matches the semantics of the
 /// prior `serde_json::Value::{String, Null}` bridge while borrowing the field
 /// value instead of cloning it.
+///
+/// A parent record deserializes as a map of its fields. A child subquery
+/// deserializes in the REST shape, `{ "totalSize", "done", "records": [...] }`,
+/// so the same structs work for REST and SOAP results.
 #[derive(Clone, Copy)]
 enum FieldDeserializer<'a> {
     Str(&'a str),
     Null,
+    Bool(bool),
+    Int(i64),
+    Record(&'a SObject),
+    Children(&'a QueryResult),
+    Records(&'a [SObject]),
 }
 
 impl<'de> IntoDeserializer<'de, ValueError> for FieldDeserializer<'de> {
@@ -75,6 +86,25 @@ impl<'de> IntoDeserializer<'de, ValueError> for FieldDeserializer<'de> {
     fn into_deserializer(self) -> Self {
         self
     }
+}
+
+/// Every field and relationship of `obj` as `(name, value)` map entries.
+fn entries(obj: &SObject) -> impl Iterator<Item = (&str, FieldDeserializer<'_>)> {
+    let fields = obj.fields.iter().map(|(name, value)| {
+        let field = match value {
+            Some(s) => FieldDeserializer::Str(s.as_str()),
+            None => FieldDeserializer::Null,
+        };
+        (name.as_str(), field)
+    });
+    let relationships = obj.relationships.iter().map(|(name, rel)| {
+        let value = match rel {
+            Relationship::Record(record) => FieldDeserializer::Record(record),
+            Relationship::Records(result) => FieldDeserializer::Children(result),
+        };
+        (name.as_str(), value)
+    });
+    fields.chain(relationships)
 }
 
 impl<'de> Deserializer<'de> for FieldDeserializer<'de> {
@@ -87,6 +117,20 @@ impl<'de> Deserializer<'de> for FieldDeserializer<'de> {
         match self {
             Self::Str(s) => visitor.visit_borrowed_str(s),
             Self::Null => visitor.visit_unit(),
+            Self::Bool(b) => visitor.visit_bool(b),
+            Self::Int(i) => visitor.visit_i64(i),
+            Self::Record(record) => visitor.visit_map(MapDeserializer::new(entries(record))),
+            Self::Children(result) => visitor.visit_map(MapDeserializer::new(
+                [
+                    ("totalSize", Self::Int(result.size)),
+                    ("done", Self::Bool(result.done)),
+                    ("records", Self::Records(&result.records)),
+                ]
+                .into_iter(),
+            )),
+            Self::Records(records) => {
+                visitor.visit_seq(SeqDeserializer::new(records.iter().map(Self::Record)))
+            }
         }
     }
 
@@ -95,8 +139,8 @@ impl<'de> Deserializer<'de> for FieldDeserializer<'de> {
         V: Visitor<'de>,
     {
         match self {
-            Self::Str(_) => visitor.visit_some(self),
             Self::Null => visitor.visit_none(),
+            _ => visitor.visit_some(self),
         }
     }
 
@@ -125,7 +169,7 @@ impl<'de> Deserializer<'de> for FieldDeserializer<'de> {
             // does through `serde_json`.
             Self::Str(s) => serde::de::value::BorrowedStrDeserializer::new(s)
                 .deserialize_enum(name, variants, visitor),
-            Self::Null => self.deserialize_any(visitor),
+            _ => self.deserialize_any(visitor),
         }
     }
 
@@ -136,20 +180,13 @@ impl<'de> Deserializer<'de> for FieldDeserializer<'de> {
     }
 }
 
-/// Deserializes an [`SObject`]'s field map into a caller type.
+/// Deserializes an [`SObject`]'s fields and relationships into a caller type.
 ///
 /// Non-null fields deserialize as (borrowed) strings and nil fields as `null`,
 /// fed directly through a [`MapDeserializer`] — with no intermediate
 /// `serde_json::Value`, no field-name/value clones, and no map allocation.
 fn sobject_into_typed<T: DeserializeOwned>(obj: &SObject) -> Result<T> {
-    let entries = obj.fields.iter().map(|(name, value)| {
-        let field = match value {
-            Some(s) => FieldDeserializer::Str(s.as_str()),
-            None => FieldDeserializer::Null,
-        };
-        (name.as_str(), field)
-    });
-    T::deserialize(MapDeserializer::new(entries))
+    T::deserialize(MapDeserializer::new(entries(obj)))
         .map_err(|e: ValueError| ForceError::from(SerializationError::InvalidFormat(e.to_string())))
 }
 

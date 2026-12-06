@@ -62,6 +62,7 @@ pub(crate) mod describe;
 pub(crate) mod envelope;
 pub(crate) mod fault;
 pub(crate) mod misc;
+pub(crate) mod ops;
 pub(crate) mod parse;
 pub(crate) mod query;
 pub(crate) mod typed;
@@ -88,9 +89,13 @@ pub mod bench_hooks {
 
 pub use types::{
     DeleteResult, DescribeGlobalResult, DescribeGlobalSObject, DescribeSObjectResult,
-    FieldDescribe, PicklistEntry, QueryResult, SObject, SaveResult, SearchResult, SoapError,
+    FieldDescribe, LeadConvert, LeadConvertResult, LimitInfo, MergeRequest, MergeResult,
+    PicklistEntry, QueryResult, Relationship, SObject, SaveResult, SearchResult, SoapError,
     UpsertResult, UserInfo,
 };
+
+/// The most recent `LimitInfoHeader` seen by any SOAP handler of a client.
+pub(crate) type LimitInfoCell = Arc<std::sync::Mutex<Vec<LimitInfo>>>;
 
 use crate::error::{HttpError, Result};
 use std::sync::Arc;
@@ -150,6 +155,34 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     pub fn with_client(mut self, client: Option<impl Into<String>>) -> Self {
         self.client = client.map(Into::into);
         self
+    }
+
+    /// Returns the API limits from the most recent SOAP response that carried
+    /// a `LimitInfoHeader`, such as `API REQUESTS` usage. Empty until then.
+    ///
+    /// Shared by every SOAP handler of the same client, so
+    /// `client.soap().last_limit_info()` sees calls made through earlier
+    /// handlers.
+    #[must_use]
+    pub fn last_limit_info(&self) -> Vec<LimitInfo> {
+        self.inner
+            .soap_limit_info
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Stores the response's `LimitInfoHeader`, if it has one.
+    fn record_limit_info(&self, xml: &str) {
+        let limits = parse::parse_limit_info(xml);
+        if limits.is_empty() {
+            return;
+        }
+        *self
+            .inner
+            .soap_limit_info
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = limits;
     }
 
     /// Builds the SOAP endpoint URL, stripping the `v` prefix from the API version.
@@ -213,6 +246,7 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
         let response = self.inner.execute_request(request).await?;
         let status = response.status();
         let text = crate::http::error::read_capped_body(response, BODY_CAP_BYTES).await?;
+        self.record_limit_info(&text);
 
         if let Some(fault) = fault::parse_fault(&text) {
             if fault.is_invalid_session() {
@@ -233,3 +267,6 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod followup_tests;

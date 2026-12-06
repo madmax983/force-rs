@@ -230,6 +230,8 @@ impl<A: Authenticator> AuthenticatedBuilder<A> {
                 http_client: http_client.clone(),
                 http_executor: dc_http_executor,
                 token_manager: dc_token_manager,
+                #[cfg(feature = "soap")]
+                soap_limit_info: crate::api::soap::LimitInfoCell::default(),
             })
         });
 
@@ -238,6 +240,8 @@ impl<A: Authenticator> AuthenticatedBuilder<A> {
             http_client,
             http_executor,
             token_manager,
+            #[cfg(feature = "soap")]
+            soap_limit_info: crate::api::soap::LimitInfoCell::default(),
         };
 
         Ok(ForceClient {

@@ -33,6 +33,23 @@ pub struct SObject {
     /// The Partner API ignores empty field elements, so nulling a field
     /// requires an explicit `fieldsToNull` entry.
     pub fields_to_null: Vec<String>,
+    /// Relationship values, in response order: parent records (`Account` on
+    /// a `Contact`) and child subquery results (`Contacts` on an `Account`).
+    ///
+    /// On write, a [`Relationship::Record`] is sent as a nested element, which
+    /// sets a lookup by the parent's external ID. Child results are not sent.
+    pub relationships: Vec<(String, Relationship)>,
+}
+
+/// A relationship value on an [`SObject`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Relationship {
+    /// A parent record, such as `Account` on a `Contact`. When writing, a
+    /// record with a type and an external ID field references the parent.
+    Record(Box<SObject>),
+    /// Child records from a subquery, such as `Contacts` on an `Account`.
+    /// Fetch further pages with `query_more` and the `query_locator`.
+    Records(QueryResult),
 }
 
 impl SObject {
@@ -43,6 +60,54 @@ impl SObject {
             sobject_type: sobject_type.into(),
             fields: Vec::new(),
             fields_to_null: Vec::new(),
+            relationships: Vec::new(),
+        }
+    }
+
+    /// Adds a parent reference, consuming and returning `self`.
+    ///
+    /// Sets a lookup by external ID on write: `parent` names the parent type
+    /// and carries one external ID field.
+    ///
+    /// ```
+    /// use force::api::soap::SObject;
+    ///
+    /// let contact = SObject::new("Contact")
+    ///     .with_field("LastName", "Doe")
+    ///     .with_relationship("Account", SObject::new("Account").with_field("Ext_Id__c", "A-1"));
+    /// assert_eq!(contact.related("Account").and_then(|a| a.get("Ext_Id__c")), Some("A-1"));
+    /// ```
+    #[must_use]
+    pub fn with_relationship(mut self, name: impl Into<String>, parent: Self) -> Self {
+        self.relationships
+            .push((name.into(), Relationship::Record(Box::new(parent))));
+        self
+    }
+
+    /// Returns the first relationship value named `name`.
+    #[must_use]
+    pub fn relationship(&self, name: &str) -> Option<&Relationship> {
+        self.relationships
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, r)| r)
+    }
+
+    /// Returns the parent record named `name`, if the response included one.
+    #[must_use]
+    pub fn related(&self, name: &str) -> Option<&Self> {
+        match self.relationship(name)? {
+            Relationship::Record(record) => Some(record),
+            Relationship::Records(_) => None,
+        }
+    }
+
+    /// Returns the child subquery result named `name`, if the response included one.
+    #[must_use]
+    pub fn children(&self, name: &str) -> Option<&QueryResult> {
+        match self.relationship(name)? {
+            Relationship::Records(result) => Some(result),
+            Relationship::Record(_) => None,
         }
     }
 
@@ -287,4 +352,121 @@ pub struct DescribeGlobalResult {
     pub max_batch_size: Option<i64>,
     /// The objects available in the org.
     pub sobjects: Vec<DescribeGlobalSObject>,
+}
+
+/// One merge request: a master record and the records to merge into it.
+///
+/// Salesforce merges at most two records into the master per request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeRequest {
+    /// The surviving record. Needs `sobject_type` and `Id`; other fields are
+    /// written to the master.
+    pub master_record: SObject,
+    /// Ids of the one or two records to merge into the master and delete.
+    pub record_to_merge_ids: Vec<String>,
+}
+
+impl MergeRequest {
+    /// Creates a request that merges `ids` into the master of `sobject_type`
+    /// with Id `master_id`.
+    #[must_use]
+    pub fn new<I, S>(sobject_type: &str, master_id: &str, ids: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            master_record: SObject::new(sobject_type).with_field("Id", master_id),
+            record_to_merge_ids: ids.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// The result of one merge request.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MergeResult {
+    /// The master record Id.
+    pub id: Option<String>,
+    /// Whether the merge succeeded.
+    pub success: bool,
+    /// Ids of the records merged into the master (now deleted).
+    pub merged_record_ids: Vec<String>,
+    /// Ids of child records re-parented to the master.
+    pub updated_related_ids: Vec<String>,
+    /// Errors when `success` is `false`.
+    pub errors: Vec<SoapError>,
+}
+
+/// One lead to convert, for `convert_lead`.
+///
+/// Only `lead_id` and `converted_status` are required. Leave `account_id` or
+/// `contact_id` unset to create new records.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LeadConvert {
+    /// Existing account to merge the lead into.
+    pub account_id: Option<String>,
+    /// Skip the duplicate check when creating the account.
+    pub bypass_account_dedupe_check: Option<bool>,
+    /// Skip the duplicate check when creating the contact.
+    pub bypass_contact_dedupe_check: Option<bool>,
+    /// Existing contact to merge the lead into (needs `account_id`).
+    pub contact_id: Option<String>,
+    /// A converted lead status (a `LeadStatus` with `IsConverted = true`).
+    pub converted_status: String,
+    /// Create no opportunity.
+    pub do_not_create_opportunity: Option<bool>,
+    /// The lead to convert.
+    pub lead_id: String,
+    /// Existing opportunity to attach the lead to.
+    pub opportunity_id: Option<String>,
+    /// Name of the new opportunity (defaults to the company name).
+    pub opportunity_name: Option<String>,
+    /// Overwrite `LeadSource` on an existing contact.
+    pub overwrite_lead_source: Option<bool>,
+    /// Owner of the new records (defaults to the lead owner).
+    pub owner_id: Option<String>,
+    /// Email the new owner.
+    pub send_notification_email: Option<bool>,
+}
+
+impl LeadConvert {
+    /// Converts `lead_id` with `converted_status`, creating new records.
+    #[must_use]
+    pub fn new(lead_id: impl Into<String>, converted_status: impl Into<String>) -> Self {
+        Self {
+            lead_id: lead_id.into(),
+            converted_status: converted_status.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// The result of one lead conversion.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LeadConvertResult {
+    /// The converted lead.
+    pub lead_id: Option<String>,
+    /// The account created or merged into.
+    pub account_id: Option<String>,
+    /// The contact created or merged into.
+    pub contact_id: Option<String>,
+    /// The opportunity created or attached, if any.
+    pub opportunity_id: Option<String>,
+    /// The related person account, in orgs with person accounts.
+    pub related_person_account_id: Option<String>,
+    /// Whether the conversion succeeded.
+    pub success: bool,
+    /// Errors when `success` is `false`.
+    pub errors: Vec<SoapError>,
+}
+
+/// One API limit from a response's `LimitInfoHeader`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LimitInfo {
+    /// The limit name, such as `API REQUESTS`.
+    pub limit_type: String,
+    /// Usage so far in the current window.
+    pub current: i64,
+    /// The maximum for the window.
+    pub limit: i64,
 }

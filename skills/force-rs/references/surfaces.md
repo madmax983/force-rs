@@ -136,6 +136,10 @@ for r in results {
 }
 ```
 
+Query results keep relationships: `record.related("Account")` (parent) and
+`record.children("Contacts")` (subquery `QueryResult`). Also `merge`, `convert_lead`,
+`set_password`, `reset_password`, and `last_limit_info()` for `LimitInfoHeader` usage.
+
 ## API Catalog (`api_catalog`)
 
 ```rust

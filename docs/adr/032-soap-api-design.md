@@ -217,15 +217,34 @@ records, which is more honest than the untyped `retrieve`.
 
 ### Negative
 
-- **Nested relationship records / child subqueries are skipped** in the v1 flat
-  record model (documented follow-up).
-- **`merge`, `convertLead`, `setPassword`, streaming `queryMore` ergonomics, and
-  `LimitInfoHeader` surfacing** are follow-ups, not in v1.
+- ~~Nested relationship records / child subqueries are skipped~~ and ~~`merge`,
+  `convertLead`, `setPassword`, `LimitInfoHeader`~~ shipped after v0.6.0, see
+  "Follow-ups shipped" below. Streaming `queryMore` ergonomics remain a follow-up.
 - **Inherited `quick-xml` advisories remain** in the `iceberg` subtree (0.37.5 /
   0.38.4); resolving those requires upgrading `iceberg`/`opendal`/`reqsign`,
   which is out of scope for this change.
 - **Field/type names are trusted identifiers** — values are fully escaped, but a
   caller passing a syntactically invalid field API name would produce invalid
   XML rather than a validation error.
+
+## Follow-ups shipped (December 2026)
+
+- **Relationships.** `SObject::relationships` holds parent records
+  (`Relationship::Record`, an element with a `<type>` child) and child subqueries
+  (`Relationship::Records`, a `QueryResult`). A nil parent stays a `None` field.
+  Writing sends parent records as nested elements, which sets a lookup by
+  external ID; child results are never written. The typed bridge maps a parent
+  to a nested map and a child subquery to the REST shape
+  (`{ totalSize, done, records }`), so REST structs work unchanged.
+- **`merge`, `convertLead`, `setPassword`, `resetPassword`.** Batches are checked
+  before sending (1–200 items, 1–2 merge Ids, master `Id`, lead Id and status).
+  `convertLead` writes elements in WSDL order. Passwords travel as
+  `SecretString`.
+- **`LimitInfoHeader`.** Each response's header fragment (not the whole body) is
+  parsed and stored on the session, so every SOAP handler of a client sees the
+  latest value through `last_limit_info()`. A response without the header keeps
+  the previous value.
+- Adding `relationships` to `SObject` breaks struct literals; `SObject::new` and
+  `..Default::default()` are unaffected.
 
 [`SObject`]: ../../crates/force/src/api/soap/types.rs

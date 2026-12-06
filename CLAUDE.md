@@ -109,7 +109,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `agentforce` - Umbrella feature (models + agent_api)
 - `account_engagement` - Account Engagement (Pardot) API v5 (separate `pi.pardot.com` host, business-unit-scoped prospects/lists/campaigns/etc.)
 - `analytics` - Reports & Dashboards REST API (report runs/instances/describe, dashboard results/refresh/status)
-- `soap` - Classic SOAP Partner API (untyped generic CRUD/query/search/describe over `/services/Soap/u/`, OAuth token in `SessionHeader`)
+- `soap` - Classic SOAP Partner API (untyped generic CRUD/query/search/describe, relationships, merge/convertLead/passwords, `LimitInfoHeader` over `/services/Soap/u/`, OAuth token in `SessionHeader`)
 - `api_catalog` - API Catalog MCP server registry (`/api-catalog/mcp-servers`, v68.0+)
 - `metadata` - Metadata API (deploy/retrieve zips over `/services/Soap/m/`, status polling, zip helpers; depends on `soap`)
 - `jwt` - JWT Bearer authentication flow
@@ -311,7 +311,8 @@ crates/force/src/
     │   ├── crud.rs        # create/update/upsert/delete/retrieve
     │   ├── query.rs       # query/query_more/query_all/search
     │   ├── describe.rs    # describe_sobject/describe_sobjects/describe_global
-    │   ├── typed.rs       # serde bridge: *_typed::<T> (query/retrieve/create/update/upsert)
+    │   ├── typed.rs       # serde bridge: *_typed::<T> (query/retrieve/create/update/upsert), nested relationships
+    │   ├── ops.rs         # merge/convert_lead/set_password/reset_password
     │   └── misc.rs        # get_user_info/get_server_timestamp
     ├── metadata/          # Feature: metadata (Metadata API, /services/Soap/m/)
     │   ├── mod.rs         # MetadataHandler: deploy/retrieve/status/cancel + poll + *_and_wait
