@@ -525,6 +525,17 @@ impl<A: Authenticator, C: LakeCatalog, M: MergeRunner> CdcSink<A, C, M> {
                         deadline = None;
                     }
                 }
+                Some(Ok(PubSubEvent::KeepAlive {
+                    latest_replay_id: Some(position),
+                })) if pending.is_empty() && !matches!(table.resume, ReplayPreset::Custom(_)) => {
+                    // No change has been checkpointed yet: keep the keepalive's
+                    // position, so a restart does not start at Latest again and
+                    // skip what was published while stopped.
+                    last_replay = Some(position);
+                    self.flush(table, &mut pending, &mut last_replay, &mut report)
+                        .await?;
+                    deadline = None;
+                }
                 Some(Ok(PubSubEvent::KeepAlive { .. } | PubSubEvent::Reconnected { .. })) => {
                     self.flush(table, &mut pending, &mut last_replay, &mut report)
                         .await?;
@@ -608,6 +619,11 @@ impl<A: Authenticator, C: LakeCatalog, M: MergeRunner> CdcSink<A, C, M> {
                 found.remove(&key)
             });
             if let Some(fields) = fields {
+                // Key the row by the canonical 18-character ID, so the MERGE
+                // matches the snapshot row.
+                if let Some(Value::String(id)) = fields.get("Id") {
+                    change.record_id.clone_from(id);
+                }
                 change.op = ChangeOp::Upsert;
                 change.set_columns = table.column_set.clone();
                 change.values = fields;
