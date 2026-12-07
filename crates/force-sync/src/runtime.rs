@@ -17,9 +17,10 @@ use crate::{
         postgres::project_sync_link,
         salesforce::{ApplyError, SalesforceApplier},
         steps::{
-            ApplyPlan, ApplyResolution, GraphNode, GraphParent, MISSING_JOURNAL_ROW, ParentLink,
-            ParentLinks, RemoteCall, RemoteOutcome, build_graph, graph_outcome,
-            parse_salesforce_id, plan_apply, wire_payload,
+            ApplyPlan, ApplyResolution, CLAIMED_BY_GRAPH, GraphNode, GraphParent,
+            MISSING_JOURNAL_ROW, PARENT_APPLY_IN_FLIGHT, ParentLink, ParentLinks, RemoteCall,
+            RemoteOutcome, build_graph, graph_outcome, parse_salesforce_id, plan_apply,
+            wire_payload,
         },
     },
     capture::{
@@ -32,8 +33,15 @@ use crate::{
     model::{ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem},
     plan::MergeOutcome,
     plan_change, reconcile,
-    store::pg::{LeasedTask, PgStore, SyncConflict, SyncLink},
+    store::pg::{
+        LeasedTask, PgStore, SyncConflict, SyncLink,
+        record_map::{self, JournalChange},
+    },
 };
+use force::types::SalesforceId;
+
+/// Seconds a deferred apply task waits before its next attempt.
+const DEFER_SECONDS: i64 = 5;
 
 struct ApplyTaskContext {
     _journal_id: i64,
@@ -44,6 +52,9 @@ struct ApplyTaskContext {
 /// The journal row, current payload and sync link behind one apply task.
 struct ApplySubject {
     envelope: ChangeEnvelope,
+    /// The envelope the planner reads when it differs from the journal row:
+    /// a Salesforce upsert with its parent references as external IDs.
+    planned: Option<ChangeEnvelope>,
     current_payload: Option<Value>,
     existing_link: Option<SyncLink>,
 }
@@ -176,8 +187,9 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<bool, ForceSyncError> {
         let subject = self.load_apply_subject(task.task_id).await?;
-        let parents = self.resolve_parents(subject.as_ref()).await?;
-        let plan = self.plan_subject(subject.as_ref(), &parents, batch_size)?;
+        let plan = self
+            .prepare_subject(task.task_id, subject.as_ref(), batch_size)
+            .await?;
         let resolution = match plan {
             ApplyPlan::Remote(call) => {
                 let outcome = self.execute_remote(&call).await;
@@ -200,8 +212,59 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         let subject = self.load_apply_subject(task_id).await?;
-        let parents = self.resolve_parents(subject.as_ref()).await?;
-        self.plan_subject(subject.as_ref(), &parents, batch_size)
+        self.prepare_subject(task_id, subject.as_ref(), batch_size)
+            .await
+    }
+
+    /// Plans one apply task, claiming the parents that a graph plan writes.
+    ///
+    /// A task defers while another task's graph claims its record. A task
+    /// whose plan writes pending parents claims them first and then reads
+    /// them again, so the graph carries every parent change journaled before
+    /// the claim, and no parent apply runs until finalize releases it.
+    async fn prepare_subject(
+        &self,
+        task_id: i64,
+        subject: Option<&ApplySubject>,
+        batch_size: usize,
+    ) -> Result<ApplyPlan, ForceSyncError> {
+        let Some(subject) = subject else {
+            return self.plan_subject(None, &ParentLinks::new(), batch_size);
+        };
+        let key = subject.envelope.sync_key();
+        if self
+            .store
+            .graph_claim_blocks(task_id, key.tenant(), key.object_name(), key.external_id())
+            .await?
+        {
+            return Ok(ApplyPlan::Defer {
+                reason: CLAIMED_BY_GRAPH.to_owned(),
+            });
+        }
+        let mut parents = self.resolve_parents(Some(subject)).await?;
+        let pending: Vec<(String, String)> = parents
+            .values()
+            .filter_map(|parent| match parent {
+                ParentLink::Pending(parent) => Some((
+                    parent.node.object_name.clone(),
+                    parent.node.external_id.clone(),
+                )),
+                ParentLink::Linked(_) | ParentLink::Unresolved(_) => None,
+            })
+            .collect();
+        if !pending.is_empty() {
+            if !self
+                .store
+                .claim_graph_records(task_id, key.tenant(), &pending)
+                .await?
+            {
+                return Ok(ApplyPlan::Defer {
+                    reason: PARENT_APPLY_IN_FLIGHT.to_owned(),
+                });
+            }
+            parents = self.resolve_parents(Some(subject)).await?;
+        }
+        self.plan_subject(Some(subject), &parents, batch_size)
     }
 
     /// Finalize phase: writes the link and settles the task for `lease_owner`.
@@ -354,6 +417,146 @@ impl<A: Authenticator> SyncEngine<A> {
         Ok(links)
     }
 
+    /// Finds the external ID of the `parent_object` record that a Salesforce
+    /// ID names.
+    ///
+    /// Returns `None` when `value` is not a Salesforce ID or names no known
+    /// record.
+    async fn parent_external_id(
+        &self,
+        tenant: &str,
+        parent_object: &str,
+        value: &str,
+    ) -> Result<Option<String>, ForceSyncError> {
+        let Ok(salesforce_id) = SalesforceId::new(value) else {
+            return Ok(None);
+        };
+        let client = self.store.pool().get().await?;
+        record_map::external_id_for_salesforce_record_in_tx(
+            &**client,
+            tenant,
+            parent_object,
+            salesforce_id.to_18().as_str(),
+        )
+        .await
+    }
+
+    /// Rewrites the parent references of a Salesforce upsert as external IDs.
+    ///
+    /// A Salesforce change names a parent by its Salesforce ID, while the
+    /// stored state of a record names it by external ID. The planner compares
+    /// the two, so it reads the rewritten payload. A parent the record map
+    /// does not know keeps its Salesforce ID. Returns `None` when nothing is
+    /// rewritten.
+    async fn canonical_references(
+        &self,
+        envelope: &ChangeEnvelope,
+    ) -> Result<Option<ChangeEnvelope>, ForceSyncError> {
+        if envelope.source() != SourceSystem::Salesforce
+            || envelope.operation() != ChangeOperation::Upsert
+        {
+            return Ok(None);
+        }
+        let Some(object) = self.objects.get(envelope.sync_key().object_name()) else {
+            return Ok(None);
+        };
+        let Value::Object(fields) = envelope.payload() else {
+            return Ok(None);
+        };
+        let tenant = envelope.sync_key().tenant();
+        let mut rewritten = fields.clone();
+        let mut changed = false;
+        for reference in object.parents() {
+            let Some(value) = fields.get(reference.field()).and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(external_id) = self
+                .parent_external_id(tenant, reference.parent_object(), value)
+                .await?
+            {
+                rewritten.insert(reference.field().to_owned(), Value::String(external_id));
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(None);
+        }
+        let mut canonical = ChangeEnvelope::new(
+            envelope.sync_key().clone(),
+            envelope.source(),
+            envelope.operation(),
+            envelope.observed_at(),
+            Value::Object(rewritten),
+        );
+        if let Some(cursor) = envelope.cursor() {
+            canonical = canonical.with_cursor(cursor.clone());
+        }
+        Ok(Some(canonical))
+    }
+
+    /// Folds a parent's pending Postgres changes onto its current state.
+    ///
+    /// Every change after the last one the parent's link applied is merged
+    /// in order, so an earlier change's fields survive a later partial
+    /// update. Returns the folded payload and the latest change, or the
+    /// reason the parent cannot be written.
+    async fn fold_pending_parent(
+        &self,
+        parent: &ObjectSync,
+        tenant: &str,
+        external_id: &str,
+        link: Option<&SyncLink>,
+        name: &str,
+    ) -> Result<Result<(Value, JournalChange), String>, ForceSyncError> {
+        let parent_object = parent.object_name();
+        let after_cursor = link
+            .filter(|link| {
+                link.last_source.as_deref() == Some(SourceSystem::Postgres.as_db_value())
+            })
+            .and_then(|link| link.last_source_cursor.as_deref());
+        let mut changes = self
+            .store
+            .pending_postgres_changes(tenant, parent_object, external_id, after_cursor)
+            .await?;
+        let Some(change) = changes.pop() else {
+            return Ok(Err(format!(
+                "{name} has no Salesforce ID and no Postgres change to write"
+            )));
+        };
+        if change.operation == ChangeOperation::Delete {
+            return Ok(Err(format!("{name} is deleted")));
+        }
+        let mut payload = self
+            .store
+            .get_record_state(tenant, parent_object, external_id)
+            .await?;
+        for pending in changes.iter().chain(std::iter::once(&change)) {
+            if pending.operation == ChangeOperation::Delete {
+                payload = None;
+                continue;
+            }
+            match merge_payload(
+                parent,
+                payload.as_ref(),
+                SourceSystem::Postgres,
+                &pending.payload,
+            ) {
+                MergeOutcome::Merged(merged) => payload = Some(merged),
+                MergeOutcome::Noop => {}
+                MergeOutcome::Conflict { fields } => {
+                    return Ok(Err(format!(
+                        "{name} has planner conflicts: {}",
+                        fields.join(",")
+                    )));
+                }
+            }
+        }
+        // The last change is an upsert, so the fold ends with a payload.
+        Ok(payload
+            .map(|payload| (payload, change))
+            .ok_or_else(|| format!("{name} is deleted")))
+    }
+
     /// Resolves one parent record by its sync key.
     async fn resolve_parent(
         &self,
@@ -378,42 +581,26 @@ impl<A: Authenticator> SyncEngine<A> {
             if let Some(salesforce_id) = &link.salesforce_id {
                 return Ok(ParentLink::Linked(salesforce_id.clone()));
             }
+        } else if self
+            .parent_external_id(tenant, parent_object, external_id)
+            .await?
+            .is_some()
+        {
+            // The stored state kept a Salesforce ID from a Salesforce change
+            // whose parent was not yet known. It names a known parent.
+            return Ok(ParentLink::Linked(external_id.to_owned()));
         }
         let Some(external_id_field) = parent.external_id_field() else {
             return Ok(ParentLink::Unresolved(format!(
                 "{name}: object {parent_object} has no external ID field"
             )));
         };
-        let Some(change) = self
-            .store
-            .latest_postgres_change(tenant, parent_object, external_id)
+        let (payload, change) = match self
+            .fold_pending_parent(parent, tenant, external_id, link.as_ref(), &name)
             .await?
-        else {
-            return Ok(ParentLink::Unresolved(format!(
-                "{name} has no Salesforce ID and no Postgres change to write"
-            )));
-        };
-        if change.operation == ChangeOperation::Delete {
-            return Ok(ParentLink::Unresolved(format!("{name} is deleted")));
-        }
-        let current = self
-            .store
-            .get_record_state(tenant, parent_object, external_id)
-            .await?;
-        let payload = match merge_payload(
-            parent,
-            current.as_ref(),
-            SourceSystem::Postgres,
-            &change.payload,
-        ) {
-            MergeOutcome::Merged(payload) => payload,
-            MergeOutcome::Noop => current.unwrap_or(change.payload),
-            MergeOutcome::Conflict { fields } => {
-                return Ok(ParentLink::Unresolved(format!(
-                    "{name} has planner conflicts: {}",
-                    fields.join(",")
-                )));
-            }
+        {
+            Ok(folded) => folded,
+            Err(reason) => return Ok(ParentLink::Unresolved(reason)),
         };
 
         // A parent's own parents must be linked already: the graph is two
@@ -491,7 +678,7 @@ impl<A: Authenticator> SyncEngine<A> {
                     .values()
                     .any(|parent| matches!(parent, ParentLink::Pending(_))),
             },
-            &subject.envelope,
+            subject.planned.as_ref().unwrap_or(&subject.envelope),
         );
 
         plan_apply(
@@ -503,7 +690,22 @@ impl<A: Authenticator> SyncEngine<A> {
         )
     }
 
+    /// Settles one task and releases the graph claims it holds.
     async fn finalize_subject(
+        &self,
+        lease_owner: &str,
+        task_id: i64,
+        subject: Option<&ApplySubject>,
+        resolution: &ApplyResolution,
+    ) -> Result<bool, ForceSyncError> {
+        let applied = self
+            .settle_subject(lease_owner, task_id, subject, resolution)
+            .await?;
+        self.store.release_graph_claims(task_id).await?;
+        Ok(applied)
+    }
+
+    async fn settle_subject(
         &self,
         lease_owner: &str,
         task_id: i64,
@@ -528,6 +730,17 @@ impl<A: Authenticator> SyncEngine<A> {
             }
             ApplyPlan::Noop => {
                 self.store.ack_task_for_worker(lease_owner, task_id).await?;
+                Ok(false)
+            }
+            ApplyPlan::Defer { reason } => {
+                self.store
+                    .retry_task_for_worker(
+                        lease_owner,
+                        task_id,
+                        Timestamp::now() + jiff::SignedDuration::from_secs(DEFER_SECONDS),
+                        reason,
+                    )
+                    .await?;
                 Ok(false)
             }
             ApplyPlan::Conflict { fields } => {
@@ -728,8 +941,10 @@ impl<A: Authenticator> SyncEngine<A> {
             .store
             .get_link(key.tenant(), key.object_name(), key.external_id())
             .await?;
+        let planned = self.canonical_references(&context.envelope).await?;
         Ok(Some(ApplySubject {
             envelope: context.envelope,
+            planned,
             current_payload: context.current_payload,
             existing_link,
         }))
