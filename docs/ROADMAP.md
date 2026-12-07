@@ -38,7 +38,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Crate | What shipped | Design |
 |-------|--------------|--------|
 | `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding | [018](adr/018-force-pubsub-crate.md) |
-| `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md) |
+| `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md) |
 | `force-lake` | Salesforce to S3 Tables / Iceberg snapshot sink; CDC ingestion through `force-pubsub` with a change table and idempotent Athena `MERGE` (`cdc`) | [030](adr/030-force-lake-crate.md), [043](adr/043-force-lake-cdc.md) |
 | `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys | [034](adr/034-marketing-cloud-engagement-crate.md) |
 
@@ -48,7 +48,7 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | CDC follow-ups: use the `force_pubsub::cdc` bitmap decoder for explicit nulls, fan out multi-record events, Composite Graph apply lane | `force-sync` | Explicit nulls and multi-record events are dropped or quarantined today | [ADR-037](adr/037-cdc-sparse-change-events.md), [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
+| 1 | Composite Graph apply lane for dependent records | `force-sync` | The planner routes dependent records to a lane the runtime does not run | [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
 | 2 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
 | 3 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
 | 4 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |

@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### `force-pubsub`
 - `PubSubError` has a new `ChangeEvent` variant. Exhaustive matches without a wildcard must handle it.
 
+#### `force-sync`
+- `SourceCursor` has a new `SalesforceReplayRecord` variant. Exhaustive matches without a wildcard must handle it. `CdcWindowReport` counts and the `capture_stream` return value now count records, so a multi-record event counts once per record. A multi-record event is captured instead of quarantined.
+
 ### Added
 
 #### `force`
@@ -33,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### `force-lake`
 - CDC ingestion (`cdc` feature), see [ADR-043](docs/adr/043-force-lake-cdc.md). `force_lake::cdc::CdcSink` follows an object's change events through `force-pubsub`, folds each batch into one change per record (re-reading gap events, compound fields and diffed long text by ID), appends it to `{Object}_changes` with the batch number and replay ID in the same Iceberg commit's snapshot summary, and applies it with an idempotent `MERGE` (`merge_sql`). `AthenaMergeRunner` runs the `MERGE` on Athena (`s3tablescatalog/<bucket>`); `MergeRunner` takes any other engine. `open` resumes from the checkpoint and re-runs the last batch's `MERGE`. `LakeCatalog::snapshot_properties` and `SnapshotData::with_property` carry the checkpoint. Date, time and datetime columns also accept the epoch numbers change events use, and `Int64` columns are supported.
+
+#### `force-sync`
+- CDC follow-ups, see [ADR-037](docs/adr/037-cdc-sparse-change-events.md#follow-ups-shipped-december-2026). `CdcSource::event_schema` (served by `PubSubHandler`) lets capture decode an update's `changedFields`/`nulledFields` bitmaps, so a field set to null is captured as an explicit null and only the named fields are kept. An event that names several records fans out to one journal row per record, with the new `SourceCursor::SalesforceReplayRecord` cursor; a record whose key cannot be resolved is quarantined alone.
 
 #### `force-pubsub`
 - `force_pubsub::cdc`: `ChangeEventHeader`, `ChangeType` (with the `GAP_*` types) and `ChangeEvent::decode`, which decodes the `changedFields`/`nulledFields`/`diffFields` bitmaps against the event's Avro schema into `Field` and `Compound.Nested` names (`decode_field_bitmap`). `PubSubHandler::event_schema` returns an event's schema from the cache or `GetSchema`. `apache_avro` is re-exported.

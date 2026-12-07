@@ -50,6 +50,14 @@ impl ChangeOperation {
 pub enum SourceCursor {
     /// Salesforce CDC replay identifier.
     SalesforceReplayId(i64),
+    /// One record of a Salesforce change event that names several records.
+    /// Each record gets its own journal row, so the cursor adds the record ID.
+    SalesforceReplayRecord {
+        /// The event's replay identifier.
+        replay_id: i64,
+        /// The record this journal row is for.
+        record_id: String,
+    },
     /// Postgres logical sequence number or outbox position.
     PostgresLsn(String),
     /// Snapshot or backfill watermark.
@@ -67,6 +75,10 @@ impl SourceCursor {
                 let _ = write!(s, "salesforce-replay-id:{replay_id}");
                 s
             }
+            Self::SalesforceReplayRecord {
+                replay_id,
+                record_id,
+            } => format!("salesforce-replay-record:{replay_id}:{record_id}"),
             Self::PostgresLsn(lsn) => {
                 let mut s = String::with_capacity(13 + lsn.len());
                 s.push_str("postgres-lsn:");

@@ -697,6 +697,22 @@ fn parse_source_cursor(value: &str) -> Result<SourceCursor, ForceSyncError> {
         return Ok(SourceCursor::SalesforceReplayId(replay_id));
     }
 
+    if let Some(rest) = value.strip_prefix("salesforce-replay-record:") {
+        let invalid = || ForceSyncError::InvalidStoredValue {
+            field: "source_cursor",
+            value: value.to_owned(),
+        };
+        let (replay_id, record_id) = rest.split_once(':').ok_or_else(invalid)?;
+        let replay_id = replay_id.parse::<i64>().map_err(|_| invalid())?;
+        if record_id.is_empty() {
+            return Err(invalid());
+        }
+        return Ok(SourceCursor::SalesforceReplayRecord {
+            replay_id,
+            record_id: record_id.to_owned(),
+        });
+    }
+
     if let Some(lsn) = value.strip_prefix("postgres-lsn:") {
         return Ok(SourceCursor::PostgresLsn(lsn.to_owned()));
     }
@@ -851,6 +867,26 @@ mod tests {
         let cursor = parse_source_cursor("salesforce-replay-id:42")
             .unwrap_or_else(|e| panic!("unexpected error: {e}"));
         assert_eq!(cursor, SourceCursor::SalesforceReplayId(42));
+    }
+
+    #[test]
+    fn parse_source_cursor_salesforce_replay_record_round_trips() {
+        let cursor = SourceCursor::SalesforceReplayRecord {
+            replay_id: 42,
+            record_id: "001A".to_owned(),
+        };
+        assert_eq!(cursor.as_db_value(), "salesforce-replay-record:42:001A");
+        let parsed = parse_source_cursor(&cursor.as_db_value())
+            .unwrap_or_else(|e| panic!("unexpected error: {e}"));
+        assert_eq!(parsed, cursor);
+
+        for bad in [
+            "salesforce-replay-record:42",
+            "salesforce-replay-record:x:001A",
+            "salesforce-replay-record:42:",
+        ] {
+            assert!(parse_source_cursor(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

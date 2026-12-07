@@ -120,14 +120,40 @@ still reads.
 - Ordinary updates and deletes now reach the journal under the right key.
 - An update that sets a field to null is not captured as a null. The field
   keeps its previous value until the next create, undelete or reconcile.
+  *Superseded by the follow-ups below when the source serves event schemas.*
 - An event that names several records is quarantined. A mass update with
   identical values can produce one. The dead letter keeps the record IDs, and
-  a reconcile pass repairs the drift.
+  a reconcile pass repairs the drift. *Superseded: such an event now fans out.*
 - A gap event is quarantined. It tells the operator to reconcile the record.
 - A sparse event for a record that force-sync never saw is quarantined. This
   happens when a stream starts at `Latest` after the record was created. A
   backfill or a reconcile pass links such records.
 - The journal no longer stores `ChangeEventHeader`.
+
+## Follow-ups shipped (December 2026)
+
+- **Explicit nulls.** `CdcSource::event_schema` returns the Avro schema of an
+  event (`PubSubHandler` serves it from its schema cache; the default is
+  `None`). With it, capture decodes an update's `changedFields` and
+  `nulledFields` with `force_pubsub::cdc::ChangeEvent::decode`
+  ([ADR-043](043-force-lake-cdc.md)). The body keeps exactly the named
+  fields: changed fields with their values, nulled fields as explicit nulls,
+  `Compound.Part` names nested under the compound field. Without a schema, or
+  when the bitmaps are absent or do not fit the schema, capture drops nulls as
+  before (a mismatch is logged).
+- **Multi-record fan-out.** An event that names several records becomes one
+  journal row per record. Each row's cursor is the new
+  `SourceCursor::SalesforceReplayRecord { replay_id, record_id }`
+  (`salesforce-replay-record:{replay}:{record}`), so the rows do not collide
+  on `(source, source_cursor)` and a redelivery is a duplicate per record. A
+  single-record event keeps `salesforce-replay-id:{replay}`. The shared body
+  never keys a fanned-out record: its key comes from the record map or link.
+  A record whose key cannot be resolved is quarantined alone; the others are
+  captured, and the checkpoint moves past the event in the same transaction.
+  `CdcWindowReport` and `capture_stream` count records, not events.
+
+The Composite Graph apply lane is still open
+([vantage/force-sync-engine.md](../vantage/force-sync-engine.md)).
 
 ## Verification
 
@@ -138,6 +164,11 @@ still reads.
   them: a sparse update after a create in the same window, an update of a
   record that only a link knows, a delete, an unknown record, a multi-record
   event, a gap event, and a create whose apply links the record ID.
+- Follow-ups: unit tests decode bitmaps (explicit nulls, compound parts, a
+  mismatch falling back), and fan out; `tests/cdc_window.rs` fans a
+  multi-record event out with per-record cursors and duplicates, quarantines
+  one unresolvable record alone, and captures an explicit null through a
+  source that serves the schema.
 - `tests/cdc_window.rs` apply tests: a sparse delete of an applied record
   tombstones its link, and a change to a field that only the stored record
   state knows is still a conflict.

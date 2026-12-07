@@ -4,10 +4,12 @@ use std::{pin::Pin, time::Duration};
 
 use async_trait::async_trait;
 use force::auth::Authenticator;
+use force_pubsub::apache_avro::Schema as AvroSchema;
+use force_pubsub::cdc::ChangeEvent;
 use force_pubsub::{PubSubError, PubSubEvent, PubSubHandler, ReplayId, ReplayPreset};
 use futures::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio_postgres::GenericClient;
 
 use crate::{
@@ -38,6 +40,19 @@ pub trait CdcSource: Send + Sync {
         topic: &str,
         replay: ReplayPreset,
     ) -> Result<CdcEventStream, ForceSyncError>;
+
+    /// The Avro schema of events with `schema_id`, used to decode the
+    /// `changedFields` and `nulledFields` bitmaps of an update.
+    ///
+    /// The default returns `None`: capture then keeps an update's non-null
+    /// fields, and cannot tell an explicit null from an unchanged field.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the schema cannot be fetched.
+    async fn event_schema(&self, _schema_id: &str) -> Result<Option<AvroSchema>, ForceSyncError> {
+        Ok(None)
+    }
 }
 
 #[async_trait]
@@ -48,6 +63,10 @@ impl<A: Authenticator + 'static> CdcSource for PubSubHandler<A> {
         replay: ReplayPreset,
     ) -> Result<CdcEventStream, ForceSyncError> {
         Ok(Self::subscribe(self, topic, replay).await?)
+    }
+
+    async fn event_schema(&self, schema_id: &str) -> Result<Option<AvroSchema>, ForceSyncError> {
+        Ok(Some(Self::event_schema(self, schema_id).await?))
     }
 }
 
@@ -176,24 +195,28 @@ pub enum CdcWindowEnd {
 }
 
 /// What one capture window did.
+///
+/// Counts are per record: an event that names several records counts once
+/// for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CdcWindowReport {
-    /// Events written to the journal, each with an apply task.
+    /// Records written to the journal, each with an apply task.
     pub captured: usize,
-    /// Events already in the journal, such as a redelivery after a restart.
+    /// Records already in the journal, such as a redelivery after a restart.
     pub duplicates: usize,
-    /// Events moved to `sync_dead_letter` because their content is invalid.
+    /// Events or records moved to `sync_dead_letter` because their content
+    /// is invalid.
     pub quarantined: usize,
     /// Why the window ended.
     pub end: CdcWindowEnd,
 }
 
-/// What capturing one event did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EventOutcome {
-    Captured,
-    Duplicate,
-    Quarantined,
+/// What capturing one event did, per record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct EventOutcome {
+    captured: usize,
+    duplicates: usize,
+    quarantined: usize,
 }
 
 /// How long the first window of a [`CdcStart::Latest`] stream with no
@@ -235,74 +258,178 @@ const fn uncapturable(reason: String) -> ForceSyncError {
     ForceSyncError::UncapturableCdcEvent { reason }
 }
 
-/// A change event split into the parts that capture uses.
+/// One record of a change event, split into the parts that capture uses.
 #[derive(Debug, Clone, PartialEq)]
 struct CdcEvent {
     operation: ChangeOperation,
-    /// The one record that the event names, from `ChangeEventHeader.recordIds`.
+    /// The record, from `ChangeEventHeader.recordIds`.
     record_id: Option<String>,
     /// The record fields, without the header.
     body: Value,
+    /// Whether the body's external ID keys the record. Not for an event that
+    /// names several records: they share one body.
+    key_from_body: bool,
+    /// Whether the event named several records, so each record needs its own
+    /// journal cursor.
+    fanned_out: bool,
 }
 
-/// Reads a change event payload.
+/// Reads a change event payload into one [`CdcEvent`] per record it names.
 ///
-/// The header leaves the body. An update or delete event names its changed
-/// fields only, and every other field is null. So the nulls of such an event
-/// are dropped, and a null never overwrites a known value. A create keeps
-/// its nulls. The record ID joins the body as `Id`, so the applied change
-/// projects it onto the sync link.
+/// The header leaves the body. An update names its changed fields:
+///
+/// * With the event `schema`, the `changedFields` and `nulledFields`
+///   bitmaps are decoded. The body keeps exactly those fields, and a nulled
+///   field stays as an explicit null.
+/// * Without a schema, or when the bitmaps are absent or do not fit it,
+///   every null is dropped, so a null never overwrites a known value.
+///
+/// A delete drops its nulls; a create keeps them. The record ID joins the
+/// body as `Id`, so the applied change projects it onto the sync link. An
+/// event that names several records (one transaction made the same change
+/// to each) becomes one event per record.
 ///
 /// # Errors
 ///
 /// Returns [`ForceSyncError::UncapturableCdcEvent`] for a gap event, which
-/// carries no field values, and for an event that names several records.
-fn read_cdc_event(mut payload: Value) -> Result<CdcEvent, ForceSyncError> {
-    let header = payload
-        .as_object_mut()
-        .and_then(|body| body.remove("ChangeEventHeader"))
-        .unwrap_or(Value::Null);
-    let change_type = header
-        .get("changeType")
+/// carries no field values.
+fn read_cdc_event(
+    mut payload: Value,
+    schema: Option<&AvroSchema>,
+) -> Result<Vec<CdcEvent>, ForceSyncError> {
+    let change_type = payload
+        .get("ChangeEventHeader")
+        .and_then(|header| header.get("changeType"))
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
     if change_type.starts_with("GAP_") {
         return Err(uncapturable(format!(
             "a {change_type} event carries no field values, so reconcile the record"
         )));
     }
 
-    let record_ids: Vec<&str> = header
+    let decoded = match (change_type.as_str(), schema) {
+        ("UPDATE", Some(schema)) => match ChangeEvent::decode(schema, payload.clone()) {
+            Ok(event) => Some(event),
+            Err(error) => {
+                tracing::warn!(%error, "change event bitmaps not decoded; dropping its nulls");
+                None
+            }
+        },
+        _ => None,
+    };
+
+    let header = payload
+        .as_object_mut()
+        .and_then(|body| body.remove("ChangeEventHeader"))
+        .unwrap_or(Value::Null);
+    let record_ids: Vec<String> = header
         .get("recordIds")
         .and_then(Value::as_array)
-        .map(|ids| ids.iter().filter_map(Value::as_str).collect())
+        .map(|ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
-    if record_ids.len() > 1 {
-        return Err(uncapturable(format!(
-            "the event names {} records, and capture takes one record per event",
-            record_ids.len()
-        )));
-    }
-    let record_id = record_ids.first().map(|id| (*id).to_owned());
 
     let operation = if change_type == "DELETE" {
         ChangeOperation::Delete
     } else {
         ChangeOperation::Upsert
     };
-    if matches!(change_type, "UPDATE" | "DELETE") {
-        strip_nulls(&mut payload);
-    }
-    if let (Some(id), Some(body)) = (&record_id, payload.as_object_mut()) {
-        body.entry("Id")
-            .or_insert_with(|| Value::String(id.clone()));
+    match decoded {
+        Some(event) if !(event.changed_fields.is_empty() && event.nulled_fields.is_empty()) => {
+            payload = Value::Object(sparse_body(
+                &event.fields,
+                &event.changed_fields,
+                &event.nulled_fields,
+            ));
+        }
+        _ => {
+            if matches!(change_type.as_str(), "UPDATE" | "DELETE") {
+                strip_nulls(&mut payload);
+            }
+        }
     }
 
-    Ok(CdcEvent {
-        operation,
-        record_id,
-        body: payload,
-    })
+    if record_ids.is_empty() {
+        return Ok(vec![CdcEvent {
+            operation,
+            record_id: None,
+            body: payload,
+            key_from_body: true,
+            fanned_out: false,
+        }]);
+    }
+    let fanned_out = record_ids.len() > 1;
+    Ok(record_ids
+        .into_iter()
+        .map(|id| {
+            let mut body = payload.clone();
+            if let Some(fields) = body.as_object_mut() {
+                fields
+                    .entry("Id")
+                    .or_insert_with(|| Value::String(id.clone()));
+            }
+            CdcEvent {
+                operation,
+                record_id: Some(id),
+                body,
+                key_from_body: !fanned_out,
+                fanned_out,
+            }
+        })
+        .collect())
+}
+
+/// The fields an update names: changed fields with their values, nulled
+/// fields as explicit nulls. `Compound.Part` names nest under `Compound`.
+fn sparse_body(
+    fields: &Map<String, Value>,
+    changed: &[String],
+    nulled: &[String],
+) -> Map<String, Value> {
+    let mut body = Map::new();
+    let named = changed
+        .iter()
+        .map(|name| (name, false))
+        .chain(nulled.iter().map(|name| (name, true)));
+    for (name, is_null) in named {
+        match name.split_once('.') {
+            None => {
+                let value = if is_null {
+                    Value::Null
+                } else {
+                    fields.get(name).cloned().unwrap_or(Value::Null)
+                };
+                body.insert(name.clone(), value);
+            }
+            Some((parent, part)) => {
+                let value = if is_null {
+                    Value::Null
+                } else {
+                    fields
+                        .get(parent)
+                        .and_then(|compound| compound.get(part))
+                        .cloned()
+                        .unwrap_or(Value::Null)
+                };
+                let entry = body
+                    .entry(parent.to_owned())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if !entry.is_object() {
+                    *entry = Value::Object(Map::new());
+                }
+                if let Value::Object(compound) = entry {
+                    compound.insert(part.to_owned(), value);
+                }
+            }
+        }
+    }
+    body
 }
 
 /// Drops every null field, and every object that has no field left.
@@ -339,7 +466,7 @@ where
         .body
         .get(field)
         .and_then(Value::as_str)
-        .filter(|external_id| !external_id.is_empty());
+        .filter(|external_id| event.key_from_body && !external_id.is_empty());
 
     match (in_body, event.record_id.as_deref()) {
         (Some(external_id), Some(record_id)) => {
@@ -401,19 +528,25 @@ fn replay_id_from_position(position: i64) -> Result<ReplayId, ForceSyncError> {
     Ok(ReplayId::from_bytes(bytes[first_non_zero..].to_vec()))
 }
 
-/// Builds the journal envelope of one change event.
+/// Builds the journal envelope of one record of a change event.
 async fn build_envelope_in_tx<C>(
     client: &C,
     tenant: &str,
     object: &ObjectSync,
-    payload: Value,
+    event: CdcEvent,
     replay_position: i64,
 ) -> Result<ChangeEnvelope, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
-    let event = read_cdc_event(payload)?;
     let external_id = resolve_external_id_in_tx(client, tenant, object, &event).await?;
+    let cursor = match (&event.record_id, event.fanned_out) {
+        (Some(record_id), true) => SourceCursor::SalesforceReplayRecord {
+            replay_id: replay_position,
+            record_id: record_id.clone(),
+        },
+        _ => SourceCursor::SalesforceReplayId(replay_position),
+    };
 
     Ok(ChangeEnvelope::new(
         SyncKey::new(
@@ -426,7 +559,7 @@ where
         jiff::Timestamp::now(),
         event.body,
     )
-    .with_cursor(SourceCursor::SalesforceReplayId(replay_position)))
+    .with_cursor(cursor))
 }
 
 async fn capture_event_in_tx<C>(
@@ -436,13 +569,18 @@ async fn capture_event_in_tx<C>(
     object: &ObjectSync,
     payload: Value,
     replay_id: &ReplayId,
-) -> Result<bool, ForceSyncError>
+) -> Result<usize, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
     let replay_position = replay_id_to_position(replay_id)?;
-    let envelope = build_envelope_in_tx(client, tenant, object, payload, replay_position).await?;
-    let inserted = journal_envelope_in_tx(client, &envelope).await?;
+    let mut inserted = 0;
+    for event in read_cdc_event(payload, None)? {
+        let envelope = build_envelope_in_tx(client, tenant, object, event, replay_position).await?;
+        if journal_envelope_in_tx(client, &envelope).await? {
+            inserted += 1;
+        }
+    }
     advance_checkpoint_in_tx(client, stream_name, replay_position).await?;
     Ok(inserted)
 }
@@ -479,56 +617,77 @@ where
     Ok(())
 }
 
-/// Captures one event, or quarantines it when its content is invalid.
+/// Captures one event, or quarantines what of it is invalid.
 ///
-/// The journal row, the apply task, any dead letter, and the checkpoint
-/// commit together. A crash before the commit leaves the checkpoint behind
-/// the event, so the next subscription delivers it again.
+/// An event that cannot be read at all (a gap event) goes to the dead
+/// letter whole. Otherwise each record it names is captured, or
+/// quarantined alone when its key cannot be resolved. The journal rows, the
+/// apply tasks, any dead letters, and the checkpoint commit together. A
+/// crash before the commit leaves the checkpoint behind the event, so the
+/// next subscription delivers it again.
 async fn capture_or_quarantine_in_tx<C>(
     client: &C,
     stream: &CdcStream,
     object: &ObjectSync,
     payload: Value,
+    schema: Option<&AvroSchema>,
     replay_id: &ReplayId,
 ) -> Result<EventOutcome, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
     let replay_position = replay_id_to_position(replay_id)?;
-    let outcome = match build_envelope_in_tx(
-        client,
-        stream.tenant(),
-        object,
-        payload.clone(),
-        replay_position,
-    )
-    .await
-    {
-        Ok(envelope) => {
-            if journal_envelope_in_tx(client, &envelope).await? {
-                EventOutcome::Captured
-            } else {
-                EventOutcome::Duplicate
+    let mut outcome = EventOutcome::default();
+    let quarantine = |record_id: Option<&str>, error: &ForceSyncError| {
+        let record = record_id.map_or_else(String::new, |id| format!(" record {id}"));
+        DeadLetter {
+            task_id: None,
+            tenant: Some(stream.tenant().to_owned()),
+            object_name: Some(stream.object_name().to_owned()),
+            external_id: None,
+            error_message: format!(
+                "CDC event {}{record} on {}: {error}",
+                SourceCursor::SalesforceReplayId(replay_position).as_db_value(),
+                stream.topic()
+            ),
+            payload: Some(payload.clone()),
+        }
+    };
+
+    match read_cdc_event(payload.clone(), schema) {
+        Ok(events) => {
+            for event in events {
+                let record_id = event.record_id.clone();
+                match build_envelope_in_tx(client, stream.tenant(), object, event, replay_position)
+                    .await
+                {
+                    Ok(envelope) => {
+                        if journal_envelope_in_tx(client, &envelope).await? {
+                            outcome.captured += 1;
+                        } else {
+                            outcome.duplicates += 1;
+                        }
+                    }
+                    Err(error) if event_content_error(&error) => {
+                        let dead_letter = quarantine(record_id.as_deref(), &error);
+                        crate::store::pg::dead_letter::insert_dead_letter_in_tx(
+                            client,
+                            &dead_letter,
+                        )
+                        .await?;
+                        outcome.quarantined += 1;
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         }
         Err(error) if event_content_error(&error) => {
-            let dead_letter = DeadLetter {
-                task_id: None,
-                tenant: Some(stream.tenant().to_owned()),
-                object_name: Some(stream.object_name().to_owned()),
-                external_id: None,
-                error_message: format!(
-                    "CDC event {} on {}: {error}",
-                    SourceCursor::SalesforceReplayId(replay_position).as_db_value(),
-                    stream.topic()
-                ),
-                payload: Some(payload),
-            };
+            let dead_letter = quarantine(None, &error);
             crate::store::pg::dead_letter::insert_dead_letter_in_tx(client, &dead_letter).await?;
-            EventOutcome::Quarantined
+            outcome.quarantined += 1;
         }
         Err(error) => return Err(error),
-    };
+    }
     advance_checkpoint_in_tx(client, stream.name(), replay_position).await?;
     Ok(outcome)
 }
@@ -620,6 +779,7 @@ pub async fn capture_cdc_window(
         };
         resumable = true;
         read += 1;
+        let schema = source.event_schema(&message.schema_id).await?;
         let stream = stream.clone();
         let object = object.clone();
         let outcome = store
@@ -630,17 +790,16 @@ pub async fn capture_cdc_window(
                         &stream,
                         &object,
                         message.payload,
+                        schema.as_ref(),
                         &message.replay_id,
                     )
                     .await
                 })
             })
             .await?;
-        match outcome {
-            EventOutcome::Captured => report.captured += 1,
-            EventOutcome::Duplicate => report.duplicates += 1,
-            EventOutcome::Quarantined => report.quarantined += 1,
-        }
+        report.captured += outcome.captured;
+        report.duplicates += outcome.duplicates;
+        report.quarantined += outcome.quarantined;
     }
 
     report.end = CdcWindowEnd::MaxEvents;
@@ -648,6 +807,11 @@ pub async fn capture_cdc_window(
 }
 
 /// Captures a decoded CDC stream into the sync journal and checkpoints replay positions.
+///
+/// Returns the number of records captured; an event that names several
+/// records captures each. With no event schemas here, an update keeps only
+/// its non-null fields. [`capture_cdc_window`] decodes the field bitmaps
+/// through [`CdcSource::event_schema`] and keeps explicit nulls.
 ///
 /// # Errors
 ///
@@ -670,7 +834,7 @@ where
                 let stream_name = stream_name.to_owned();
                 let tenant = tenant.to_owned();
                 let object = object.clone();
-                if store
+                captured += store
                     .with_transaction(|tx| {
                         Box::pin(async move {
                             capture_event_in_tx(
@@ -684,10 +848,7 @@ where
                             .await
                         })
                     })
-                    .await?
-                {
-                    captured += 1;
-                }
+                    .await?;
             }
             PubSubEvent::KeepAlive {
                 latest_replay_id: Some(latest),
@@ -724,8 +885,138 @@ mod tests {
 
     // ── read_cdc_event ────────────────────────────────────────────────
 
+    fn read_all(payload: &Value, schema: Option<&AvroSchema>) -> Vec<CdcEvent> {
+        read_cdc_event(payload.clone(), schema).unwrap_or_else(|error| panic!("read: {error}"))
+    }
+
     fn read(payload: &Value) -> CdcEvent {
-        read_cdc_event(payload.clone()).unwrap_or_else(|error| panic!("read: {error}"))
+        let mut events = read_all(payload, None);
+        assert_eq!(events.len(), 1);
+        events.remove(0)
+    }
+
+    /// An Account change event schema: Name (1), Phone (2), Industry (3),
+    /// `BillingAddress` (4) with City (0) and Street (1).
+    fn schema() -> AvroSchema {
+        AvroSchema::parse_str(
+            r#"{
+            "type": "record", "name": "AccountChangeEvent",
+            "fields": [
+                {"name": "ChangeEventHeader", "type": "string"},
+                {"name": "Name", "type": ["null", "string"], "default": null},
+                {"name": "Phone", "type": ["null", "string"], "default": null},
+                {"name": "Industry", "type": ["null", "string"], "default": null},
+                {"name": "BillingAddress", "type": ["null", {"type": "record", "name": "Address",
+                    "fields": [
+                        {"name": "City", "type": ["null", "string"], "default": null},
+                        {"name": "Street", "type": ["null", "string"], "default": null}
+                    ]}], "default": null}
+            ]}"#,
+        )
+        .unwrap_or_else(|error| panic!("schema: {error}"))
+    }
+
+    fn update(changed: &[&str], nulled: &[&str], ids: &[&str], body: &Value) -> Value {
+        let mut payload = body.clone();
+        payload["ChangeEventHeader"] = json!({
+            "entityName": "Account",
+            "changeType": "UPDATE",
+            "recordIds": ids,
+            "commitTimestamp": 1,
+            "changedFields": changed,
+            "nulledFields": nulled,
+        });
+        payload
+    }
+
+    #[test]
+    fn decoded_bitmaps_keep_changed_fields_and_explicit_nulls() {
+        // Changed: Name (bit 1). Nulled: Phone (bit 2), BillingAddress.Street.
+        let payload = update(
+            &["0x2"],
+            &["0x4", "4-0x2"],
+            &["001A"],
+            &json!({"Name": "Acme", "Phone": null, "Industry": null,
+                    "BillingAddress": {"City": null, "Street": null}}),
+        );
+        let events = read_all(&payload, Some(&schema()));
+        assert_eq!(
+            events[0].body,
+            json!({"Id": "001A", "Name": "Acme", "Phone": null,
+                   "BillingAddress": {"Street": null}})
+        );
+        assert!(events[0].key_from_body);
+        assert!(!events[0].fanned_out);
+    }
+
+    #[test]
+    fn a_changed_compound_part_keeps_its_value() {
+        let payload = update(
+            &["4-0x1"],
+            &[],
+            &["001A"],
+            &json!({"BillingAddress": {"City": "Paris", "Street": null}}),
+        );
+        let body = &read_all(&payload, Some(&schema()))[0].body;
+        assert_eq!(
+            body,
+            &json!({"Id": "001A", "BillingAddress": {"City": "Paris"}})
+        );
+    }
+
+    #[test]
+    fn sparse_body_replaces_a_scalar_parent_with_an_object() {
+        let fields = json!({"BillingAddress": "flat"});
+        let fields = fields.as_object().cloned().unwrap_or_default();
+        let body = sparse_body(
+            &fields,
+            &[
+                "BillingAddress".to_owned(),
+                "BillingAddress.City".to_owned(),
+            ],
+            &[],
+        );
+        assert_eq!(
+            Value::Object(body),
+            json!({"BillingAddress": {"City": null}})
+        );
+    }
+
+    #[test]
+    fn bitmaps_that_do_not_fit_the_schema_fall_back_to_dropping_nulls() {
+        let payload = update(
+            &["0x80"],
+            &[],
+            &["001A"],
+            &json!({"Name": "Acme", "Phone": null}),
+        );
+        let body = &read_all(&payload, Some(&schema()))[0].body;
+        assert_eq!(body, &json!({"Id": "001A", "Name": "Acme"}));
+    }
+
+    #[test]
+    fn an_update_without_bitmaps_drops_nulls_even_with_a_schema() {
+        let payload = update(&[], &[], &["001A"], &json!({"Name": "Acme", "Phone": null}));
+        let body = &read_all(&payload, Some(&schema()))[0].body;
+        assert_eq!(body, &json!({"Id": "001A", "Name": "Acme"}));
+    }
+
+    #[test]
+    fn a_multi_record_event_fans_out_one_event_per_record() {
+        let payload = update(
+            &["0x8"],
+            &[],
+            &["001A", "001B"],
+            &json!({"Industry": "Tech"}),
+        );
+        let events = read_all(&payload, Some(&schema()));
+        assert_eq!(events.len(), 2);
+        for (event, id) in events.iter().zip(["001A", "001B"]) {
+            assert_eq!(event.record_id.as_deref(), Some(id));
+            assert_eq!(event.body, json!({"Id": id, "Industry": "Tech"}));
+            assert!(event.fanned_out);
+            assert!(!event.key_from_body);
+        }
     }
 
     fn operation_of(change_type: &str) -> ChangeOperation {
@@ -795,12 +1086,10 @@ mod tests {
     }
 
     #[test]
-    fn gap_and_multi_record_events_are_uncapturable() {
-        for payload in [
-            json!({"ChangeEventHeader": {"changeType": "GAP_OVERFLOW"}}),
-            json!({"ChangeEventHeader": {"changeType": "UPDATE", "recordIds": ["001A", "001B"]}}),
-        ] {
-            let Err(error) = read_cdc_event(payload) else {
+    fn gap_events_are_uncapturable() {
+        for change_type in ["GAP_OVERFLOW", "GAP_UPDATE"] {
+            let payload = json!({"ChangeEventHeader": {"changeType": change_type}});
+            let Err(error) = read_cdc_event(payload, Some(&schema())) else {
                 panic!("the event must be uncapturable");
             };
             assert!(event_content_error(&error), "{error}");
