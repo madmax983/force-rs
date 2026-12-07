@@ -224,6 +224,18 @@ async fn merge_rejects_bad_requests_without_sending() {
 }
 
 #[tokio::test]
+async fn convert_lead_rejects_more_than_100_leads_without_sending() {
+    let (server, client) = setup().await;
+    let too_many = vec![LeadConvert::new("00QA", "Closed - Converted"); 101];
+    let err = client.soap().convert_lead(&too_many).await.err().must();
+    assert!(
+        matches!(&err, ForceError::InvalidInput(m) if m.contains("1 to 100")),
+        "{err}"
+    );
+    assert!(server.received_requests().await.must().is_empty());
+}
+
+#[tokio::test]
 async fn convert_lead_sends_fields_in_wsdl_order_and_parses_results() {
     let (server, client) = setup().await;
     respond(

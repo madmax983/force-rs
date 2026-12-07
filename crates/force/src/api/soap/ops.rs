@@ -11,12 +11,14 @@ use secrecy::{ExposeSecret, SecretString};
 const MAX_MERGE_IDS: usize = 2;
 /// Partner calls take at most 200 items.
 const MAX_BATCH: usize = 200;
+/// `convertLead` takes at most 100 `LeadConvert` objects.
+const MAX_LEAD_CONVERTS: usize = 100;
 
 /// Rejects batches the server would refuse, before sending anything.
-fn check_batch(call: &str, len: usize) -> Result<()> {
-    if len == 0 || len > MAX_BATCH {
+fn check_batch(call: &str, len: usize, max: usize) -> Result<()> {
+    if len == 0 || len > max {
         return Err(ForceError::InvalidInput(format!(
-            "{call} takes 1 to {MAX_BATCH} items, got {len}"
+            "{call} takes 1 to {max} items, got {len}"
         )));
     }
     Ok(())
@@ -49,7 +51,7 @@ fn push_bool(out: &mut String, name: &str, value: Option<bool>) {
 
 /// Builds the `<urn:merge>` body.
 pub(super) fn merge_body(requests: &[MergeRequest]) -> Result<String> {
-    check_batch("merge", requests.len())?;
+    check_batch("merge", requests.len(), MAX_BATCH)?;
     let mut body = String::with_capacity(requests.len().saturating_mul(256) + 32);
     body.push_str("<urn:merge>");
     for request in requests {
@@ -77,7 +79,7 @@ pub(super) fn merge_body(requests: &[MergeRequest]) -> Result<String> {
 
 /// Builds the `<urn:convertLead>` body, with elements in WSDL order.
 pub(super) fn convert_lead_body(converts: &[LeadConvert]) -> Result<String> {
-    check_batch("convertLead", converts.len())?;
+    check_batch("convertLead", converts.len(), MAX_LEAD_CONVERTS)?;
     let mut body = String::with_capacity(converts.len().saturating_mul(256) + 32);
     body.push_str("<urn:convertLead>");
     for c in converts {
@@ -140,7 +142,7 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     }
 
     /// Converts leads into accounts, contacts and (optionally) opportunities,
-    /// up to 200 per call.
+    /// up to 100 per call.
     ///
     /// Returns one [`LeadConvertResult`] per lead, in order. A failed
     /// conversion is reported with `success = false`, not as an error.
