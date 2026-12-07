@@ -325,3 +325,104 @@ fn backoff_doubles_up_to_the_cap() {
         .collect();
     assert_eq!(waits, [4, 8, 16, 30, 30].map(Duration::from_secs));
 }
+
+fn count_requests(requests: &[wiremock::Request], meta: &str) -> usize {
+    requests
+        .iter()
+        .filter(|request| String::from_utf8_lossy(&request.body).contains(meta))
+        .count()
+}
+
+async fn mount_lost_client(server: &MockServer) {
+    mount_connect(
+        server,
+        json!([{"channel": "/meta/connect", "successful": false, "error": "403::Unknown client",
+                "advice": {"reconnect": "handshake"}}]),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_refused_resubscription_returns_at_once() {
+    let (server, client) = setup().await;
+    mount_handshake(&server, "client-1", "first").await;
+    mount_handshake(&server, "client-2", "second").await;
+    Mock::given(method("POST"))
+        .and(path(COMETD))
+        .and(body_string_contains("/meta/subscribe"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"channel": "/meta/subscribe", "successful": true, "subscription": "/topic/A"}
+        ])))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(COMETD))
+        .and(body_string_contains("/meta/subscribe"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"channel": "/meta/subscribe", "successful": false, "subscription": "/topic/A",
+             "error": "400::The replayId {5} you provided was invalid"}
+        ])))
+        .mount(&server)
+        .await;
+    mount_lost_client(&server).await;
+
+    let mut subscription = client
+        .streaming()
+        .with_config(fast())
+        .subscribe(vec![channel("/topic/A")])
+        .await
+        .must();
+    let Err(ForceError::Api(error)) = subscription.next_event().await else {
+        panic!("expected the refusal");
+    };
+    assert_eq!(error.error_code, "BAYEUX_400");
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(
+        count_requests(&requests, "/meta/connect"),
+        1,
+        "no connect polls an unsubscribed client"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_rehandshake_retries_before_connecting() {
+    let (server, client) = setup().await;
+    mount_handshake(&server, "client-1", "first").await;
+    Mock::given(method("POST"))
+        .and(path(COMETD))
+        .and(body_string_contains("/meta/handshake"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_handshake(&server, "client-2", "second").await;
+    Mock::given(method("POST"))
+        .and(path(COMETD))
+        .and(body_string_contains("/meta/subscribe"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"channel": "/meta/subscribe", "successful": true, "subscription": "/topic/A"}
+        ])))
+        .mount(&server)
+        .await;
+    mount_lost_client(&server).await;
+    mount_connect(
+        &server,
+        json!([event("/topic/A", 3), {"channel": "/meta/connect", "successful": true}]),
+    )
+    .await;
+
+    let mut subscription = client
+        .streaming()
+        .with_config(fast())
+        .subscribe(vec![channel("/topic/A")])
+        .await
+        .must();
+    let event = subscription.next_event().await.must().must();
+    assert_eq!(event.replay_id, Some(3));
+    assert_eq!(subscription.client_id(), "client-2");
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(count_requests(&requests, "/meta/handshake"), 3);
+    assert_eq!(count_requests(&requests, "/meta/subscribe"), 2);
+    assert_eq!(count_requests(&requests, "/meta/connect"), 2);
+}

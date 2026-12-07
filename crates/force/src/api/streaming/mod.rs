@@ -185,8 +185,9 @@ impl<A: crate::auth::Authenticator> StreamingSubscription<A> {
     /// # Errors
     ///
     /// Returns the last error after [`StreamingConfig::max_reconnects`]
-    /// failed reconnects in a row, or a [`crate::error::ForceError::Api`]
-    /// when a re-subscription is refused.
+    /// failed connects and handshakes in a row, or a
+    /// [`crate::error::ForceError::Api`] at once when a re-subscription is
+    /// refused, such as for an expired replay ID.
     pub async fn next_event(&mut self) -> Result<Option<StreamingEvent>> {
         let mut failures = 0u32;
         loop {
@@ -213,12 +214,7 @@ impl<A: crate::auth::Authenticator> StreamingSubscription<A> {
                         return Err(error);
                     }
                     tracing::warn!(%error, attempt = failures, "Streaming API connect failed; reconnecting");
-                    tokio::time::sleep(self.backoff(failures)).await;
-                    if let Err(error) = self.handshake_and_subscribe().await {
-                        if failures >= self.config.max_reconnects {
-                            return Err(error);
-                        }
-                    }
+                    self.reconnect(&mut failures).await?;
                 }
             }
         }
@@ -265,7 +261,50 @@ impl<A: crate::auth::Authenticator> StreamingSubscription<A> {
             .min(MAX_BACKOFF)
     }
 
+    /// Handshakes and resubscribes before the next connect.
+    ///
+    /// A failed handshake or a failed subscribe request counts as one more
+    /// failure and tries again after backoff. A subscription the server
+    /// refuses returns at once: polling a client with no subscription would
+    /// never deliver an event.
+    async fn reconnect(&mut self, failures: &mut u32) -> Result<()> {
+        loop {
+            tokio::time::sleep(self.backoff(*failures)).await;
+            let error = match self.handshake().await {
+                Ok(()) => match self.send_subscribe().await {
+                    Ok(messages) => {
+                        self.take_events(messages.iter().cloned());
+                        return check_all(&messages, bayeux::SUBSCRIBE);
+                    }
+                    Err(error) => error,
+                },
+                Err(error) => error,
+            };
+            *failures += 1;
+            if *failures > self.config.max_reconnects {
+                return Err(error);
+            }
+            tracing::warn!(%error, attempt = *failures, "Streaming API handshake failed; retrying");
+        }
+    }
+
     async fn handshake_and_subscribe(&mut self) -> Result<()> {
+        self.handshake().await?;
+        let messages = self.send_subscribe().await?;
+        self.take_events(messages.iter().cloned());
+        check_all(&messages, bayeux::SUBSCRIBE)
+    }
+
+    /// Sends a subscribe for every channel at its replay position.
+    async fn send_subscribe(&mut self) -> Result<Vec<Incoming>> {
+        self.send(
+            &bayeux::subscribe_message(&self.client_id, &self.channels),
+            None,
+        )
+        .await
+    }
+
+    async fn handshake(&mut self) -> Result<()> {
         self.cookies.clear();
         let messages = self.send(&bayeux::handshake_message(), None).await?;
         let handshake = messages
@@ -282,14 +321,7 @@ impl<A: crate::auth::Authenticator> StreamingSubscription<A> {
         if let Some(advice) = &handshake.advice {
             self.advice = advice.clone();
         }
-        let messages = self
-            .send(
-                &bayeux::subscribe_message(&self.client_id, &self.channels),
-                None,
-            )
-            .await?;
-        self.take_events(messages.iter().cloned());
-        check_all(&messages, bayeux::SUBSCRIBE)
+        Ok(())
     }
 
     /// One long poll. Buffers the events it returns.
