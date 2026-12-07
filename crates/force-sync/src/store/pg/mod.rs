@@ -3,6 +3,7 @@
 pub(crate) mod checkpoint;
 pub(crate) mod conflict;
 pub(crate) mod dead_letter;
+pub(crate) mod graph_claim;
 pub(crate) mod journal;
 pub(crate) mod link;
 pub(crate) mod migrate;

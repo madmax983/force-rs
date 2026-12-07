@@ -266,6 +266,10 @@ struct CdcEvent {
     record_id: Option<String>,
     /// The record fields, without the header.
     body: Value,
+    /// The fields before an update was cut down to its changed fields. An
+    /// enriched channel sends the external ID even when it did not change,
+    /// so the key is read from here.
+    key_fields: Value,
     /// Whether the body's external ID keys the record. Not for an event that
     /// names several records: they share one body.
     key_from_body: bool,
@@ -340,6 +344,7 @@ fn read_cdc_event(
     } else {
         ChangeOperation::Upsert
     };
+    let key_fields = payload.clone();
     match decoded {
         Some(event) if !(event.changed_fields.is_empty() && event.nulled_fields.is_empty()) => {
             payload = Value::Object(sparse_body(
@@ -360,6 +365,7 @@ fn read_cdc_event(
             operation,
             record_id: None,
             body: payload,
+            key_fields,
             key_from_body: true,
             fanned_out: false,
         }]);
@@ -378,6 +384,7 @@ fn read_cdc_event(
                 operation,
                 record_id: Some(id),
                 body,
+                key_fields: key_fields.clone(),
                 key_from_body: !fanned_out,
                 fanned_out,
             }
@@ -463,7 +470,7 @@ where
             field: "external_id_field",
         })?;
     let in_body = event
-        .body
+        .key_fields
         .get(field)
         .and_then(Value::as_str)
         .filter(|external_id| event.key_from_body && !external_id.is_empty());
@@ -947,6 +954,21 @@ mod tests {
         );
         assert!(events[0].key_from_body);
         assert!(!events[0].fanned_out);
+    }
+
+    #[test]
+    fn an_enriched_external_id_keys_a_sparse_update() {
+        // Only Name changed, but the enriched channel also sends Ext__c.
+        let payload = update(
+            &["0x2"],
+            &[],
+            &["001A"],
+            &json!({"Name": "Acme", "Ext__c": "EXT-1", "Phone": null}),
+        );
+        let event = &read_all(&payload, Some(&schema()))[0];
+        assert_eq!(event.body, json!({"Id": "001A", "Name": "Acme"}));
+        assert_eq!(event.key_fields.get("Ext__c"), Some(&json!("EXT-1")));
+        assert!(event.key_from_body);
     }
 
     #[test]
