@@ -102,7 +102,14 @@ consent = []
 # Agentforce API surfaces (api.salesforce.com host)
 models = []
 agent_api = ["dep:uuid"]
-agentforce = ["models", "agent_api"]
+# Prompt Builder template generations (Connect REST, on the org)
+prompt_templates = []
+# Agentforce Testing API (test runs and conversational tests, Connect REST)
+agent_testing = []
+agentforce = ["models", "agent_api", "prompt_templates", "agent_testing"]
+
+# Invocable Actions REST API (standard and custom actions: flows, Apex, quick actions)
+invocable_actions = []
 
 # Account Engagement (Pardot) API v5 surface
 account_engagement = []
@@ -123,7 +130,7 @@ api_catalog = []
 bench-internals = ["soap"]
 
 # Meta features
-full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog", "dpop"]
+full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog", "dpop", "prompt_templates", "agent_testing", "invocable_actions"]
 all = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 
 [[example]]

@@ -122,10 +122,13 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Metadata | `metadata` | `client.metadata()` | Deploy and retrieve are async: use `*_and_wait`. A failed deploy is `ForceError::Metadata(DeployFailed)`. |
 | Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |
 | Agent API | `agent_api` | `client.agents()` | Same host and app rule. Increase the sequence id by 1 for each message. |
+| Prompt Templates | `prompt_templates` | `client.prompt_templates()` | Org host. Inputs are `Input:{name}`; failed generations are in `generation_errors`. |
+| Agent Testing | `agent_testing` | `client.agent_tests()` | Suites are `AiEvaluationDefinition` metadata. `run_and_wait` polls; `all_passed()` ignores `instruction_adherence`. |
+| Invocable Actions | `invocable_actions` | `client.actions()` | One result per input; check each `is_success`. Custom: `invoke_custom("flow", name, &inputs)`. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. |
 | Schema | `schema` | `force::schema::*` | Generates Rust structs, SQL DDL, Iceberg, Avro, dbt and more from a describe. |
 
-`agentforce` = `models` + `agent_api`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
+`agentforce` = `models` + `agent_api` + `prompt_templates` + `agent_testing`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
 
 Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
 `force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`

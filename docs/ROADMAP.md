@@ -24,7 +24,8 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Data Cloud | Two-step token exchange, Query Connect SQL (`ssot/query-sql`: submit, long-poll status, row paging, cancel, bind parameters) | [022](adr/022-data-cloud-api-design.md), [039](adr/039-data-cloud-query-connect.md) |
 | Apex REST, CPQ | Generic `/services/apexrest/` access, typed CPQ quote lifecycle | [023](adr/023-apex-rest-cpq-design.md) |
 | Consent | Consent reads, portability requests | [024](adr/024-consent-portability-api-design.md) |
-| Agentforce | Models API (text, chat, embeddings), Agent API sessions and SSE streaming | [028](adr/028-agentforce-api-design.md) |
+| Agentforce | Models API (text, chat, embeddings, feedback), Agent API sessions and SSE streaming, Prompt Template generations (`prompt_templates`), Testing API runs and conversational tests (`agent_testing`) | [028](adr/028-agentforce-api-design.md), [045](adr/045-agentforce-follow-ups.md) |
+| Invocable Actions | List, describe and invoke standard and custom actions (`invocable_actions`) | [045](adr/045-agentforce-follow-ups.md) |
 | Account Engagement | Pardot API v5 prospects, lists, campaigns, custom fields, forms, emails, raw escape hatch | [029](adr/029-account-engagement-api-design.md) |
 | Analytics | Reports (sync, async, ad hoc, describe) and dashboards | [031](adr/031-reports-dashboards-api-design.md) |
 | SOAP Partner | Untyped CRUD, query, search, describe, serde-typed layer, `INVALID_SESSION_ID` retry, relationships, `merge`, `convertLead`, set/reset password, `LimitInfoHeader` | [032](adr/032-soap-api-design.md) |
@@ -48,10 +49,9 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 2 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
-| 3 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 4 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
+| 2 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
+| 3 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 

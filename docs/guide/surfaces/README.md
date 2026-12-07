@@ -31,7 +31,8 @@ use force::api::RestOperation;
 | [SOAP](soap.md) | `client.soap()` | `soap` | Legacy Partner SOAP API: CRUD, query/search, describe (see [ADR-032](../../adr/032-soap-api-design.md)) |
 | [Metadata](metadata.md) | `client.metadata()` | `metadata` | Deploy and retrieve metadata zips with status polling (see [ADR-041](../../adr/041-metadata-api-design.md)) |
 | [API Catalog](api-catalog.md) | `client.api_catalog()` | `api_catalog` | MCP server registry: register servers, fetch and manage their assets (v68.0+) |
-| [Agentforce](agentforce.md) | `client.models()` / `client.agents()` | `agentforce` (= `models` + `agent_api`) | Einstein LLM gateway & headless agent sessions (`api.salesforce.com`) |
+| [Agentforce](agentforce.md) | `client.models()` / `client.agents()` / `client.prompt_templates()` / `client.agent_tests()` | `agentforce` (= `models` + `agent_api` + `prompt_templates` + `agent_testing`) | Einstein LLM gateway and feedback, headless agent sessions, Prompt Builder templates, agent tests |
+| [Invocable Actions](invocable-actions.md) | `client.actions()` | `invocable_actions` | List, describe and invoke standard and custom actions (flows, Apex, quick actions) |
 | [Sibling crates](sibling-crates.md) | separate crates | — | `force-pubsub`, `force-marketingcloud`, `force-sync`, `force-lake` |
 
 `full` enables the common surfaces; `all` adds the specialized ones such as `cpq`.

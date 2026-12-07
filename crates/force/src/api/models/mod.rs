@@ -49,8 +49,8 @@ pub(crate) mod types;
 
 pub use types::{
     ChatGenerationRequest, ChatGenerationResponse, ChatMessage, EmbeddingRequest,
-    EmbeddingResponse, EmbeddingVector, GenerateTextRequest, GenerateTextResponse, Generation,
-    GenerationDetails, ModelName,
+    EmbeddingResponse, EmbeddingVector, FeedbackRequest, FeedbackResponse, FeedbackSentiment,
+    GenerateTextRequest, GenerateTextResponse, Generation, GenerationDetails, ModelName,
 };
 
 use crate::error::{HttpError, Result};
@@ -193,6 +193,36 @@ impl<A: crate::auth::Authenticator> ModelsHandler<A> {
             .send_request_and_decode(http_request, "Models generate_embeddings failed")
             .await
     }
+
+    /// Sends feedback on a generation (`POST /einstein/platform/v1/feedback`).
+    ///
+    /// Salesforce answers HTTP 202 and stores the feedback with the
+    /// generation's audit trail in Data 360. An empty body reads as a
+    /// [`FeedbackResponse`] with no message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails or Salesforce rejects it.
+    pub async fn submit_feedback(&self, request: &FeedbackRequest) -> Result<FeedbackResponse> {
+        let url = format!(
+            "{}/einstein/platform/v1/feedback",
+            self.host.trim_end_matches('/')
+        );
+        let http_request = Self::with_models_headers(self.inner.post(&url).json(request))
+            .build()
+            .map_err(HttpError::from)?;
+        let response = self
+            .inner
+            .execute_and_check_success(http_request, "Models submit_feedback failed")
+            .await?;
+        let body = crate::http::error::read_capped_body_bytes(response, 1024 * 1024).await?;
+        if body.iter().all(u8::is_ascii_whitespace) {
+            return Ok(FeedbackResponse::default());
+        }
+        serde_json::from_slice(&body)
+            .map_err(crate::error::SerializationError::from)
+            .map_err(Into::into)
+    }
 }
 
 #[cfg(all(test, feature = "mock"))]
@@ -261,6 +291,96 @@ mod tests {
             .await
             .must();
         assert_eq!(resp.text(), Some("Donut Delight"));
+    }
+
+    #[tokio::test]
+    async fn test_submit_feedback_sends_camel_case_body_and_reads_202() {
+        let (server, client) = setup().await;
+
+        Mock::given(method("POST"))
+            .and(path("/einstein/platform/v1/feedback"))
+            .and(header("x-sfdc-app-context", "EinsteinGPT"))
+            .and(header(
+                "x-client-feature-id",
+                "ai-platform-models-connected-app",
+            ))
+            .and(wiremock::matchers::body_json(serde_json::json!({
+                "id": "fb-1",
+                "generationId": "gen-1",
+                "feedback": "GOOD",
+                "feedbackText": "Spot on",
+                "source": "human",
+                "appFeedback": {"stars": 5}
+            })))
+            .respond_with(ResponseTemplate::new(202).set_body_json(serde_json::json!({
+                "message": "Feedback received, Thank you!"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let request = FeedbackRequest::new("fb-1", "gen-1", FeedbackSentiment::Good)
+            .text("Spot on")
+            .source("human")
+            .app_feedback(serde_json::json!({"stars": 5}));
+        let response = client
+            .models()
+            .with_host(server.uri())
+            .submit_feedback(&request)
+            .await
+            .must();
+        assert_eq!(
+            response.message.as_deref(),
+            Some("Feedback received, Thank you!")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_submit_feedback_accepts_an_empty_body_and_sends_null_rating() {
+        let (server, client) = setup().await;
+
+        Mock::given(method("POST"))
+            .and(path("/einstein/platform/v1/feedback"))
+            .and(wiremock::matchers::body_json(serde_json::json!({
+                "id": "fb-2",
+                "generationId": "gen-1",
+                "feedback": null
+            })))
+            .respond_with(ResponseTemplate::new(202))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut request = FeedbackRequest::new("fb-2", "gen-1", FeedbackSentiment::Bad);
+        request.feedback = None;
+        let response = client
+            .models()
+            .with_host(server.uri())
+            .submit_feedback(&request)
+            .await
+            .must();
+        assert_eq!(response, FeedbackResponse::default());
+    }
+
+    #[tokio::test]
+    async fn test_submit_feedback_maps_errors() {
+        let (server, client) = setup().await;
+
+        Mock::given(method("POST"))
+            .and(path("/einstein/platform/v1/feedback"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "errorCode": "BAD_REQUEST", "message": "generationId is required"
+            })))
+            .mount(&server)
+            .await;
+
+        let request = FeedbackRequest::new("fb-3", "", FeedbackSentiment::Bad);
+        let result = client
+            .models()
+            .with_host(server.uri())
+            .submit_feedback(&request)
+            .await;
+        assert!(result.is_err());
     }
 
     #[tokio::test]

@@ -160,20 +160,42 @@ let options = DeployOptions { check_only: Some(true), ..DeployOptions::default()
 let result = client.metadata().deploy_and_wait(&package, &options, MetadataPollPolicy::default()).await?;
 ```
 
-## Agentforce (`models`, `agent_api`)
+## Agentforce (`models`, `agent_api`, `prompt_templates`, `agent_testing`)
 
 ```rust
 use force::api::agent_api::SessionEndReason;
-use force::api::models::{GenerateTextRequest, ModelName};
+use force::api::agent_testing::TestPollPolicy;
+use force::api::models::{FeedbackRequest, FeedbackSentiment, GenerateTextRequest, ModelName};
+use force::api::prompt_templates::PromptTemplateRequest;
 
 let reply = client.models()
     .generate_text(ModelName::DEFAULT_GPT4_OMNI, &GenerateTextRequest::new("Name 3 donuts"))
+    .await?;
+let generation_id = reply.generation.as_ref().and_then(|g| g.id.clone()).unwrap_or_default();
+client.models()
+    .submit_feedback(&FeedbackRequest::new("feedback-1", generation_id, FeedbackSentiment::Good))
+    .await?;
+
+let email = client.prompt_templates()
+    .generate("Welcome_Email", &PromptTemplateRequest::new().record_input("Account", "001000000000001AAA"))
+    .await?;
+let tests = client.agent_tests()
+    .run_and_wait("Order_Agent_Tests", TestPollPolicy::default())
     .await?;
 
 let agents = client.agents();
 let session = agents.start_session_default("0XxHr000000ysOSKAY").await?;
 let answer = agents.send_text(&session.session_id, 1, "Reset my password").await?;
 agents.end_session(&session.session_id, SessionEndReason::UserRequest).await?;
+```
+
+## Invocable Actions (`invocable_actions`)
+
+```rust
+let results = client.actions()
+    .invoke_custom("flow", "Welcome_Flow", &[serde_json::json!({"AccountId": "001000000000001AAA"})])
+    .await?;
+let ok = results.iter().all(|r| r.is_success);
 ```
 
 ## Schema (`schema`)

@@ -78,7 +78,9 @@ The changes that affect `force-rs`:
 - ~~Full DPoP support (proof signing, nonce retry).~~ Done after v0.6.0: feature `dpop`, [ADR-042](042-dpop-support.md).
 - ~~Data Cloud Query Connect API (`ssot/query-sql` with status and row paging).
   `query_sql` still uses the legacy `ssot/query` path.~~ Done after v0.6.0, see ADR-039.
-- Prompt Template generations, Invocable Actions, Agentforce Testing API,
-  Named Credentials, Agent Data Libraries, hosted MCP client.
+- ~~Prompt Template generations, Invocable Actions, Agentforce Testing API.~~ Done
+  after v0.6.0: features `prompt_templates`, `invocable_actions`, `agent_testing`,
+  [ADR-045](045-agentforce-follow-ups.md).
+- Named Credentials, Agent Data Libraries, hosted MCP client.
 - ~~A typed error for HTTP 410 (retired API version). v31.0–v40.0 become
   unsupported in Summer '27.~~ Done after v0.6.0: `HttpError::ApiVersionRetired`.

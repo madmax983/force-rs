@@ -363,6 +363,96 @@ pub struct EmbeddingResponse {
     pub parameters: Option<Value>,
 }
 
+/// How a person or app rated a generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum FeedbackSentiment {
+    /// The generation was useful.
+    Good,
+    /// The generation was not useful.
+    Bad,
+}
+
+/// Feedback on one generation, for `POST /einstein/platform/v1/feedback`.
+///
+/// Salesforce stores it in Data 360 with the generation's audit trail.
+/// `feedback_text` is cut to 1,024 characters there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedbackRequest {
+    /// Your unique ID for this feedback.
+    pub id: String,
+    /// The `id` of the generation, from a generation response.
+    pub generation_id: String,
+    /// The rating, or `None` for text-only feedback.
+    pub feedback: Option<FeedbackSentiment>,
+    /// Free-form comment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback_text: Option<String>,
+    /// Who gave the feedback, such as `human` or `app`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// App-specific feedback data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_feedback: Option<Value>,
+    /// The app's own ID for the generation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_generation_id: Option<String>,
+    /// The app's own copy of the generation, such as after an edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_generation: Option<String>,
+}
+
+impl FeedbackRequest {
+    /// Creates feedback with a rating.
+    #[must_use]
+    pub fn new(
+        id: impl Into<String>,
+        generation_id: impl Into<String>,
+        feedback: FeedbackSentiment,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            generation_id: generation_id.into(),
+            feedback: Some(feedback),
+            feedback_text: None,
+            source: None,
+            app_feedback: None,
+            app_generation_id: None,
+            app_generation: None,
+        }
+    }
+
+    /// Adds a free-form comment.
+    #[must_use]
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.feedback_text = Some(text.into());
+        self
+    }
+
+    /// Sets who gave the feedback, such as `human` or `app`.
+    #[must_use]
+    pub fn source(mut self, source: impl Into<String>) -> Self {
+        self.source = Some(source.into());
+        self
+    }
+
+    /// Adds app-specific feedback data.
+    #[must_use]
+    pub fn app_feedback(mut self, app_feedback: Value) -> Self {
+        self.app_feedback = Some(app_feedback);
+        self
+    }
+}
+
+/// Acknowledgement of [`FeedbackRequest`] (HTTP 202).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct FeedbackResponse {
+    /// The server message, such as `Feedback received, Thank you!`.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
