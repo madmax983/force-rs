@@ -91,7 +91,8 @@ Each batch:
    names) and diffed long text are re-read from Salesforce by ID.
 3. Appends one row per record to `{Object}_changes` (`_sf_batch`, `_sf_op`,
    `_sf_fields`, `_sf_commit_ts` plus the object's columns). The batch number and
-   replay ID go in the same Iceberg commit's snapshot summary: that is the checkpoint.
+   replay ID go in the same Iceberg commit, as snapshot summary and table properties:
+   that is the checkpoint. Table properties survive S3 Tables compaction.
 4. Runs a `MERGE` of that batch into the snapshot table. A batch `MERGE` is
    idempotent, so `open` re-runs the last one after a crash.
 
@@ -107,7 +108,8 @@ snapshot.
   `iceberg-catalog-s3tables`. `ensure_table` creates the namespace and table.
   `commit_snapshot` writes the Parquet file to the table's data location with
   `FileIO`, then commits a `DataFile` entry with `fast_append` (see ADR-030).
-  `snapshot_properties` reads the current snapshot's summary (the CDC checkpoint).
+  `snapshot_properties` reads the `force-lake.` table properties (the CDC checkpoint),
+  or the current snapshot's summary when there are none.
 
 ## License
 
