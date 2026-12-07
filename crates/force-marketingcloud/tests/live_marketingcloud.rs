@@ -18,18 +18,17 @@ fn env_string(key: &str) -> Option<String> {
     })
 }
 
-#[tokio::test]
-#[ignore = "requires live Marketing Cloud Engagement credentials"]
-async fn live_mc_assets_list() -> anyhow::Result<()> {
+/// Builds a client from the `MC_*` env vars, or `None` (with a SKIP line) when absent.
+fn live_client(test: &str) -> anyhow::Result<Option<MarketingCloudClient>> {
     let (Some(subdomain), Some(client_id), Some(client_secret)) = (
         env_string("MC_TENANT_SUBDOMAIN"),
         env_string("MC_CLIENT_ID"),
         env_string("MC_CLIENT_SECRET"),
     ) else {
         eprintln!(
-            "SKIP live_mc_assets_list: Marketing Cloud creds absent (set MC_TENANT_SUBDOMAIN, MC_CLIENT_ID, MC_CLIENT_SECRET)"
+            "SKIP {test}: Marketing Cloud creds absent (set MC_TENANT_SUBDOMAIN, MC_CLIENT_ID, MC_CLIENT_SECRET)"
         );
-        return Ok(());
+        return Ok(None);
     };
 
     let mut builder = MarketingCloudClient::builder()
@@ -46,7 +45,36 @@ async fn live_mc_assets_list() -> anyhow::Result<()> {
         builder = builder.auth_url(auth_url);
     }
 
-    let client = builder.build()?;
+    Ok(Some(builder.build()?))
+}
+
+#[tokio::test]
+#[ignore = "requires live Marketing Cloud Engagement credentials"]
+async fn live_mc_assets_list() -> anyhow::Result<()> {
+    let Some(client) = live_client("live_mc_assets_list")? else {
+        return Ok(());
+    };
     let _ = client.assets().list().await?;
+    Ok(())
+}
+
+/// SOAP: describe `List`, then retrieve its first page. Read-only; prints counts only.
+#[cfg(feature = "soap")]
+#[tokio::test]
+#[ignore = "requires live Marketing Cloud Engagement credentials"]
+async fn live_mc_soap_describe_and_retrieve() -> anyhow::Result<()> {
+    let Some(client) = live_client("live_mc_soap_describe_and_retrieve")? else {
+        return Ok(());
+    };
+    let definition = client.soap().describe("List").await?;
+    anyhow::ensure!(definition.is_retrievable, "List should be retrievable");
+    let page = client
+        .soap()
+        .retrieve(&force_marketingcloud::RetrieveRequest::new(
+            "List",
+            ["ID", "ListName"],
+        ))
+        .await?;
+    eprintln!("retrieved {} lists", page.results.len());
     Ok(())
 }

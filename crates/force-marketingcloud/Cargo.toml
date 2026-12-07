@@ -24,6 +24,11 @@ tracing = { workspace = true }
 jiff = { workspace = true }
 url = { workspace = true }
 async-trait = { workspace = true }
+quick-xml = { workspace = true, optional = true }
+
+[features]
+# Marketing Cloud SOAP API (Service.asmx): retrieve, create, update, upsert, delete, perform, describe
+soap = ["dep:quick-xml"]
 
 [dev-dependencies]
 wiremock = { workspace = true }

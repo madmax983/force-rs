@@ -7,4 +7,6 @@ pub(crate) mod assets;
 pub(crate) mod contacts;
 pub(crate) mod data_extensions;
 pub(crate) mod journeys;
+#[cfg(feature = "soap")]
+pub(crate) mod soap;
 pub(crate) mod transactional;

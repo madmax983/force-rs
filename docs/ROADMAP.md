@@ -42,15 +42,12 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding | [018](adr/018-force-pubsub-crate.md) |
 | `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out; Composite Graph apply lane that writes a child with its unsynced parents (`ObjectSync::parent`) | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md), [044](adr/044-force-sync-composite-graph-lane.md) |
 | `force-lake` | Salesforce to S3 Tables / Iceberg snapshot sink; CDC ingestion through `force-pubsub` with a change table and idempotent Athena `MERGE` (`cdc`) | [030](adr/030-force-lake-crate.md), [043](adr/043-force-lake-cdc.md) |
-| `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys | [034](adr/034-marketing-cloud-engagement-crate.md) |
+| `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys; SOAP API (`soap`: retrieve with filters and paging, create, update, upsert, delete, perform, describe) | [034](adr/034-marketing-cloud-engagement-crate.md), [048](adr/048-marketing-cloud-soap.md) |
 
 ## Next
 
-Proposed order; reorder as priorities change.
-
-| # | Item | Crate | Why now | Source |
-|---|------|-------|---------|--------|
-| 1 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+Every ranked item has shipped. Open work is in the narrowed specs below and in
+[docs/vantage/](vantage/README.md).
 
 ### Narrowed specs
 

@@ -79,6 +79,29 @@ impl MarketingCloudClient {
         JourneysHandler::new(self)
     }
 
+    /// Returns a handler for the SOAP API (`Service.asmx`): retrieve, create,
+    /// update, upsert, delete, perform and describe.
+    #[cfg(feature = "soap")]
+    #[must_use]
+    pub fn soap(&self) -> crate::api::soap::SoapHandler<'_> {
+        crate::api::soap::SoapHandler::new(self)
+    }
+
+    /// The token for a business unit (`None` = default).
+    #[cfg(feature = "soap")]
+    pub(crate) async fn token(
+        &self,
+        account_id: Option<&str>,
+    ) -> Result<Arc<crate::auth::AccessToken>> {
+        self.token_manager.token(account_id).await
+    }
+
+    /// The shared HTTP client.
+    #[cfg(feature = "soap")]
+    pub(crate) const fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
     /// Removes the cached token for the given business unit (`None` = default).
     ///
     /// Call after receiving a `401` to force re-authentication on the next request.
