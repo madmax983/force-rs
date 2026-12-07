@@ -28,6 +28,9 @@ pub struct Session<A: crate::auth::authenticator::Authenticator> {
     pub(crate) http_executor: HttpExecutor,
     /// Token manager for automatic token refresh (wrapped in Arc for cloning).
     pub(crate) token_manager: Arc<TokenManager<A>>,
+    /// Latest SOAP `LimitInfoHeader`, shared by the client's SOAP handlers.
+    #[cfg(feature = "soap")]
+    pub(crate) soap_limit_info: crate::api::soap::LimitInfoCell,
 }
 
 impl<A: crate::auth::authenticator::Authenticator> Session<A> {

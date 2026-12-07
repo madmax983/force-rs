@@ -61,12 +61,25 @@ When `QueryResult::done == false`, pass `QueryResult::query_locator` to `query_m
 | `describe_sobjects(&[sobject_types])` | `Vec<DescribeSObjectResult>` (≤ 100 per call) |
 | `describe_global()` | `DescribeGlobalResult` |
 
+### Record and user operations
+
+| Method | Returns |
+| --- | --- |
+| `merge(&[MergeRequest])` | `Vec<MergeResult>` (1–2 records into a master, per request) |
+| `convert_lead(&[LeadConvert])` | `Vec<LeadConvertResult>` |
+| `set_password(user_id, &SecretString)` | `()` (needs "Manage Users") |
+| `reset_password(user_id)` | `SecretString` (generated; no email sent) |
+
+Bad input (an empty or oversized batch, a merge without 1–2 Ids or a master `Id`, a convert
+without `lead_id` or `converted_status`) is `ForceError::InvalidInput`, before anything is sent.
+
 ### Misc utilities
 
 | Method | Returns |
 | --- | --- |
 | `get_user_info()` | `UserInfo` |
 | `get_server_timestamp()` | `jiff::Timestamp` |
+| `last_limit_info()` | `Vec<LimitInfo>` from the latest `LimitInfoHeader` (shared by the client's SOAP handlers) |
 
 ### Typed convenience layer
 
@@ -105,6 +118,16 @@ let update = SObject::new("Account")
 Read fields back with `record.get("LastName")` (first non-null match) or `record.id()`
 (shortcut for `get("Id")`). `SObject` also has `set_field(...)` for mutation.
 
+### Relationships
+
+Query results keep parent records and child subqueries in `SObject::relationships`. Read them
+with `related("Account")` (parent `SObject`) and `children("Contacts")` (child `QueryResult`).
+A null parent stays a `None` field. Typed queries see a parent as a nested struct and a child
+subquery in the REST shape (`{ totalSize, done, records }`).
+
+On write, `with_relationship("Account", SObject::new("Account").with_field("Ext_Id__c", "A-1"))`
+sets the lookup by the parent's external ID. Child results are never sent.
+
 ## Usage
 
 ```rust
@@ -132,6 +155,27 @@ let soql = format!("SELECT Id, LastName FROM Contact WHERE Id = '{id}'");
 let typed: Vec<Contact> = client.soap().query_typed(&soql).await?;
 
 let _ = client.soap().delete(&[id]).await;                 // Vec<DeleteResult>
+```
+
+Merge, convert and read limits:
+
+```rust
+use force::api::soap::{LeadConvert, MergeRequest};
+
+let merged = client.soap().merge(&[MergeRequest::new("Account", "001A", ["001B"])]).await?;
+let converted = client.soap()
+    .convert_lead(&[LeadConvert { do_not_create_opportunity: Some(true), ..LeadConvert::new("00QA", "Closed - Converted") }])
+    .await?;
+for limit in client.soap().last_limit_info() {
+    println!("{}: {}/{}", limit.limit_type, limit.current, limit.limit);
+}
+
+let result = client.soap().query("SELECT Name, Account.Name, (SELECT LastName FROM Contacts) FROM Opportunity").await?;
+for opp in &result.records {
+    let account = opp.related("Account").and_then(|a| a.get("Name"));
+    let contacts = opp.children("Contacts").map_or(0, |c| c.records.len());
+    println!("{account:?} {contacts}");
+}
 ```
 
 Manual pagination:
@@ -181,6 +225,6 @@ does not fire. The handler detects `INVALID_SESSION_ID`, refreshes the token, an
 
 ## Out of scope
 
-Planned follow-ups: nested relationship records and child subqueries (records are flat),
-`merge`, `convertLead`, `setPassword`, streaming `queryMore`, and `LimitInfoHeader`. See
+Streaming `queryMore`, the `additionalInformationMap` on merge (person accounts), and
+`convertLead` with new `accountRecord`/`contactRecord`/`opportunityRecord` values. See
 [ADR-032](../../adr/032-soap-api-design.md).

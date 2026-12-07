@@ -117,7 +117,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Consent | `consent` | `client.consent()` | Results are keyed by record id. |
 | Analytics | `analytics` | `client.analytics()` | Grand total is `fact_map["T!T"]`. Big reports: use `run_report_async`. |
 | Account Engagement | `account_engagement` | `client.account_engagement(bu_id)` | Pardot host, not the org. `fields` is required. Ids are integers. |
-| SOAP | `soap` | `client.soap()` | Per-record failures are `Ok` with `success == false`. |
+| SOAP | `soap` | `client.soap()` | Per-record failures are `Ok` with `success == false`. Relationships via `related`/`children`; `merge`, `convert_lead`, passwords, `last_limit_info()`. |
 | API Catalog | `api_catalog` | `client.api_catalog()` | v68.0+. |
 | Metadata | `metadata` | `client.metadata()` | Deploy and retrieve are async: use `*_and_wait`. A failed deploy is `ForceError::Metadata(DeployFailed)`. |
 | Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |

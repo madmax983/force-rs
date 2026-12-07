@@ -7,8 +7,8 @@
 
 use super::types::{
     DeleteResult, DescribeGlobalResult, DescribeGlobalSObject, DescribeSObjectResult,
-    FieldDescribe, PicklistEntry, QueryResult, SObject, SaveResult, SearchResult, SoapError,
-    UpsertResult, UserInfo,
+    FieldDescribe, LeadConvertResult, LimitInfo, MergeResult, PicklistEntry, QueryResult,
+    Relationship, SObject, SaveResult, SearchResult, SoapError, UpsertResult, UserInfo,
 };
 use crate::error::{ForceError, Result};
 use quick_xml::Reader;
@@ -246,8 +246,10 @@ fn parse_error(node: &Node) -> SoapError {
 
 /// Parses a response `sObject` (a `<records>` or `<record>` element).
 ///
-/// De-duplicates the repeated `Id` element (a Partner WSDL quirk) and skips
-/// nested relationship records/subqueries, which are a documented follow-up.
+/// De-duplicates the repeated `Id` element (a Partner WSDL quirk). An element
+/// with child elements is a relationship: a parent record when it has a
+/// `<type>` child, otherwise a child subquery `QueryResult`. A nil
+/// relationship (`xsi:nil="true"`, no children) stays a `None` field.
 ///
 /// Consumes `node` instead of borrowing it: each field's name and text move
 /// directly into the result instead of being cloned out of a borrowed DOM,
@@ -267,9 +269,14 @@ fn parse_record(node: Node) -> SObject {
             }
             seen_id = true;
         }
-        // Nested relationship records / child subqueries carry element children;
-        // skip them for the v1 flat model.
         if child.children.iter().any(|c| !c.name.is_empty()) {
+            let name = child.name.clone();
+            let relationship = if child.find_child("type").is_some() {
+                Relationship::Record(Box::new(parse_record(child)))
+            } else {
+                Relationship::Records(query_result_from_node(child))
+            };
+            obj.relationships.push((name, relationship));
             continue;
         }
         let value = if child.nil {
@@ -280,6 +287,27 @@ fn parse_record(node: Node) -> SObject {
         obj.fields.push((child.name, value));
     }
     obj
+}
+
+/// Builds a [`QueryResult`] from a `<result>` element or a child subquery.
+fn query_result_from_node(node: Node) -> QueryResult {
+    let done = node.child_bool("done").unwrap_or(true);
+    let query_locator = node
+        .find_child("queryLocator")
+        .filter(|n| !n.nil)
+        .map(Node::text_owned)
+        .filter(|s| !s.is_empty());
+    let size = node.child_i64("size").unwrap_or(0);
+    let records = take_named_children(node, "records")
+        .into_iter()
+        .map(parse_record)
+        .collect();
+    QueryResult {
+        done,
+        query_locator,
+        size,
+        records,
+    }
 }
 
 /// Parses a `createResponse`/`updateResponse` body into `SaveResult`s.
@@ -364,20 +392,7 @@ pub fn parse_query_result(xml: &str) -> Result<QueryResult> {
             records: Vec::new(),
         });
     }
-    let result = results.remove(0);
-    let done = result.child_bool("done").unwrap_or(true);
-    let query_locator = result.child_text("queryLocator").filter(|s| !s.is_empty());
-    let size = result.child_i64("size").unwrap_or(0);
-    let records = take_named_children(result, "records")
-        .into_iter()
-        .map(parse_record)
-        .collect();
-    Ok(QueryResult {
-        done,
-        query_locator,
-        size,
-        records,
-    })
+    Ok(query_result_from_node(results.remove(0)))
 }
 
 /// Parses a `searchResponse` body into a [`SearchResult`].
@@ -533,4 +548,98 @@ pub fn parse_server_timestamp(xml: &str) -> Result<String> {
         .and_then(|result| result.child_text("timestamp"))
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ForceError::InvalidInput("missing server timestamp".to_string()))
+}
+
+/// Collects the trimmed text of every direct child named `name`.
+fn texts(node: &Node, name: &str) -> Vec<String> {
+    node.children_named(name)
+        .map(Node::text_owned)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Returns the trimmed text of the first non-nil child named `name`.
+fn non_nil_text(node: &Node, name: &str) -> Option<String> {
+    node.find_child(name)
+        .filter(|n| !n.nil)
+        .map(Node::text_owned)
+        .filter(|s| !s.is_empty())
+}
+
+/// Parses a `mergeResponse` body into `MergeResult`s.
+pub fn parse_merge_results(xml: &str) -> Result<Vec<MergeResult>> {
+    let root = parse_document(xml)?;
+    Ok(operation_result_nodes(&root)
+        .into_iter()
+        .map(|node| MergeResult {
+            id: non_nil_text(node, "id"),
+            success: node.child_bool("success").unwrap_or(false),
+            merged_record_ids: texts(node, "mergedRecordIds"),
+            updated_related_ids: texts(node, "updatedRelatedIds"),
+            errors: node.children_named("errors").map(parse_error).collect(),
+        })
+        .collect())
+}
+
+/// Parses a `convertLeadResponse` body into `LeadConvertResult`s.
+pub fn parse_lead_convert_results(xml: &str) -> Result<Vec<LeadConvertResult>> {
+    let root = parse_document(xml)?;
+    Ok(operation_result_nodes(&root)
+        .into_iter()
+        .map(|node| LeadConvertResult {
+            lead_id: non_nil_text(node, "leadId"),
+            account_id: non_nil_text(node, "accountId"),
+            contact_id: non_nil_text(node, "contactId"),
+            opportunity_id: non_nil_text(node, "opportunityId"),
+            related_person_account_id: non_nil_text(node, "relatedPersonAccountId"),
+            success: node.child_bool("success").unwrap_or(false),
+            errors: node.children_named("errors").map(parse_error).collect(),
+        })
+        .collect())
+}
+
+/// Parses a `resetPasswordResponse` body into the generated password.
+pub fn parse_reset_password(xml: &str) -> Result<String> {
+    let root = parse_document(xml)?;
+    operation_result_nodes(&root)
+        .into_iter()
+        .next()
+        .and_then(|result| result.child_text("password"))
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ForceError::InvalidInput("missing resetPassword result".to_string()))
+}
+
+/// Reads the `LimitInfoHeader` of a response, if it has one.
+///
+/// Only the header fragment is parsed, not the whole response, so this stays
+/// cheap on large query responses. A malformed header yields no entries.
+pub fn parse_limit_info(xml: &str) -> Vec<LimitInfo> {
+    const TAG: &str = "LimitInfoHeader";
+    let Some(first) = xml.find(TAG) else {
+        return Vec::new();
+    };
+    // The closing tag is the next occurrence: the header does not nest.
+    let after = first + TAG.len();
+    let Some(last) = xml[after..].find(TAG).map(|i| after + i) else {
+        return Vec::new();
+    };
+    let Some(start) = xml[..first].rfind('<') else {
+        return Vec::new();
+    };
+    let Some(end) = xml[last..].find('>').map(|i| last + i + 1) else {
+        return Vec::new();
+    };
+    let Ok(root) = parse_document(&xml[start..end]) else {
+        return Vec::new();
+    };
+    root.find_descendant(TAG).map_or_else(Vec::new, |header| {
+        header
+            .children_named("limitInfo")
+            .map(|n| LimitInfo {
+                limit_type: n.child_text("type").unwrap_or_default(),
+                current: n.child_i64("current").unwrap_or(0),
+                limit: n.child_i64("limit").unwrap_or(0),
+            })
+            .collect()
+    })
 }

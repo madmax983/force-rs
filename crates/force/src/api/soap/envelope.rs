@@ -4,7 +4,7 @@
 //! text value XML-escaped via [`quick_xml::escape::escape`]. The `SessionHeader`
 //! carries the OAuth access token as the `sessionId`.
 
-use super::types::SObject;
+use super::types::{Relationship, SObject};
 
 /// The SOAP envelope namespace.
 const NS_ENVELOPE: &str = "http://schemas.xmlsoap.org/soap/envelope/";
@@ -56,11 +56,38 @@ pub fn build_envelope(session_id: &str, client: Option<&str>, body: &str) -> Str
 
 /// Serializes a single record as a `<urn:sObjects>` element.
 ///
-/// Emits `<sf:type>` first, then each non-null field, then any `fieldsToNull`
-/// entries. Field and type values are XML-escaped; field API names are used as
-/// element names and are assumed to be valid Salesforce identifiers.
+/// Emits `<sf:type>` first, then each non-null field, then each parent
+/// reference, then any `fieldsToNull` entries. Field and type values are
+/// XML-escaped; field API names are used as element names and are assumed to
+/// be valid Salesforce identifiers.
 pub fn serialize_sobject(out: &mut String, obj: &SObject) {
-    out.push_str("<urn:sObjects><sf:type>");
+    serialize_sobject_as(out, "urn:sObjects", obj);
+}
+
+/// Serializes a record as an element named `tag` (for example
+/// `urn:masterRecord`).
+pub fn serialize_sobject_as(out: &mut String, tag: &str, obj: &SObject) {
+    out.push('<');
+    out.push_str(tag);
+    out.push('>');
+    write_record_body(out, obj);
+    for field in &obj.fields_to_null {
+        out.push_str("<sf:fieldsToNull>");
+        out.push_str(escape_text(field).as_ref());
+        out.push_str("</sf:fieldsToNull>");
+    }
+    out.push_str("</");
+    out.push_str(tag);
+    out.push('>');
+}
+
+/// Writes `<sf:type>`, the non-null fields and the parent references.
+///
+/// A parent reference becomes `<sf:Name><sf:type>T</sf:type>…</sf:Name>`,
+/// which sets a lookup by the parent's external ID. Child subquery results
+/// are read-only and not written.
+fn write_record_body(out: &mut String, obj: &SObject) {
+    out.push_str("<sf:type>");
     out.push_str(escape_text(&obj.sobject_type).as_ref());
     out.push_str("</sf:type>");
     for (name, value) in &obj.fields {
@@ -75,10 +102,16 @@ pub fn serialize_sobject(out: &mut String, obj: &SObject) {
         out.push_str(name);
         out.push('>');
     }
-    for field in &obj.fields_to_null {
-        out.push_str("<sf:fieldsToNull>");
-        out.push_str(escape_text(field).as_ref());
-        out.push_str("</sf:fieldsToNull>");
+    for (name, relationship) in &obj.relationships {
+        let Relationship::Record(parent) = relationship else {
+            continue;
+        };
+        out.push_str("<sf:");
+        out.push_str(name);
+        out.push('>');
+        write_record_body(out, parent);
+        out.push_str("</sf:");
+        out.push_str(name);
+        out.push('>');
     }
-    out.push_str("</urn:sObjects>");
 }
