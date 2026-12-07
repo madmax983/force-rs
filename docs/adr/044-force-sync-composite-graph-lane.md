@@ -73,8 +73,9 @@ own task is untouched and applies on its own.
 
 On success, finalize writes the child's link and state, then each parent's link (new
 Salesforce ID, the parent journal row's cursor and payload hash) and its merged state.
-When the parent's own task runs later, its payload matches the stored state, so it is a
-no-op and makes no call.
+A Postgres task whose journal row is at or before its link's Postgres cursor is a
+no-op. So the parent's own tasks for the changes the graph folded make no call, and an
+older delete among them cannot remove the parent the graph just wrote.
 
 ### Claims keep parent applies out of the way
 
@@ -91,6 +92,11 @@ overwritten by the graph's older payload. `sync_graph_claim` (migration 5) close
 
 The claim locks the parent's open tasks for its check, so a lease cannot start between
 the check and the commit.
+
+In durable mode a deferred plan waits on a durable timer (5 seconds) and prepares again
+inside the same run, up to 120 times. Past that, finalize returns the task to `ready`
+and the run fails, because the workflow reuse policy starts a fresh run only after a
+failed one.
 
 ### Two levels only
 

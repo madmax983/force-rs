@@ -100,15 +100,22 @@ pub trait LakeCatalog: Send + Sync {
     /// Returns an error if the snapshot cannot be staged or committed.
     async fn commit_snapshot(&self, data: &SnapshotData) -> Result<()>;
 
-    /// The summary properties of the table's current snapshot: those a
-    /// [`SnapshotData::with_property`] commit stored. `None` when the table
-    /// does not exist or has no snapshot yet.
+    /// The properties that the last [`SnapshotData::with_property`] commit
+    /// stored. `None` when the table does not exist or has no snapshot yet.
+    ///
+    /// The S3 Tables catalog also stores them as table properties, which
+    /// survive maintenance snapshots such as compaction, and reads back the
+    /// table properties whose keys start with `force-lake.`. Without any, it
+    /// falls back to the current snapshot's summary.
     ///
     /// # Errors
     ///
     /// Returns an error if the table cannot be read.
     async fn snapshot_properties(&self, table: &str) -> Result<Option<BTreeMap<String, String>>>;
 }
+
+/// Key prefix of the commit properties read back from table properties.
+const STORED_PROPERTY_PREFIX: &str = "force-lake.";
 
 /// Records of the calls made against a [`MockCatalog`].
 #[derive(Debug, Default, Clone)]
@@ -337,7 +344,20 @@ impl LakeCatalog for S3TablesCatalog {
                     .collect(),
             )
             .add_data_files(vec![data_file]);
-        let tx = action.apply(tx)?;
+        let mut tx = action.apply(tx)?;
+        // Also store the properties on the table, in the same commit. A
+        // snapshot summary belongs to one commit only, and S3 Tables
+        // compaction commits snapshots without them; table properties
+        // survive maintenance.
+        if !data.properties.is_empty() {
+            let update = data
+                .properties
+                .iter()
+                .fold(tx.update_table_properties(), |update, (key, value)| {
+                    update.set(key.clone(), value.clone())
+                });
+            tx = update.apply(tx)?;
+        }
         tx.commit(self.catalog.as_ref()).await?;
         Ok(())
     }
@@ -350,7 +370,17 @@ impl LakeCatalog for S3TablesCatalog {
             return Ok(None);
         }
         let table = self.catalog.load_table(&ident).await?;
-        Ok(table.metadata().current_snapshot().map(|snapshot| {
+        let metadata = table.metadata();
+        let stored: BTreeMap<String, String> = metadata
+            .properties()
+            .iter()
+            .filter(|(key, _)| key.starts_with(STORED_PROPERTY_PREFIX))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !stored.is_empty() {
+            return Ok(Some(stored));
+        }
+        Ok(metadata.current_snapshot().map(|snapshot| {
             snapshot
                 .summary()
                 .additional_properties

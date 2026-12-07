@@ -82,29 +82,54 @@ pub(crate) struct PumpReport {
     pub dispatched: usize,
 }
 
+/// The most times one apply run waits for a deferred plan.
+pub(crate) const MAX_DEFERS: u32 = 120;
+
+/// Seconds between two prepares of a deferred plan.
+pub(crate) const DEFER_WAIT_SECS: u64 = 5;
+
 /// Applies one sync task durably.
 ///
 /// The three phases run as three activities. Harvest records each result, so
 /// a crash after the Salesforce call resumes at finalize and does not call
 /// Salesforce again.
 ///
-/// Every path ends in finalize. A task therefore always leaves the `leased`
-/// state as `done` or `failed`, and never returns to `ready`. A failed
-/// prepare and an exhausted Salesforce retry fail the task with the reason.
+/// Every path ends in finalize. A failed prepare and an exhausted Salesforce
+/// retry fail the task with the reason.
+///
+/// A deferred plan (a Composite Graph claims the record, or a graph parent's
+/// own apply is in flight) waits on a durable timer and prepares again, up to
+/// [`MAX_DEFERS`] times. Past that, finalize returns the task to `ready` and
+/// the run fails, so the next dispatch can start a fresh run: the reuse
+/// policy restarts only a failed run.
 #[workflow]
 pub(crate) async fn force_sync_apply(
     ctx: &WorkflowContext,
     input: ApplyInput,
 ) -> Result<ApplyReport, String> {
-    let prepared: HarvestResult<ApplyPlan> = ctx
-        .execute_activity(
-            &force_sync_prepare_info(),
-            PrepareInput {
-                task_id: input.task_id,
-                batch_size: input.batch_size,
-            },
-        )
-        .await;
+    let mut defers = 0u32;
+    let prepared: HarvestResult<ApplyPlan> = loop {
+        let prepared: HarvestResult<ApplyPlan> = ctx
+            .execute_activity(
+                &force_sync_prepare_info(),
+                PrepareInput {
+                    task_id: input.task_id,
+                    batch_size: input.batch_size,
+                },
+            )
+            .await;
+        if !matches!(prepared, Ok(ApplyPlan::Defer { .. })) || defers >= MAX_DEFERS {
+            break prepared;
+        }
+        defers += 1;
+        ctx.timer(&format!("defer-{defers}"), DEFER_WAIT_SECS)
+            .await
+            .map_err(|error| error.to_string())?;
+    };
+    let deferred = match &prepared {
+        Ok(ApplyPlan::Defer { reason }) => Some(reason.clone()),
+        _ => None,
+    };
 
     let resolution = match prepared {
         Ok(ApplyPlan::Remote(call)) => {
@@ -144,6 +169,12 @@ pub(crate) async fn force_sync_apply(
         .await
         .map_err(|error| error.to_string())?;
 
+    if let Some(reason) = deferred {
+        return Err(format!(
+            "task {} still deferred after {MAX_DEFERS} waits: {reason}",
+            input.task_id
+        ));
+    }
     Ok(ApplyReport {
         task_id: input.task_id,
         applied,

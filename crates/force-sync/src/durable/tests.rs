@@ -408,6 +408,73 @@ async fn local_plan_skips_the_salesforce_call() {
     }
 }
 
+fn deferred() -> ApplyPlan {
+    ApplyPlan::Defer {
+        reason: "record is claimed by a Composite Graph apply".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_deferred_plan_waits_and_prepares_again() {
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&calls);
+    let outcome = run_apply(
+        WorkflowTestEnv::new()
+            .mock_activity("force_sync_prepare", move |_| {
+                let call = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(to_json(&if call == 0 {
+                    deferred()
+                } else {
+                    ApplyPlan::Noop
+                }))
+            })
+            .mock_activity("force_sync_finalize", |_| Ok(json!(false))),
+    )
+    .await;
+    let names: Vec<String> = scheduled(&outcome).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        vec![
+            "force_sync_prepare",
+            "force_sync_prepare",
+            "force_sync_finalize"
+        ]
+    );
+    assert_eq!(timers(&outcome), vec![super::workflows::DEFER_WAIT_SECS]);
+    assert_eq!(
+        finalize_resolution(&outcome),
+        ApplyResolution::Local {
+            plan: ApplyPlan::Noop
+        }
+    );
+    assert!(!report(&outcome).applied);
+}
+
+#[tokio::test]
+async fn a_plan_deferred_past_the_cap_returns_the_task_and_fails_the_run() {
+    let outcome = run_apply(
+        WorkflowTestEnv::new()
+            .mock_activity("force_sync_prepare", |_| Ok(to_json(&deferred())))
+            .mock_activity("force_sync_finalize", |_| Ok(json!(false))),
+    )
+    .await;
+    let prepares = scheduled(&outcome)
+        .iter()
+        .filter(|(name, _)| name == "force_sync_prepare")
+        .count();
+    let max = usize::try_from(super::workflows::MAX_DEFERS).unwrap_or(usize::MAX);
+    assert_eq!(prepares, max + 1);
+    assert_eq!(timers(&outcome).len(), max);
+    assert_eq!(
+        finalize_resolution(&outcome),
+        ApplyResolution::Local { plan: deferred() }
+    );
+    let Err(error) = &outcome.result else {
+        panic!("a run past the cap must fail so a fresh run can start");
+    };
+    assert!(error.contains("still deferred"), "{error}");
+}
+
 #[tokio::test]
 async fn exhausted_salesforce_retries_fail_the_task_with_the_reason() {
     let outcome = run_apply(
