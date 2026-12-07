@@ -25,6 +25,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Apex REST, CPQ | Generic `/services/apexrest/` access, typed CPQ quote lifecycle | [023](adr/023-apex-rest-cpq-design.md) |
 | Consent | Consent reads, portability requests | [024](adr/024-consent-portability-api-design.md) |
 | Agentforce | Models API (text, chat, embeddings, feedback), Agent API sessions and SSE streaming, Prompt Template generations (`prompt_templates`), Testing API runs and conversational tests (`agent_testing`) | [028](adr/028-agentforce-api-design.md), [045](adr/045-agentforce-follow-ups.md) |
+| Streaming API | CometD/Bayeux long polling for PushTopics, generic, platform and change events, with replay and re-handshake (`streaming`) | [047](adr/047-streaming-api-cometd.md) |
 | Invocable Actions | List, describe and invoke standard and custom actions (`invocable_actions`) | [045](adr/045-agentforce-follow-ups.md) |
 | Account Engagement | Pardot API v5 prospects, lists, campaigns, custom fields, forms, emails, raw escape hatch | [029](adr/029-account-engagement-api-design.md) |
 | Analytics | Reports (sync, async, ad hoc, describe) and dashboards | [031](adr/031-reports-dashboards-api-design.md) |
@@ -49,8 +50,7 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 2 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 

@@ -125,6 +125,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Prompt Templates | `prompt_templates` | `client.prompt_templates()` | Org host. Inputs are `Input:{name}`; failed generations are in `generation_errors`. |
 | Agent Testing | `agent_testing` | `client.agent_tests()` | Suites are `AiEvaluationDefinition` metadata. `run_and_wait` polls; `all_passed()` ignores `instruction_adherence`. |
 | Invocable Actions | `invocable_actions` | `client.actions()` | One result per input; check each `is_success`. Custom: `invoke_custom("flow", name, &inputs)`. |
+| Streaming | `streaming` | `client.streaming()` | CometD long polling. Loop on `next_event()` until `Ok(None)`; replay and re-handshake are automatic. Prefer `force-pubsub` for new work. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. |
 | Schema | `schema` | `force::schema::*` | Generates Rust structs, SQL DDL, Iceberg, Avro, dbt and more from a describe. |
 

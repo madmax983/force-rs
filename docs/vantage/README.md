@@ -4,8 +4,9 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 
 ## Streaming and Integration
 
-- [`streaming-api.md`](streaming-api.md): CometD/Bayeux streaming API support.
-
+> The Streaming API (CometD/Bayeux) shipped as the `streaming` feature, see
+> [ADR-047](../adr/047-streaming-api-cometd.md).
+>
 > Bulk PK chunking was closed by [ADR-046](../adr/046-bulk-pk-chunking.md): Bulk API
 > 2.0 chunks on its own, and `chunking_blockers` warns about clauses that stop it.
 >

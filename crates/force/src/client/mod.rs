@@ -239,6 +239,15 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         pub fn agent_tests -> crate::api::agent_testing::AgentTestingHandler<A>
     }
 
+    handler_accessor! {
+        /// Creates a Streaming API (CometD) handler for this client.
+        ///
+        /// Subscribes to PushTopics, generic, platform and change events
+        /// over `/cometd/{version}` long polling.
+        #[cfg(feature = "streaming")]
+        pub fn streaming -> crate::api::streaming::StreamingHandler<A>
+    }
+
     /// Creates a Data Cloud API handler for this client.
     ///
     /// The Data Cloud handler provides access to the Salesforce Data Cloud

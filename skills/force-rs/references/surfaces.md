@@ -198,6 +198,17 @@ let results = client.actions()
 let ok = results.iter().all(|r| r.is_success);
 ```
 
+## Streaming (`streaming`)
+
+```rust
+use force::api::streaming::StreamingChannel;
+
+let mut sub = client.streaming().subscribe(vec![StreamingChannel::new("/topic/AccountUpdates")?]).await?;
+while let Some(event) = sub.next_event().await? {
+    println!("{:?}", event.replay_id);
+}
+```
+
 ## Schema (`schema`)
 
 ```rust

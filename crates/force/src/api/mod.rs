@@ -59,6 +59,8 @@ pub mod agent_testing;
 pub mod api_catalog;
 #[cfg(feature = "prompt_templates")]
 pub mod prompt_templates;
+#[cfg(feature = "streaming")]
+pub mod streaming;
 
 #[cfg(feature = "metadata")]
 pub mod metadata;

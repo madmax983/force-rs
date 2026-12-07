@@ -56,6 +56,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [044](044-force-sync-composite-graph-lane.md) | force-sync Composite Graph apply lane for parent references | Accepted | 2026-12-07 |
 | [045](045-agentforce-follow-ups.md) | Agentforce follow-ups: feedback, Prompt Templates, Testing, Invocable Actions | Accepted | 2026-12-07 |
 | [046](046-bulk-pk-chunking.md) | Bulk PK chunking relies on Bulk API 2.0, with a blocker check | Accepted | 2026-12-07 |
+| [047](047-streaming-api-cometd.md) | Streaming API over CometD long polling | Accepted | 2026-12-07 |
 
 ## Relationships Between ADRs
 

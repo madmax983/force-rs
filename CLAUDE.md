@@ -110,6 +110,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `agent_testing` - Agentforce Testing API (`AiEvaluationDefinition` runs with polling, conversational tests)
 - `agentforce` - Umbrella feature (models + agent_api + prompt_templates + agent_testing)
 - `invocable_actions` - Invocable Actions REST API (list/describe/invoke standard and custom actions: flows, Apex, quick actions)
+- `streaming` - Streaming API (CometD/Bayeux long polling: PushTopics `/topic/`, generic `/u/`, platform `/event/`, change `/data/` events with replay)
 - `account_engagement` - Account Engagement (Pardot) API v5 (separate `pi.pardot.com` host, business-unit-scoped prospects/lists/campaigns/etc.)
 - `analytics` - Reports & Dashboards REST API (report runs/instances/describe, dashboard results/refresh/status)
 - `soap` - Classic SOAP Partner API (untyped generic CRUD/query/search/describe, relationships, merge/convertLead/passwords, `LimitInfoHeader` over `/services/Soap/u/`, OAuth token in `SessionHeader`)
@@ -121,7 +122,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `dpop` - DPoP (RFC 9449) ES256 proofs on token requests and REST-family calls, with nonce retry (`with_dpop` on client credentials, JWT bearer, auth code, SAML bearer)
 - `username_password` - Username-password flow (deprecated by Salesforce, feature-gated as speed bump)
 - `mock` - Testing utilities (wiremock-backed test doubles)
-- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions)
+- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions + streaming)
 - `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq + metadata)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
@@ -314,6 +315,9 @@ crates/force/src/
     ├── actions/           # Feature: invocable_actions (Invocable Actions REST API)
     │   ├── mod.rs         # ActionsHandler: list/describe/invoke standard and custom actions
     │   └── types.rs       # ActionList, ActionDescription, ActionResult (one per input)
+    ├── streaming/         # Feature: streaming (CometD/Bayeux long polling)
+    │   ├── mod.rs         # StreamingHandler, StreamingSubscription (next_event, reconnect, replay), StreamingConfig
+    │   └── bayeux.rs      # Bayeux messages, StreamingChannel, ReplayFrom, StreamingEvent, cookie jar
     ├── soap/              # Feature: soap (classic SOAP Partner API)
     │   ├── mod.rs         # SoapHandler + send/dispatch + fault-retry + endpoint URL
     │   ├── envelope.rs    # SOAP envelope + SessionHeader/CallOptions + sObject serialization + escaping
@@ -686,6 +690,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-044](docs/adr/044-force-sync-composite-graph-lane.md) - force-sync Composite Graph apply lane for parent references
 - [ADR-045](docs/adr/045-agentforce-follow-ups.md) - Agentforce follow-ups: feedback, Prompt Templates, Testing, Invocable Actions
 - [ADR-046](docs/adr/046-bulk-pk-chunking.md) - Bulk PK chunking relies on Bulk API 2.0, with a blocker check
+- [ADR-047](docs/adr/047-streaming-api-cometd.md) - Streaming API over CometD long polling
 
 ## Contributing
 
