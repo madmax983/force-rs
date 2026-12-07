@@ -149,11 +149,15 @@ impl<'a> SoapHandler<'a> {
 
     /// Deletes objects, matched by their key fields.
     ///
+    /// A [`SoapObject::data_extension_row`] is sent with its columns as
+    /// `Keys/Key`, so pass only the row's primary-key columns.
+    ///
     /// # Errors
     ///
     /// As [`create`](Self::create).
     pub async fn delete(&self, objects: &[SoapObject]) -> Result<SaveResponse> {
-        self.save("Delete", "DeleteRequest", None, objects).await
+        let objects: Vec<SoapObject> = objects.iter().map(SoapObject::for_delete).collect();
+        self.save("Delete", "DeleteRequest", None, &objects).await
     }
 
     /// Runs an action (such as `start` on a `TriggeredSendDefinition` or an
@@ -413,12 +417,9 @@ fn render_retrieve(request: &RetrieveRequest) -> Result<String> {
         return Err(invalid("a retrieve needs an object type"));
     }
     let mut body = format!("<RetrieveRequestMsg xmlns=\"{NS_PARTNER}\"><RetrieveRequest>");
-    if !request.client_ids.is_empty() {
-        body.push_str("<ClientIDs>");
-        for mid in &request.client_ids {
-            let _ = write!(body, "<ID>{}</ID>", escape(mid));
-        }
-        body.push_str("</ClientIDs>");
+    // `ClientIDs` is a repeated `ClientID`: one element per business unit.
+    for mid in &request.client_ids {
+        let _ = write!(body, "<ClientIDs><ID>{}</ID></ClientIDs>", escape(mid));
     }
     let _ = write!(
         body,

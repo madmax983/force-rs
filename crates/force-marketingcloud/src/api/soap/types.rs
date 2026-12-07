@@ -60,7 +60,9 @@ impl SoapObject {
     /// A `DataExtensionObject` row for `create`, `update`, `upsert` or `delete`.
     ///
     /// Writes `CustomerKey` and one `Properties/Property` (`Name`, `Value`) per
-    /// entry. For `delete`, pass the primary-key columns.
+    /// entry. For `delete`, pass the primary-key columns:
+    /// [`SoapHandler::delete`](super::SoapHandler::delete) sends them as
+    /// `Keys/Key`, the shape Marketing Cloud matches rows by.
     #[must_use]
     pub fn data_extension_row<K, V>(
         customer_key: impl Into<String>,
@@ -81,6 +83,49 @@ impl SoapObject {
         Self::new("DataExtensionObject")
             .with("CustomerKey", customer_key)
             .with_object("Properties", properties)
+    }
+
+    /// This object as `delete` sends it: a `DataExtensionObject` with
+    /// `Properties/Property` and no `Keys` becomes `Keys/Key`. Other objects
+    /// are unchanged.
+    pub(crate) fn for_delete(&self) -> Self {
+        let is_row = self.object_type.as_deref() == Some("DataExtensionObject");
+        let has_keys = self.fields.iter().any(|(name, _)| name == "Keys");
+        if !is_row || has_keys {
+            return self.clone();
+        }
+        let fields = self
+            .fields
+            .iter()
+            .map(|(name, value)| match value {
+                SoapValue::Object(properties) if name == "Properties" => {
+                    let keys = properties
+                        .fields
+                        .iter()
+                        .map(|(field, value)| {
+                            let field = if field == "Property" {
+                                "Key"
+                            } else {
+                                field.as_str()
+                            };
+                            (field.to_owned(), value.clone())
+                        })
+                        .collect();
+                    (
+                        "Keys".to_owned(),
+                        SoapValue::Object(Self {
+                            object_type: properties.object_type.clone(),
+                            fields: keys,
+                        }),
+                    )
+                }
+                _ => (name.clone(), value.clone()),
+            })
+            .collect();
+        Self {
+            object_type: self.object_type.clone(),
+            fields,
+        }
     }
 
     /// The first text field with this name.

@@ -25,7 +25,10 @@ objects and `OverallStatus` `MoreDataAvailable` with a `RequestID` for the next 
   `xsi:type` plus ordered name/value fields, where a value is text or a nested object.
   Fields may repeat (`Attributes`, `Property`). Helpers cover the common shapes:
   `SoapObject::data_extension_row`, `SoapObject::properties()`,
-  `RetrieveRequest::data_extension`.
+  `RetrieveRequest::data_extension`. `delete` sends a `data_extension_row` as
+  `Keys/Key`, the shape Marketing Cloud matches rows by, so one builder serves every call.
+- `ClientIDs` repeats once per business unit (`<ClientIDs><ID>..</ID></ClientIDs>`), as
+  the WSDL's unbounded `ClientID` element requires.
 - Calls: `retrieve`, `retrieve_more`, `retrieve_all` (follows `ContinueRequest`, capped
   at `MAX_RETRIEVE_PAGES`), `create`, `update`, `upsert` (`SaveAction` `UpdateAdd` on
   `*`), `delete`, `perform`, `describe`, and `raw(action, body)` as an escape hatch.

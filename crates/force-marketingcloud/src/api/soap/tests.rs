@@ -57,7 +57,9 @@ async fn retrieve_all_follows_continue_requests() {
         .and(body_string_contains(r#"<fueloauth xmlns="http://exacttarget.com">tok&lt;&amp;&gt;</fueloauth>"#))
         .and(body_string_contains("<ObjectType>DataExtensionObject[Members]</ObjectType><Properties>Email</Properties><Properties>Points</Properties>"))
         .and(body_string_contains(r#"<Filter xsi:type="ComplexFilterPart"><LeftOperand xsi:type="SimpleFilterPart"><Property>Points</Property><SimpleOperator>greaterThan</SimpleOperator><Value>5</Value></LeftOperand><LogicalOperator>AND</LogicalOperator><RightOperand xsi:type="SimpleFilterPart"><Property>Email</Property><SimpleOperator>isNotNull</SimpleOperator></RightOperand></Filter>"#))
-        .and(body_string_contains("<ClientIDs><ID>123</ID></ClientIDs>"))
+        .and(body_string_contains(
+            "<ClientIDs><ID>123</ID></ClientIDs><ClientIDs><ID>456</ID></ClientIDs>",
+        ))
         .and(body_string_contains("<QueryAllAccounts>true</QueryAllAccounts>"))
         .respond_with(xml_response(
             200,
@@ -92,6 +94,7 @@ async fn retrieve_all_follows_continue_requests() {
             )),
         )
         .client_id("123")
+        .client_id("456")
         .query_all_accounts();
     let rows = client(&server).soap().retrieve_all(&request).await.unwrap();
     assert_eq!(rows.len(), 2);
@@ -203,6 +206,26 @@ async fn create_delete_and_perform() {
         performed.results[0].status_message.as_deref(),
         Some("Started")
     );
+}
+
+#[tokio::test]
+async fn a_data_extension_delete_sends_keys() {
+    let server = server_with_token(1).await;
+    Mock::given(method("POST"))
+        .and(path("/Service.asmx"))
+        .and(header("SOAPAction", "Delete"))
+        .and(body_string_contains(r#"<Objects xsi:type="DataExtensionObject"><CustomerKey>Members</CustomerKey><Keys><Key><Name>Email</Name><Value>a@x.io</Value></Key></Keys></Objects>"#))
+        .respond_with(xml_response(
+            200,
+            r"<DeleteResponse><Results><StatusCode>OK</StatusCode></Results><OverallStatus>OK</OverallStatus></DeleteResponse>",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    let row = SoapObject::data_extension_row("Members", [("Email", "a@x.io")]);
+    assert!(client.soap().delete(&[row]).await.unwrap().all_ok());
 }
 
 #[tokio::test]
