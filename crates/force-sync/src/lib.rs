@@ -39,7 +39,7 @@ pub use capture::{
     CdcEventStream, CdcSource, CdcStart, CdcStream, CdcWindow, CdcWindowEnd, CdcWindowReport,
     FIRST_POSITION_WAIT, capture_batch, capture_cdc_window, capture_stream, load_replay_id,
 };
-pub use config::{ConflictPolicy, LaneThresholds, ObjectSync, Owner};
+pub use config::{ConflictPolicy, LaneThresholds, ObjectSync, Owner, ParentReference};
 pub use error::ForceSyncError;
 pub use identity::SyncKey;
 pub use model::{ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem};

@@ -5,7 +5,6 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 ## Streaming and Integration
 
 - [`bulk-pk-chunking.md`](bulk-pk-chunking.md): Bulk API PK Chunking Support.
-- [`force-sync-engine.md`](force-sync-engine.md): Composite Graph apply lane for dependent-record sync tasks (narrowed — the rest of `force-sync` shipped; see the status banner in that file).
 - [`streaming-api.md`](streaming-api.md): CometD/Bayeux streaming API support.
 
 > Apex REST, Consent & Portability, Data Cloud, SOAP, and Data Faker shipped and
@@ -20,10 +19,12 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 > Pydantic, Rust struct, SQL DDL, TypeScript, Zod generators, plus the schema
 > changelog, linter, visualizer, and field usage scanner) shipped the same way
 > (see [CHANGELOG.md](../../CHANGELOG.md)); their vantage specs described these
-> as unbuilt gaps and were removed as superseded. `force-sync`, the schema
-> analyzer, `analyze_query_plan`, and `SoqlQueryBuilder` also shipped, but each
-> had one acceptance criterion that didn't — their specs are narrowed and kept
-> (see `force-sync-engine.md` above and `schema-analyzer.md`,
+> as unbuilt gaps and were removed as superseded. `force-sync` shipped too, and
+> its last open piece, the Composite Graph apply lane, shipped in
+> [ADR-044](../adr/044-force-sync-composite-graph-lane.md), so its spec was
+> removed. The schema analyzer, `analyze_query_plan`, and `SoqlQueryBuilder`
+> also shipped, but each had one acceptance criterion that didn't — their
+> specs are narrowed and kept (see `schema-analyzer.md`,
 > `query-plan-analyzer.md`, `soql-query-builder.md` below). None of these
 > surfaces has a [`docs/guide/surfaces/`](../guide/surfaces/README.md) page
 > yet — tracked as a separate coverage gap, not a vantage spec.

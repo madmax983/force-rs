@@ -671,6 +671,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-041](docs/adr/041-metadata-api-design.md) - Metadata API Design
 - [ADR-042](docs/adr/042-dpop-support.md) - DPoP (RFC 9449) proof-of-possession support
 - [ADR-043](docs/adr/043-force-lake-cdc.md) - force-lake CDC ingestion with a change table and Athena MERGE
+- [ADR-044](docs/adr/044-force-sync-composite-graph-lane.md) - force-sync Composite Graph apply lane for parent references
 
 ## Contributing
 

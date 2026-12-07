@@ -44,6 +44,17 @@ You call each step:
 
 All three are on `SyncEngine` in [`src/runtime.rs`](src/runtime.rs).
 
+## Parent References
+
+`ObjectSync::parent("OpportunityId", "Opportunity")` says that a Postgres change
+holds the parent Opportunity's external ID in `OpportunityId`. Apply swaps in the
+parent's Salesforce ID from its link. If the parent has no Salesforce ID yet but has
+a Postgres change, apply upserts the parent and the child together in one Composite
+Graph request and links both. A parent that cannot be resolved (not synced, deleted,
+never captured, or itself waiting on its own parent) fails the child with the reason.
+The stored record state keeps the external ID. See
+[ADR-044](../../docs/adr/044-force-sync-composite-graph-lane.md).
+
 ## Durable Runtime (feature `durable`)
 
 The explicit runtime leaves scheduling, retries and crash recovery to you.

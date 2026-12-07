@@ -1,6 +1,9 @@
 //! Narrow runtime orchestration for the v0.1 vertical slice.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Duration,
+};
 
 use jiff::Timestamp;
 
@@ -14,8 +17,9 @@ use crate::{
         postgres::project_sync_link,
         salesforce::{ApplyError, SalesforceApplier},
         steps::{
-            ApplyPlan, ApplyResolution, MISSING_JOURNAL_ROW, RemoteCall, RemoteOutcome,
-            parse_salesforce_id, plan_apply,
+            ApplyPlan, ApplyResolution, GraphNode, GraphParent, MISSING_JOURNAL_ROW, ParentLink,
+            ParentLinks, RemoteCall, RemoteOutcome, build_graph, graph_outcome,
+            parse_salesforce_id, plan_apply, wire_payload,
         },
     },
     capture::{
@@ -24,7 +28,9 @@ use crate::{
     },
     error::ForceSyncError,
     identity::SyncKey,
+    merge_payload,
     model::{ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem},
+    plan::MergeOutcome,
     plan_change, reconcile,
     store::pg::{LeasedTask, PgStore, SyncConflict, SyncLink},
 };
@@ -170,7 +176,8 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<bool, ForceSyncError> {
         let subject = self.load_apply_subject(task.task_id).await?;
-        let plan = self.plan_subject(subject.as_ref(), batch_size)?;
+        let parents = self.resolve_parents(subject.as_ref()).await?;
+        let plan = self.plan_subject(subject.as_ref(), &parents, batch_size)?;
         let resolution = match plan {
             ApplyPlan::Remote(call) => {
                 let outcome = self.execute_remote(&call).await;
@@ -193,7 +200,8 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         let subject = self.load_apply_subject(task_id).await?;
-        self.plan_subject(subject.as_ref(), batch_size)
+        let parents = self.resolve_parents(subject.as_ref()).await?;
+        self.plan_subject(subject.as_ref(), &parents, batch_size)
     }
 
     /// Finalize phase: writes the link and settles the task for `lease_owner`.
@@ -221,9 +229,15 @@ impl<A: Authenticator> SyncEngine<A> {
                 external_id_field,
                 external_id,
                 payload,
+                references,
             } => self
                 .salesforce
-                .apply_rest_upsert(object_name, external_id_field, external_id, payload)
+                .apply_rest_upsert(
+                    object_name,
+                    external_id_field,
+                    external_id,
+                    &wire_payload(payload, references),
+                )
                 .await
                 .map(|result| result.salesforce_id.map(|id| id.as_str().to_owned())),
             RemoteCall::BulkUpsert {
@@ -231,11 +245,20 @@ impl<A: Authenticator> SyncEngine<A> {
                 external_id_field,
                 payload,
                 salesforce_id,
+                references,
             } => self
                 .salesforce
-                .apply_bulk_upsert(object_name, external_id_field, 1, vec![payload.clone()])
+                .apply_bulk_upsert(
+                    object_name,
+                    external_id_field,
+                    1,
+                    vec![wire_payload(payload, references)],
+                )
                 .await
                 .map(|_| Some(salesforce_id.clone())),
+            RemoteCall::GraphUpsert { parents, child } => {
+                return self.execute_graph(parents, child).await;
+            }
             RemoteCall::Delete {
                 object_name,
                 salesforce_id,
@@ -254,7 +277,10 @@ impl<A: Authenticator> SyncEngine<A> {
         };
 
         match result {
-            Ok(salesforce_id) => RemoteOutcome::Applied { salesforce_id },
+            Ok(salesforce_id) => RemoteOutcome::Applied {
+                salesforce_id,
+                parent_salesforce_ids: Vec::new(),
+            },
             Err(error @ ApplyError::Retryable(_)) => RemoteOutcome::Retry {
                 message: error.to_string(),
             },
@@ -264,9 +290,182 @@ impl<A: Authenticator> SyncEngine<A> {
         }
     }
 
+    /// Sends the Composite Graph of a [`RemoteCall::GraphUpsert`].
+    async fn execute_graph(&self, parents: &[GraphParent], child: &GraphNode) -> RemoteOutcome {
+        let graph = match build_graph(parents, child) {
+            Ok(graph) => graph,
+            Err(error) => {
+                return RemoteOutcome::Rejected {
+                    message: format!("invalid Composite Graph: {error}"),
+                };
+            }
+        };
+        match self.salesforce.apply_graph(graph).await {
+            Ok(result) => graph_outcome(&result, parents, child),
+            Err(error @ ApplyError::Retryable(_)) => RemoteOutcome::Retry {
+                message: error.to_string(),
+            },
+            Err(error @ ApplyError::Permanent(_)) => RemoteOutcome::Rejected {
+                message: error.to_string(),
+            },
+        }
+    }
+
+    /// Resolves the parents that a Postgres upsert references.
+    ///
+    /// Both the incoming payload and the current state can name a parent,
+    /// because the merge may keep either value. Other changes reference no
+    /// parent: a Salesforce change already holds Salesforce IDs.
+    async fn resolve_parents(
+        &self,
+        subject: Option<&ApplySubject>,
+    ) -> Result<ParentLinks, ForceSyncError> {
+        let mut links = ParentLinks::new();
+        let Some(subject) = subject else {
+            return Ok(links);
+        };
+        let envelope = &subject.envelope;
+        if envelope.source() != SourceSystem::Postgres
+            || envelope.operation() != ChangeOperation::Upsert
+        {
+            return Ok(links);
+        }
+        let Some(object) = self.objects.get(envelope.sync_key().object_name()) else {
+            return Ok(links);
+        };
+        let tenant = envelope.sync_key().tenant();
+        for reference in object.parents() {
+            let candidates = [Some(envelope.payload()), subject.current_payload.as_ref()];
+            for payload in candidates.into_iter().flatten() {
+                let Some(external_id) = payload.get(reference.field()).and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let key = (reference.field().to_owned(), external_id.to_owned());
+                if links.contains_key(&key) {
+                    continue;
+                }
+                let link = self
+                    .resolve_parent(tenant, reference.parent_object(), external_id)
+                    .await?;
+                links.insert(key, link);
+            }
+        }
+        Ok(links)
+    }
+
+    /// Resolves one parent record by its sync key.
+    async fn resolve_parent(
+        &self,
+        tenant: &str,
+        parent_object: &str,
+        external_id: &str,
+    ) -> Result<ParentLink, ForceSyncError> {
+        let name = format!("parent {parent_object} {external_id}");
+        let Some(parent) = self.objects.get(parent_object) else {
+            return Ok(ParentLink::Unresolved(format!(
+                "{name}: object {parent_object} is not synced"
+            )));
+        };
+        let link = self
+            .store
+            .get_link(tenant, parent_object, external_id)
+            .await?;
+        if let Some(link) = &link {
+            if link.tombstone {
+                return Ok(ParentLink::Unresolved(format!("{name} is deleted")));
+            }
+            if let Some(salesforce_id) = &link.salesforce_id {
+                return Ok(ParentLink::Linked(salesforce_id.clone()));
+            }
+        }
+        let Some(external_id_field) = parent.external_id_field() else {
+            return Ok(ParentLink::Unresolved(format!(
+                "{name}: object {parent_object} has no external ID field"
+            )));
+        };
+        let Some(change) = self
+            .store
+            .latest_postgres_change(tenant, parent_object, external_id)
+            .await?
+        else {
+            return Ok(ParentLink::Unresolved(format!(
+                "{name} has no Salesforce ID and no Postgres change to write"
+            )));
+        };
+        if change.operation == ChangeOperation::Delete {
+            return Ok(ParentLink::Unresolved(format!("{name} is deleted")));
+        }
+        let current = self
+            .store
+            .get_record_state(tenant, parent_object, external_id)
+            .await?;
+        let payload = match merge_payload(
+            parent,
+            current.as_ref(),
+            SourceSystem::Postgres,
+            &change.payload,
+        ) {
+            MergeOutcome::Merged(payload) => payload,
+            MergeOutcome::Noop => current.unwrap_or(change.payload),
+            MergeOutcome::Conflict { fields } => {
+                return Ok(ParentLink::Unresolved(format!(
+                    "{name} has planner conflicts: {}",
+                    fields.join(",")
+                )));
+            }
+        };
+
+        // A parent's own parents must be linked already: the graph is two
+        // levels deep at most.
+        let mut references = BTreeMap::new();
+        for grandparent in parent.parents() {
+            let value = match payload.get(grandparent.field()) {
+                None | Some(Value::Null) => continue,
+                Some(Value::String(value)) => value,
+                Some(_) => {
+                    return Ok(ParentLink::Unresolved(format!(
+                        "{name}: parent reference {} must hold the {} external ID as a string",
+                        grandparent.field(),
+                        grandparent.parent_object()
+                    )));
+                }
+            };
+            let linked = self
+                .store
+                .get_link(tenant, grandparent.parent_object(), value)
+                .await?
+                .filter(|link| !link.tombstone)
+                .and_then(|link| link.salesforce_id);
+            let Some(salesforce_id) = linked else {
+                return Ok(ParentLink::Unresolved(format!(
+                    "{name} references {} {value} by {}, which has no Salesforce ID yet \
+                     (a graph holds a parent and its child only)",
+                    grandparent.parent_object(),
+                    grandparent.field()
+                )));
+            };
+            references.insert(grandparent.field().to_owned(), salesforce_id);
+        }
+
+        Ok(ParentLink::Pending(GraphParent {
+            node: GraphNode {
+                object_name: parent_object.to_owned(),
+                external_id_field: external_id_field.to_owned(),
+                external_id: external_id.to_owned(),
+                payload,
+                references,
+            },
+            fields: Vec::new(),
+            source_cursor: change.source_cursor,
+            payload_hash: change.payload_hash,
+        }))
+    }
+
     fn plan_subject(
         &self,
         subject: Option<&ApplySubject>,
+        parents: &ParentLinks,
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         let Some(subject) = subject else {
@@ -288,7 +487,9 @@ impl<A: Authenticator> SyncEngine<A> {
                 current_payload: subject.current_payload.clone(),
                 batch_size,
                 urgent: batch_size <= object.lane_thresholds().rest_max_batch_size(),
-                has_dependencies: false,
+                has_dependencies: parents
+                    .values()
+                    .any(|parent| matches!(parent, ParentLink::Pending(_))),
             },
             &subject.envelope,
         );
@@ -298,6 +499,7 @@ impl<A: Authenticator> SyncEngine<A> {
             &subject.envelope,
             subject.existing_link.as_ref(),
             object,
+            parents,
         )
     }
 
@@ -405,10 +607,21 @@ impl<A: Authenticator> SyncEngine<A> {
         outcome: &RemoteOutcome,
     ) -> Result<bool, ForceSyncError> {
         match outcome {
-            RemoteOutcome::Applied { salesforce_id } => {
+            RemoteOutcome::Applied {
+                salesforce_id,
+                parent_salesforce_ids,
+            } => {
                 let Some(subject) = subject else {
                     return self.fail_missing_journal(lease_owner, task_id).await;
                 };
+                if let RemoteCall::GraphUpsert { parents, .. } = call {
+                    self.project_graph_parents(
+                        subject.envelope.sync_key().tenant(),
+                        parents,
+                        parent_salesforce_ids,
+                    )
+                    .await?;
+                }
                 let salesforce_id = salesforce_id
                     .as_deref()
                     .or_else(|| call.known_salesforce_id())
@@ -445,6 +658,51 @@ impl<A: Authenticator> SyncEngine<A> {
                 Ok(false)
             }
         }
+    }
+
+    /// Writes the link and record state of each parent that a graph wrote.
+    async fn project_graph_parents(
+        &self,
+        tenant: &str,
+        parents: &[GraphParent],
+        salesforce_ids: &[Option<String>],
+    ) -> Result<(), ForceSyncError> {
+        for (index, parent) in parents.iter().enumerate() {
+            let node = &parent.node;
+            let existing = self
+                .store
+                .get_link(tenant, &node.object_name, &node.external_id)
+                .await?;
+            let salesforce_id = salesforce_ids
+                .get(index)
+                .cloned()
+                .flatten()
+                .map(|id| parse_salesforce_id("salesforce_id", &id))
+                .transpose()?
+                .map(|id| id.as_str().to_owned())
+                .or_else(|| {
+                    existing
+                        .as_ref()
+                        .and_then(|link| link.salesforce_id.clone())
+                });
+            self.store
+                .put_link(&SyncLink {
+                    tenant: tenant.to_owned(),
+                    object_name: node.object_name.clone(),
+                    external_id: node.external_id.clone(),
+                    salesforce_id,
+                    postgres_id: existing.and_then(|link| link.postgres_id),
+                    last_source: Some(SourceSystem::Postgres.as_db_value().to_owned()),
+                    last_source_cursor: Some(parent.source_cursor.clone()),
+                    last_payload_hash: Some(parent.payload_hash.clone()),
+                    tombstone: false,
+                })
+                .await?;
+            self.store
+                .put_record_state(tenant, &node.object_name, &node.external_id, &node.payload)
+                .await?;
+        }
+        Ok(())
     }
 
     async fn fail_missing_journal(

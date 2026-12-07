@@ -8,7 +8,7 @@ use tokio_postgres::GenericClient;
 
 use serde_json::Value;
 
-use crate::error::ForceSyncError;
+use crate::{error::ForceSyncError, model::ChangeOperation};
 
 use super::PgStore;
 
@@ -39,6 +39,94 @@ impl PgStore {
             )
             .await?;
         Ok(())
+    }
+}
+
+/// The latest Postgres change of one record, from the journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct JournalChange {
+    /// Whether the change upserts or deletes the record.
+    pub(crate) operation: ChangeOperation,
+    /// The journal payload.
+    pub(crate) payload: Value,
+    /// The stored source cursor, such as `postgres-lsn:...`.
+    pub(crate) source_cursor: String,
+    /// The stored hash of the journal payload.
+    pub(crate) payload_hash: Vec<u8>,
+}
+
+impl PgStore {
+    /// Reads the merged state of a record, if one is stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails or the payload is not JSON.
+    pub(crate) async fn get_record_state(
+        &self,
+        tenant: &str,
+        object_name: &str,
+        external_id: &str,
+    ) -> Result<Option<Value>, ForceSyncError> {
+        let row = self
+            .pool()
+            .get()
+            .await?
+            .query_opt(
+                "select payload::text from sync_record_state
+                 where tenant = $1 and object_name = $2 and external_id = $3",
+                &[&tenant, &object_name, &external_id],
+            )
+            .await?;
+        row.map(|row| serde_json::from_str(row.get::<_, &str>(0)))
+            .transpose()
+            .map_err(ForceSyncError::from)
+    }
+
+    /// Reads the latest Postgres change journaled for a record.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails or a stored value is
+    /// invalid.
+    pub(crate) async fn latest_postgres_change(
+        &self,
+        tenant: &str,
+        object_name: &str,
+        external_id: &str,
+    ) -> Result<Option<JournalChange>, ForceSyncError> {
+        let row = self
+            .pool()
+            .get()
+            .await?
+            .query_opt(
+                "select operation, payload::text, source_cursor, payload_hash
+                 from sync_journal
+                 where tenant = $1 and object_name = $2 and external_id = $3
+                   and source = 'postgres'
+                 order by journal_id desc
+                 limit 1",
+                &[&tenant, &object_name, &external_id],
+            )
+            .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let operation = match row.get::<_, &str>(0) {
+            "upsert" => ChangeOperation::Upsert,
+            "delete" => ChangeOperation::Delete,
+            other => {
+                return Err(ForceSyncError::InvalidStoredValue {
+                    field: "operation",
+                    value: other.to_owned(),
+                });
+            }
+        };
+        Ok(Some(JournalChange {
+            operation,
+            payload: serde_json::from_str(row.get::<_, &str>(1))?,
+            source_cursor: row.get(2),
+            payload_hash: row.get(3),
+        }))
     }
 }
 

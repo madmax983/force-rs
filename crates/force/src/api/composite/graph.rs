@@ -299,6 +299,47 @@ impl Graph {
         )?)
     }
 
+    /// Adds an upsert-by-external-ID request (`PATCH sobjects/{type}/{field}/{value}`).
+    ///
+    /// Salesforce creates the record when no record has `external_id` in
+    /// `external_id_field`, and updates it otherwise. Either way the response
+    /// body carries the record `id`, so a later node can reference it as
+    /// `@{reference_id.id}`. The external ID value is percent-encoded.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the object, field or reference ID is invalid, the
+    /// external ID is empty, or the graph is full.
+    pub fn upsert(
+        self,
+        sobject: &str,
+        external_id_field: &str,
+        external_id: &str,
+        body: Value,
+        reference_id: &str,
+    ) -> Result<Self> {
+        validator::validate_sobject_name(sobject)?;
+        validator::validate_external_id_field(external_id_field)?;
+        validate_reference_id(reference_id)?;
+        if external_id.is_empty() {
+            return Err(ForceError::InvalidInput(
+                "External ID cannot be empty".to_string(),
+            ));
+        }
+        let encoded = percent_encoding::utf8_percent_encode(
+            external_id,
+            crate::api::rest_operation::UPSERT_ENCODE_SET,
+        );
+        self.add_request(
+            GraphRequest::new(
+                "PATCH",
+                format!("sobjects/{sobject}/{external_id_field}/{encoded}"),
+                reference_id,
+            )?
+            .body(body),
+        )
+    }
+
     /// Adds a SOQL query request to the graph.
     ///
     /// The query will be properly URL-encoded according to form-urlencoded rules
@@ -914,6 +955,53 @@ mod tests {
         let delete_req = &graph.composite_request[2];
         assert_eq!(delete_req.method, "DELETE");
         assert_eq!(delete_req.reference_id, "refDelete");
+    }
+
+    #[test]
+    fn test_graph_upsert_encodes_external_id() {
+        let graph = Graph::new("graph1")
+            .upsert(
+                "Opportunity",
+                "ExternalId__c",
+                "opp 1/a",
+                json!({"Name": "Deal"}),
+                "parent",
+            )
+            .must();
+
+        let request = &graph.composite_request[0];
+        assert_eq!(request.method, "PATCH");
+        assert_eq!(
+            request.url,
+            "sobjects/Opportunity/ExternalId__c/opp%201%2Fa"
+        );
+        assert_eq!(request.reference_id, "parent");
+        assert_eq!(request.body, Some(json!({"Name": "Deal"})));
+    }
+
+    #[test]
+    fn test_graph_upsert_rejects_bad_input() {
+        let body = json!({});
+        assert!(
+            Graph::new("g")
+                .upsert("Bad Object", "Ext__c", "x", body.clone(), "r")
+                .is_err()
+        );
+        assert!(
+            Graph::new("g")
+                .upsert("Account", "Bad Field", "x", body.clone(), "r")
+                .is_err()
+        );
+        assert!(
+            Graph::new("g")
+                .upsert("Account", "Ext__c", "", body.clone(), "r")
+                .is_err()
+        );
+        assert!(
+            Graph::new("g")
+                .upsert("Account", "Ext__c", "x", body, "bad ref")
+                .is_err()
+        );
     }
 
     #[test]

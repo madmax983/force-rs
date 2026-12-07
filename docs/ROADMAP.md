@@ -17,7 +17,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
 | Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations | [008](adr/008-bulk-api-design.md) |
-| Composite | Batch, query batch, SOQL mass operations, Composite Graph (`composite_graph`) | — |
+| Composite | Batch, query batch, SOQL mass operations, Composite Graph with upsert-by-external-ID nodes (`composite_graph`) | — |
 | Tooling | Shared `RestOperation` CRUD, execute anonymous, run tests, completions, `apexCompileResults`, `symbols`, Test Discovery | [019](adr/019-tooling-api-design.md) |
 | UI API | Records, object info, layouts, list views, actions, lookups, favorites | [020](adr/020-ui-api-design.md) |
 | GraphQL | Typed and partial-success queries, `lookupValues` | [021](adr/021-graphql-api-design.md) |
@@ -38,7 +38,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Crate | What shipped | Design |
 |-------|--------------|--------|
 | `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding | [018](adr/018-force-pubsub-crate.md) |
-| `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md) |
+| `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out; Composite Graph apply lane that writes a child with its unsynced parents (`ObjectSync::parent`) | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md), [044](adr/044-force-sync-composite-graph-lane.md) |
 | `force-lake` | Salesforce to S3 Tables / Iceberg snapshot sink; CDC ingestion through `force-pubsub` with a change table and idempotent Athena `MERGE` (`cdc`) | [030](adr/030-force-lake-crate.md), [043](adr/043-force-lake-cdc.md) |
 | `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys | [034](adr/034-marketing-cloud-engagement-crate.md) |
 
@@ -48,11 +48,10 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | Composite Graph apply lane for dependent records | `force-sync` | The planner routes dependent records to a lane the runtime does not run | [vantage/force-sync-engine.md](vantage/force-sync-engine.md) |
-| 2 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
-| 3 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
-| 4 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 5 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | Agentforce follow-ups: Models `feedback`, Prompt Template generations, Invocable Actions, Agentforce Testing API | `force` | New Winter '27 surfaces | [ADR-028](adr/028-agentforce-api-design.md), [ADR-035](adr/035-winter-27-v68-adoption.md#follow-ups-out-of-scope) |
+| 2 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
+| 3 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
+| 4 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 

@@ -1,5 +1,6 @@
 //! Unit tests for durable sync. They need no database.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use autumn_harvest::event::WorkflowEvent;
@@ -26,6 +27,7 @@ fn rest_call() -> RemoteCall {
         external_id_field: "ExternalId__c".to_owned(),
         external_id: "ext-1".to_owned(),
         payload: json!({"Name": "Acme"}),
+        references: BTreeMap::new(),
     }
 }
 
@@ -291,6 +293,7 @@ fn transient_failure_retries_until_the_last_attempt() {
 fn applied_and_rejected_outcomes_pass_through_on_any_attempt() {
     let applied = RemoteOutcome::Applied {
         salesforce_id: Some(SF_ID.to_owned()),
+        parent_salesforce_ids: Vec::new(),
     };
     let rejected = RemoteOutcome::Rejected {
         message: "400".to_owned(),
@@ -313,6 +316,7 @@ async fn remote_plan_runs_prepare_execute_finalize_in_order() {
             .mock_activity("force_sync_execute", |_| {
                 Ok(to_json(&RemoteOutcome::Applied {
                     salesforce_id: Some(SF_ID.to_owned()),
+                    parent_salesforce_ids: Vec::new(),
                 }))
             })
             .mock_activity("force_sync_finalize", |_| Ok(json!(true))),
@@ -335,7 +339,8 @@ async fn remote_plan_runs_prepare_execute_finalize_in_order() {
         ApplyResolution::Remote {
             call: rest_call(),
             outcome: RemoteOutcome::Applied {
-                salesforce_id: Some(SF_ID.to_owned())
+                salesforce_id: Some(SF_ID.to_owned()),
+                parent_salesforce_ids: Vec::new(),
             },
         }
     );
@@ -358,6 +363,7 @@ async fn apply_activities_are_scheduled_on_the_force_sync_queue() {
             .mock_activity("force_sync_execute", |_| {
                 Ok(to_json(&RemoteOutcome::Applied {
                     salesforce_id: None,
+                    parent_salesforce_ids: Vec::new(),
                 }))
             })
             .mock_activity("force_sync_finalize", |_| Ok(json!(true))),

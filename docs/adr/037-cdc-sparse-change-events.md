@@ -152,8 +152,8 @@ still reads.
   captured, and the checkpoint moves past the event in the same transaction.
   `CdcWindowReport` and `capture_stream` count records, not events.
 
-The Composite Graph apply lane is still open
-([vantage/force-sync-engine.md](../vantage/force-sync-engine.md)).
+The Composite Graph apply lane shipped later, in
+[ADR-044](044-force-sync-composite-graph-lane.md).
 
 ## Verification
 
