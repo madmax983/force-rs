@@ -51,9 +51,14 @@ This matches Salesforce's reference decoder (`ChangeEventHeaderUtility.py`).
 3. **Commit.** One row per record goes to `{Object}_changes`: the object's columns
    (all optional) plus `_sf_batch`, `_sf_op` (`U`/`D`), `_sf_fields` (`,A,B,`) and
    `_sf_commit_ts`. The Iceberg commit carries `force-lake.cdc.batch` and
-   `force-lake.cdc.replay-id` in its snapshot summary, so data and checkpoint commit
-   atomically. `LakeCatalog` gained `snapshot_properties` and `SnapshotData` gained
-   `properties` for this.
+   `force-lake.cdc.replay-id` in its snapshot summary and as table properties, so
+   data and checkpoint commit atomically. The checkpoint is read from the table
+   properties: S3 Tables compaction commits snapshots without the summary, and table
+   properties survive it. `LakeCatalog` gained `snapshot_properties` and
+   `SnapshotData` gained `properties` for this. An idle stream commits a keepalive's
+   replay ID as the checkpoint before the first change and then once an hour
+   (`CdcConfig::keepalive_checkpoint`), so the stored replay ID stays inside the
+   72-hour retention window.
 4. **Merge.** A `MergeRunner` runs:
 
 ```sql
@@ -101,8 +106,8 @@ everything after the snapshot converges to the same rows.
 - **MERGE straight from the stream without a change table.** Athena reads its
   source from a table; inlining rows as `VALUES` hits the query-size limit and loses
   the replayable record of what each batch did.
-- **Store the checkpoint in a separate store.** Two writes that can disagree. The
-  snapshot summary commits with the data.
+- **Store the checkpoint in a separate store.** Two writes that can disagree. Table
+  properties commit with the data.
 - **Decode bitmaps inside `force-lake`.** The decoder is about the Pub/Sub event
   format, not the lake, and `force-sync` needs it too.
 - **Map compound parts to flat columns** (`BillingAddress.City` → `BillingCity`). The

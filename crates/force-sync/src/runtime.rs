@@ -44,13 +44,15 @@ use force::types::SalesforceId;
 const DEFER_SECONDS: i64 = 5;
 
 struct ApplyTaskContext {
-    _journal_id: i64,
+    journal_id: i64,
     envelope: ChangeEnvelope,
     current_payload: Option<Value>,
 }
 
 /// The journal row, current payload and sync link behind one apply task.
 struct ApplySubject {
+    /// The task's journal row.
+    journal_id: i64,
     envelope: ChangeEnvelope,
     /// The envelope the planner reads when it differs from the journal row:
     /// a Salesforce upsert with its parent references as external IDs.
@@ -241,6 +243,9 @@ impl<A: Authenticator> SyncEngine<A> {
                 reason: CLAIMED_BY_GRAPH.to_owned(),
             });
         }
+        if self.already_applied(subject).await? {
+            return Ok(ApplyPlan::Noop);
+        }
         let mut parents = self.resolve_parents(Some(subject)).await?;
         let pending: Vec<(String, String)> = parents
             .values()
@@ -415,6 +420,34 @@ impl<A: Authenticator> SyncEngine<A> {
             }
         }
         Ok(links)
+    }
+
+    /// Whether the record's link already applied this Postgres change.
+    ///
+    /// A Composite Graph writes a parent's pending changes together and
+    /// moves the parent's link to the latest one. The parent's own tasks for
+    /// those changes must not apply again: an older delete would remove the
+    /// parent the graph just wrote.
+    async fn already_applied(&self, subject: &ApplySubject) -> Result<bool, ForceSyncError> {
+        if subject.envelope.source() != SourceSystem::Postgres {
+            return Ok(false);
+        }
+        let Some(cursor) = subject
+            .existing_link
+            .as_ref()
+            .filter(|link| {
+                link.last_source.as_deref() == Some(SourceSystem::Postgres.as_db_value())
+            })
+            .and_then(|link| link.last_source_cursor.as_deref())
+        else {
+            return Ok(false);
+        };
+        let key = subject.envelope.sync_key();
+        let applied = self
+            .store
+            .postgres_journal_id(key.tenant(), key.object_name(), key.external_id(), cursor)
+            .await?;
+        Ok(applied.is_some_and(|applied| applied >= subject.journal_id))
     }
 
     /// Finds the external ID of the `parent_object` record that a Salesforce
@@ -943,6 +976,7 @@ impl<A: Authenticator> SyncEngine<A> {
             .await?;
         let planned = self.canonical_references(&context.envelope).await?;
         Ok(Some(ApplySubject {
+            journal_id: context.journal_id,
             envelope: context.envelope,
             planned,
             current_payload: context.current_payload,
@@ -1103,7 +1137,7 @@ fn build_apply_task_context(row: &tokio_postgres::Row) -> Result<ApplyTaskContex
     .with_cursor(parse_source_cursor(&source_cursor)?);
 
     Ok(ApplyTaskContext {
-        _journal_id: journal_id,
+        journal_id,
         envelope,
         current_payload,
     })
