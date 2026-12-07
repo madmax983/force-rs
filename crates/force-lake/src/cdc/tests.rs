@@ -450,7 +450,8 @@ async fn apply_refetches_gaps_and_compound_changes() {
     );
     assert_eq!(
         strings(batch, "Id"),
-        [Some("001A".into()), Some("001B".into())]
+        [Some("001A000000000001AAA".into()), Some("001B".into())],
+        "a refetched 15-character ID takes the canonical 18-character one"
     );
     assert_eq!(strings(batch, "Name"), [Some("Fresh".into()), None]);
     assert_eq!(
@@ -594,6 +595,37 @@ async fn follow_batches_by_size_keepalive_and_stream_end() {
         .map(|c| c.properties[REPLAY_PROPERTY].clone())
         .collect();
     assert_eq!(replays, ["0002", "0003", "0004"]);
+}
+
+#[tokio::test]
+async fn follow_checkpoints_a_keepalive_before_the_first_change() {
+    let h = harness(CdcConfig::new()).await;
+    let mut table = h.sink.open("Account").await.unwrap();
+    assert!(matches!(table.resume(), ReplayPreset::Latest));
+    let events = stream::iter(vec![
+        Ok(PubSubEvent::KeepAlive {
+            latest_replay_id: Some(replay(7)),
+        }),
+        Ok(PubSubEvent::KeepAlive {
+            latest_replay_id: Some(replay(8)),
+        }),
+    ]);
+    let report = h
+        .sink
+        .follow(&mut table, events, &schemas(), None)
+        .await
+        .unwrap();
+    assert_eq!(report.batches.len(), 1, "only the first keepalive is kept");
+    assert!(matches!(table.resume(), ReplayPreset::Custom(_)));
+    let replays: Vec<_> = changes_commits(&h.catalog)
+        .iter()
+        .map(|c| c.properties[REPLAY_PROPERTY].clone())
+        .collect();
+    assert_eq!(replays, ["0007"]);
+    assert_eq!(h.merger.statements(), Vec::<String>::new());
+
+    let reopened = h.sink.open("Account").await.unwrap();
+    assert!(matches!(reopened.resume(), ReplayPreset::Custom(_)));
 }
 
 #[tokio::test]
