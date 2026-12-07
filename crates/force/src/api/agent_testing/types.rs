@@ -183,18 +183,21 @@ pub struct TestRunResults {
 impl TestRunResults {
     /// Whether the run completed and every scored metric passed.
     ///
-    /// `instruction_adherence` metrics (scored `HIGH`/`LOW`/`UNCERTAIN`)
+    /// A test case or metric with status `ERROR` fails the run, whatever its
+    /// score. `instruction_adherence` metrics (scored `HIGH`/`LOW`/`UNCERTAIN`)
     /// do not count: judge them yourself.
     #[must_use]
     pub fn all_passed(&self) -> bool {
         self.status == TestRunStatus::Completed
             && self.test_cases.iter().all(|case| {
-                case.test_results.iter().all(|metric| {
-                    matches!(
-                        metric.metric_score.as_deref(),
-                        None | Some("PASS" | "HIGH" | "LOW" | "UNCERTAIN")
-                    )
-                })
+                case.status != Some(TestRunStatus::Error)
+                    && case.test_results.iter().all(|metric| {
+                        metric.status != Some(TestRunStatus::Error)
+                            && matches!(
+                                metric.metric_score.as_deref(),
+                                None | Some("PASS" | "HIGH" | "LOW" | "UNCERTAIN")
+                            )
+                    })
             })
     }
 }
@@ -382,6 +385,37 @@ mod tests {
         let generated = case.generated_data.clone().unwrap_or_default();
         assert_eq!(generated.actions_sequence.len(), 0);
         assert_eq!(generated.topic.as_deref(), Some("Orders"));
+    }
+
+    #[test]
+    fn all_passed_rejects_errored_cases_and_metrics() {
+        let errored_metric: TestRunResults = serde_json::from_value(json!({
+            "status": "COMPLETED",
+            "testCases": [{"testNumber": 1, "status": "COMPLETED", "testResults": [
+                {"name": "topic_assertion", "metricScore": "PASS"},
+                {"name": "output_validation", "status": "ERROR",
+                 "errorCode": "SCORER_FAILED", "errorMessage": "timeout"}
+            ]}]
+        }))
+        .unwrap_or_else(|error| panic!("results: {error}"));
+        assert!(!errored_metric.all_passed());
+
+        let errored_case: TestRunResults = serde_json::from_value(json!({
+            "status": "COMPLETED",
+            "testCases": [{"testNumber": 1, "status": "ERROR",
+                           "errorMessage": "agent unavailable", "testResults": []}]
+        }))
+        .unwrap_or_else(|error| panic!("results: {error}"));
+        assert!(!errored_case.all_passed());
+
+        let adherence: TestRunResults = serde_json::from_value(json!({
+            "status": "COMPLETED",
+            "testCases": [{"testNumber": 1, "status": "COMPLETED", "testResults": [
+                {"name": "instruction_adherence", "status": "COMPLETED", "metricScore": "LOW"}
+            ]}]
+        }))
+        .unwrap_or_else(|error| panic!("results: {error}"));
+        assert!(adherence.all_passed());
     }
 
     #[test]
