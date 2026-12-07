@@ -82,6 +82,32 @@ impl PgStore {
             .map_err(ForceSyncError::from)
     }
 
+    /// Finds the journal row of a record's Postgres change by its cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails.
+    pub(crate) async fn postgres_journal_id(
+        &self,
+        tenant: &str,
+        object_name: &str,
+        external_id: &str,
+        source_cursor: &str,
+    ) -> Result<Option<i64>, ForceSyncError> {
+        let row = self
+            .pool()
+            .get()
+            .await?
+            .query_opt(
+                "select journal_id from sync_journal
+                 where tenant = $1 and object_name = $2 and external_id = $3
+                   and source = 'postgres' and source_cursor = $4",
+                &[&tenant, &object_name, &external_id, &source_cursor],
+            )
+            .await?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
     /// Reads the Postgres changes journaled for a record after `after_cursor`.
     ///
     /// `after_cursor` is the stored Postgres cursor of the last change the
