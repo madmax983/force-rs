@@ -728,3 +728,60 @@ async fn a_parent_defers_while_a_graph_claims_it() -> Result<(), ForceSyncError>
     assert_eq!(engine.run_apply_once().await?, 1);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn parent_tasks_a_graph_covered_do_not_apply_again() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(GRAPH_PATH))
+        .and(body_json(graph_request()))
+        .respond_with(graph_success())
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    pool.get()
+        .await?
+        .execute(
+            "insert into force_sync_outbox
+                (tenant, object_name, external_id, source_cursor, op, tombstone, payload)
+             values ('tenant', 'Opportunity', 'opp-1', 'lsn-3', 'delete', true, '{}'::jsonb)",
+            &[],
+        )
+        .await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-4", &opportunity()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 4);
+
+    assert_eq!(engine.run_apply_once().await?, 1, "the graph writes both");
+    for _ in 0..3 {
+        assert_eq!(engine.run_apply_once().await?, 0, "a covered parent task");
+    }
+    let tasks = tasks(&pool).await?;
+    assert!(
+        tasks.iter().all(|(_, status, _)| status == "done"),
+        "{tasks:?}"
+    );
+    assert_eq!(
+        link(&pool, "Opportunity", "opp-1").await?,
+        Some((
+            Some(OPP_ID.to_owned()),
+            Some("postgres-lsn:lsn-4".to_owned())
+        ))
+    );
+    Ok(())
+}

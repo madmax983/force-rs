@@ -106,6 +106,7 @@ pub struct CdcConfig {
     batch_window: Duration,
     start: CdcStart,
     changes_suffix: String,
+    keepalive_checkpoint: Duration,
 }
 
 impl Default for CdcConfig {
@@ -115,6 +116,7 @@ impl Default for CdcConfig {
             batch_window: Duration::from_secs(5),
             start: CdcStart::Latest,
             changes_suffix: "_changes".to_owned(),
+            keepalive_checkpoint: Duration::from_secs(3600),
         }
     }
 }
@@ -131,6 +133,15 @@ impl CdcConfig {
     #[must_use]
     pub fn max_batch_events(mut self, events: usize) -> Self {
         self.max_batch_events = events.max(1);
+        self
+    }
+
+    /// How often an idle stream commits a keepalive's replay position as the
+    /// checkpoint (default one hour). This keeps the stored replay ID inside
+    /// the event retention window while no change arrives.
+    #[must_use]
+    pub const fn keepalive_checkpoint(mut self, interval: Duration) -> Self {
+        self.keepalive_checkpoint = interval;
         self
     }
 
@@ -488,6 +499,7 @@ impl<A: Authenticator, C: LakeCatalog, M: MergeRunner> CdcSink<A, C, M> {
         let mut pending: Vec<ChangeEvent> = Vec::new();
         let mut last_replay: Option<ReplayId> = None;
         let mut deadline: Option<tokio::time::Instant> = None;
+        let mut checkpointed_at = tokio::time::Instant::now();
 
         loop {
             if max_batches.is_some_and(|max| report.batches.len() >= max) {
@@ -527,14 +539,20 @@ impl<A: Authenticator, C: LakeCatalog, M: MergeRunner> CdcSink<A, C, M> {
                 }
                 Some(Ok(PubSubEvent::KeepAlive {
                     latest_replay_id: Some(position),
-                })) if pending.is_empty() && !matches!(table.resume, ReplayPreset::Custom(_)) => {
-                    // No change has been checkpointed yet: keep the keepalive's
-                    // position, so a restart does not start at Latest again and
-                    // skip what was published while stopped.
+                })) if pending.is_empty()
+                    && (!matches!(table.resume, ReplayPreset::Custom(_))
+                        || checkpointed_at.elapsed() >= self.cdc.keepalive_checkpoint) =>
+                {
+                    // Checkpoint the keepalive's position when nothing is
+                    // checkpointed yet, so a restart does not start at Latest
+                    // and skip what was published while stopped, and then at
+                    // most once per interval, so an idle stream's replay ID
+                    // stays inside the retention window.
                     last_replay = Some(position);
                     self.flush(table, &mut pending, &mut last_replay, &mut report)
                         .await?;
                     deadline = None;
+                    checkpointed_at = tokio::time::Instant::now();
                 }
                 Some(Ok(PubSubEvent::KeepAlive { .. } | PubSubEvent::Reconnected { .. })) => {
                     self.flush(table, &mut pending, &mut last_replay, &mut report)
