@@ -3,6 +3,7 @@
 //! This module provides the `BulkHandler` which serves as the foundation for all
 //! Bulk API 2.0 operations including ingest jobs and bulk queries.
 
+pub(crate) mod chunking;
 pub(crate) mod handler;
 pub(crate) mod ingest;
 pub(crate) mod policy;
@@ -15,6 +16,7 @@ pub(crate) mod csv;
 #[cfg(feature = "bulk")]
 pub(crate) mod smart_ingest;
 
+pub use chunking::{ChunkingBlocker, chunking_blockers};
 pub use handler::BulkHandler;
 pub use ingest::{InProgress, IngestJob, JobComplete, Open, UploadComplete};
 pub use policy::BulkPollPolicy;

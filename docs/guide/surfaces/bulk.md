@@ -68,6 +68,23 @@ while let Some(row) = stream.next().await {
 Lower-level control: `update_job`, `delete_job`, `query_results`, `delete_query_job`,
 and `BulkPollPolicy` for polling.
 
+### Large extracts and PK chunking
+
+Bulk API 2.0 splits a large query into record-ID chunks on its own (PK chunking), which
+keeps a very large extract under the query time limits. `ORDER BY`, `LIMIT`, subqueries
+and `WHERE` filters on `Id` turn that off. `create_query_job` logs a `tracing` warning
+when a query has one, and you can check first:
+
+```rust
+use force::api::bulk::chunking_blockers;
+
+let blockers = chunking_blockers("SELECT Id, Name FROM Account ORDER BY Name");
+assert!(!blockers.is_empty()); // ORDER BY: drop it for a big extract
+```
+
+The `Sforce-Enable-PKChunking` header is Bulk API 1.0 and is not needed
+([ADR-046](../../adr/046-bulk-pk-chunking.md)).
+
 ## See also
 
 - Auth setup: [Choosing an auth flow](../02-choosing-an-auth-flow.md)

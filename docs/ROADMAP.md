@@ -16,7 +16,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), username-password (`username_password`), refresh-token rotation, DPoP proofs with nonce retry (`dpop`) | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md), [042](adr/042-dpop-support.md) |
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
-| Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations | [008](adr/008-bulk-api-design.md) |
+| Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations, PK chunking blocker check (`chunking_blockers`) | [008](adr/008-bulk-api-design.md), [046](adr/046-bulk-pk-chunking.md) |
 | Composite | Batch, query batch, SOQL mass operations, Composite Graph with upsert-by-external-ID nodes (`composite_graph`) | — |
 | Tooling | Shared `RestOperation` CRUD, execute anonymous, run tests, completions, `apexCompileResults`, `symbols`, Test Discovery | [019](adr/019-tooling-api-design.md) |
 | UI API | Records, object info, layouts, list views, actions, lookups, favorites | [020](adr/020-ui-api-design.md) |
@@ -49,9 +49,8 @@ Proposed order; reorder as priorities change.
 
 | # | Item | Crate | Why now | Source |
 |---|------|-------|---------|--------|
-| 1 | Bulk API PK chunking for very large extracts | `force` | Avoids query and cursor timeouts on huge objects | [vantage/bulk-pk-chunking.md](vantage/bulk-pk-chunking.md) |
-| 2 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
-| 3 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
+| 1 | Streaming API (CometD/Bayeux) | `force` | Legacy; Pub/Sub covers most new use | [vantage/streaming-api.md](vantage/streaming-api.md) |
+| 2 | Marketing Cloud SOAP | `force-marketingcloud` | REST covers the common path | [ADR-034](adr/034-marketing-cloud-engagement-crate.md) |
 
 ### Narrowed specs
 
@@ -67,5 +66,7 @@ These shipped, with one piece left in each. See the spec for details.
 
 - **Pub/Sub as a `force` feature.** It lives in the `force-pubsub` crate
   ([ADR-011](adr/011-remove-pub-sub-support.md), [ADR-018](adr/018-force-pubsub-crate.md)).
+- **Bulk API 1.0 and its `Sforce-Enable-PKChunking` header.** Bulk API 2.0 chunks
+  large queries on its own ([ADR-046](adr/046-bulk-pk-chunking.md)).
 - **SQLite or embedded `force-sync` deployments, and direct warehouse sinks.**
   Deferred in [ADR-026](adr/026-force-sync-crate.md).

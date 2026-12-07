@@ -326,6 +326,11 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     /// Submits a SOQL query for bulk execution. The job will be processed
     /// asynchronously and results can be retrieved once the job completes.
     ///
+    /// Salesforce chunks a large job by record ID on its own. When the query
+    /// has a clause that turns that off (see
+    /// [`chunking_blockers`](super::chunking_blockers)), this logs a
+    /// `tracing` warning and sends the job anyway.
+    ///
     /// # Arguments
     ///
     /// * `request` - The bulk query request with SOQL
@@ -350,6 +355,14 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     /// # }
     /// ```
     pub async fn create_query_job(&self, request: BulkQueryRequest) -> Result<BulkQueryJobInfo> {
+        let blockers = super::chunking::chunking_blockers(&request.query);
+        if !blockers.is_empty() {
+            let clauses: Vec<String> = blockers.iter().map(ToString::to_string).collect();
+            tracing::warn!(
+                blockers = %clauses.join(", "),
+                "Bulk query turns off automatic PK chunking; a large extract may run slowly or time out"
+            );
+        }
         let url = self.query_base_url().await?;
         let inner = &*self.inner;
         let request = inner

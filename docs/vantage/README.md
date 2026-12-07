@@ -4,9 +4,11 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 
 ## Streaming and Integration
 
-- [`bulk-pk-chunking.md`](bulk-pk-chunking.md): Bulk API PK Chunking Support.
 - [`streaming-api.md`](streaming-api.md): CometD/Bayeux streaming API support.
 
+> Bulk PK chunking was closed by [ADR-046](../adr/046-bulk-pk-chunking.md): Bulk API
+> 2.0 chunks on its own, and `chunking_blockers` warns about clauses that stop it.
+>
 > Apex REST, Consent & Portability, Data Cloud, SOAP, and Data Faker shipped and
 > moved to [`docs/guide/surfaces/`](../guide/surfaces/README.md); their vantage
 > specs were removed as superseded. Data Seeder shipped its generate-and-insert

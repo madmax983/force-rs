@@ -685,6 +685,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-043](docs/adr/043-force-lake-cdc.md) - force-lake CDC ingestion with a change table and Athena MERGE
 - [ADR-044](docs/adr/044-force-sync-composite-graph-lane.md) - force-sync Composite Graph apply lane for parent references
 - [ADR-045](docs/adr/045-agentforce-follow-ups.md) - Agentforce follow-ups: feedback, Prompt Templates, Testing, Invocable Actions
+- [ADR-046](docs/adr/046-bulk-pk-chunking.md) - Bulk PK chunking relies on Bulk API 2.0, with a blocker check
 
 ## Contributing
 

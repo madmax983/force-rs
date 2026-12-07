@@ -106,7 +106,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | REST | `rest` | `client.rest()` | Import `RestOperation`. |
 | Files | `files` | `client.files()` | Upload returns a ContentVersion id. Link the ContentDocument id. |
 | Tooling | `tooling` | `client.tooling()` | Same `RestOperation` methods, under `/tooling/`. Independent of `rest`. |
-| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. |
+| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. Big queries: avoid `ORDER BY`/`LIMIT` (see `chunking_blockers`). |
 | Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
 | UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
