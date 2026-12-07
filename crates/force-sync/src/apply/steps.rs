@@ -3,7 +3,8 @@
 //! An apply task runs in three phases:
 //!
 //! 1. **Prepare** reads the journal row and the sync link, runs the planner,
-//!    and returns an [`ApplyPlan`]. It writes nothing.
+//!    and returns an [`ApplyPlan`]. Its only write is a claim on the parents
+//!    that a Composite Graph plan upserts, which finalize releases.
 //! 2. **Execute** performs the one Salesforce call that a
 //!    [`ApplyPlan::Remote`] plan names, and returns a [`RemoteOutcome`].
 //! 3. **Finalize** writes the sync link and acknowledges, retries, or fails
@@ -32,6 +33,12 @@ use crate::{
 /// Failure reason when an apply task has no journal row.
 pub(crate) const MISSING_JOURNAL_ROW: &str = "missing apply task journal row";
 
+/// Defer reason when another task's graph apply holds the record.
+pub(crate) const CLAIMED_BY_GRAPH: &str = "record is claimed by a Composite Graph apply";
+
+/// Defer reason when an apply task of a graph parent is leased.
+pub(crate) const PARENT_APPLY_IN_FLIGHT: &str = "a parent's own apply is in flight";
+
 /// Failure reason when a delete has no known Salesforce ID.
 pub(crate) const MISSING_DELETE_ID: &str = "missing Salesforce ID for delete";
 
@@ -51,6 +58,12 @@ pub(crate) enum ApplyPlan {
     },
     /// No write is required. Acknowledge the task.
     Noop,
+    /// Another task's Composite Graph apply holds the record, or one of the
+    /// task's own graph parents is being applied. Retry the task later.
+    Defer {
+        /// The reason stored in `sync_task.last_error`.
+        reason: String,
+    },
     /// The change came from Salesforce. Project the link locally.
     ProjectLocal {
         /// The merged record state to store, or `None` for a delete.

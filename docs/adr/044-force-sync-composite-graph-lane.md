@@ -28,8 +28,12 @@ ID field. One field maps to one parent object; declaring it again replaces it.
 
 ### Prepare resolves each parent
 
-Only a Postgres upsert references parents. A Salesforce change already carries
-Salesforce IDs, and a delete writes no fields. For each declared field, prepare reads
+Only a Postgres upsert references parents. A delete writes no fields. A Salesforce
+upsert names its parents by Salesforce ID: prepare rewrites each declared field to the
+parent's external ID (from the record map or a sync link) before the planner compares
+it with the stored state, so a CDC echo of a graph child is no conflict. A parent the
+map does not know keeps its Salesforce ID, and resolving it later as a parent finds it
+by that ID. For each declared field, prepare reads
 the value from the incoming payload and from the current state (the merge may keep
 either) and resolves the parent:
 
@@ -37,7 +41,7 @@ either) and resolves the parent:
 |--------------|--------|
 | Link with a Salesforce ID | `Linked`: the ID goes on the wire |
 | Tombstoned link, latest Postgres change is a delete, object not synced, no external ID field, merge conflict | `Unresolved`: the child task fails with the reason |
-| No Salesforce ID, latest Postgres journal row is an upsert | `Pending`: write the parent in the same graph |
+| No Salesforce ID, latest Postgres journal row is an upsert | `Pending`: write the parent in the same graph, with every Postgres change after the link's cursor folded onto its state |
 | No Salesforce ID and no Postgres change | `Unresolved` |
 
 `has_dependencies` is true when any parent is pending, so the planner picks
@@ -72,6 +76,22 @@ Salesforce ID, the parent journal row's cursor and payload hash) and its merged 
 When the parent's own task runs later, its payload matches the stored state, so it is a
 no-op and makes no call.
 
+### Claims keep parent applies out of the way
+
+The child holds only its own record's concurrency key, so without more a parent's own
+task could apply a newer change between the graph's prepare and finalize and then be
+overwritten by the graph's older payload. `sync_graph_claim` (migration 5) closes that:
+
+- A child with pending parents claims them, then reads them again. The claim fails,
+  and the child defers for five seconds, while any apply task of a parent is leased.
+- A task whose record another leased task has claimed defers the same way
+  (`ApplyPlan::Defer`, a retry with no Salesforce call).
+- Finalize releases the claimer's claims. A claim whose task is no longer leased holds
+  nothing, so a crashed claimer blocks no one.
+
+The claim locks the parent's open tasks for its check, so a lease cannot start between
+the check and the commit.
+
 ### Two levels only
 
 A pending parent's own parent references must already be linked. A grandparent with no
@@ -93,7 +113,10 @@ The durable workflow runs the same prepare, execute and finalize.
 - Migration 4 adds `sync_journal_key_idx` on `(tenant, object_name, external_id,
   journal_id desc)` for the parent lookup. It also serves the planner's
   current-payload fallback.
-- Prepare reads up to two links, a journal row and a record state per parent field.
+- Prepare reads up to two links, the pending journal rows and a record state per
+  parent field, and a claim check per task.
+- A parent's own task and a graph child defer each other while one runs. Neither
+  waits on the other to finish anything else, so they cannot deadlock.
 
 ## Verification
 
@@ -103,5 +126,8 @@ The durable workflow runs the same prepare, execute and finalize.
 - `tests/composite_graph_apply.rs` (Postgres + wiremock): child before parent writes one
   graph and both links, and the parent task is then a no-op; a linked parent goes
   through REST with its ID; a rolled-back graph fails the child with the node error; an
-  unknown parent fails without a call.
+  unknown parent fails without a call; a graph folds every pending parent change; a
+  Salesforce echo keeps the parent's external ID; a stored Salesforce parent ID
+  resolves through the record map; a child defers while its parent applies; a parent
+  defers while a graph claims it.
 - `force` unit tests for `Graph::upsert`.

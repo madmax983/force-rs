@@ -82,52 +82,66 @@ impl PgStore {
             .map_err(ForceSyncError::from)
     }
 
-    /// Reads the latest Postgres change journaled for a record.
+    /// Reads the Postgres changes journaled for a record after `after_cursor`.
+    ///
+    /// `after_cursor` is the stored Postgres cursor of the last change the
+    /// record's sync link applied. With no cursor, every Postgres change is
+    /// returned. Rows come back oldest first.
     ///
     /// # Errors
     ///
     /// Returns an error if the database read fails or a stored value is
     /// invalid.
-    pub(crate) async fn latest_postgres_change(
+    pub(crate) async fn pending_postgres_changes(
         &self,
         tenant: &str,
         object_name: &str,
         external_id: &str,
-    ) -> Result<Option<JournalChange>, ForceSyncError> {
-        let row = self
+        after_cursor: Option<&str>,
+    ) -> Result<Vec<JournalChange>, ForceSyncError> {
+        let rows = self
             .pool()
             .get()
             .await?
-            .query_opt(
+            .query(
                 "select operation, payload::text, source_cursor, payload_hash
                  from sync_journal
                  where tenant = $1 and object_name = $2 and external_id = $3
                    and source = 'postgres'
-                 order by journal_id desc
-                 limit 1",
-                &[&tenant, &object_name, &external_id],
+                   and journal_id > coalesce((
+                       select applied.journal_id
+                       from sync_journal applied
+                       where applied.tenant = $1
+                         and applied.object_name = $2
+                         and applied.external_id = $3
+                         and applied.source = 'postgres'
+                         and applied.source_cursor = $4
+                   ), 0)
+                 order by journal_id asc",
+                &[&tenant, &object_name, &external_id, &after_cursor],
             )
             .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let operation = match row.get::<_, &str>(0) {
-            "upsert" => ChangeOperation::Upsert,
-            "delete" => ChangeOperation::Delete,
-            other => {
-                return Err(ForceSyncError::InvalidStoredValue {
-                    field: "operation",
-                    value: other.to_owned(),
-                });
-            }
-        };
-        Ok(Some(JournalChange {
-            operation,
-            payload: serde_json::from_str(row.get::<_, &str>(1))?,
-            source_cursor: row.get(2),
-            payload_hash: row.get(3),
-        }))
+        rows.iter().map(journal_change).collect()
     }
+}
+
+fn journal_change(row: &tokio_postgres::Row) -> Result<JournalChange, ForceSyncError> {
+    let operation = match row.get::<_, &str>(0) {
+        "upsert" => ChangeOperation::Upsert,
+        "delete" => ChangeOperation::Delete,
+        other => {
+            return Err(ForceSyncError::InvalidStoredValue {
+                field: "operation",
+                value: other.to_owned(),
+            });
+        }
+    };
+    Ok(JournalChange {
+        operation,
+        payload: serde_json::from_str(row.get::<_, &str>(1))?,
+        source_cursor: row.get(2),
+        payload_hash: row.get(3),
+    })
 }
 
 /// Remembers which external ID keys a Salesforce record.
