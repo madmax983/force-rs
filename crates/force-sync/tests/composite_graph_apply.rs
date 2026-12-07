@@ -15,10 +15,15 @@ use wiremock::{
     matchers::{body_json, method, path},
 };
 
-use force_sync::{ForceSyncError, ObjectSync, PgStore, SyncEngine};
+use force_sync::{
+    ChangeEnvelope, ChangeOperation, ForceSyncError, ObjectSync, PgStore, SourceCursor,
+    SourceSystem, SyncEngine, SyncKey, jiff::Timestamp,
+};
 
 const OPP_ID: &str = "006000000000001AAA";
 const OLI_ID: &str = "00k000000000001AAA";
+const OPP_2_ID: &str = "006000000000002AAA";
+const OLI_2_ID: &str = "00k000000000002AAA";
 const GRAPH_PATH: &str = "/services/data/v68.0/composite/graph";
 const OPP_PATH: &str = "/services/data/v68.0/sobjects/Opportunity/ExternalId__c/opp-1";
 const OLI_PATH: &str = "/services/data/v68.0/sobjects/OpportunityLineItem/ExternalId__c/oli-1";
@@ -365,5 +370,361 @@ async fn a_child_of_an_unknown_parent_fails_without_a_call() -> Result<(), Force
             .unwrap_or_default()
             .is_empty()
     );
+    Ok(())
+}
+
+fn graph_success() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({"graphs": [{
+        "graphId": "force_sync",
+        "isSuccessful": true,
+        "graphResponse": {"compositeResponse": [
+            {"referenceId": "parent0", "httpStatusCode": 201,
+             "body": {"id": OPP_ID, "created": true, "success": true, "errors": []}},
+            {"referenceId": "child", "httpStatusCode": 201,
+             "body": {"id": OLI_ID, "created": true, "success": true, "errors": []}}
+        ]}
+    }]}))
+}
+
+fn upserted(id: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "id": id, "success": true, "created": false, "errors": []
+    }))
+}
+
+/// Journals a Salesforce upsert and enqueues its apply task ahead of the
+/// others.
+async fn salesforce_change(
+    pool: &deadpool_postgres::Pool,
+    object_name: &str,
+    external_id: &str,
+    replay_id: i64,
+    payload: Value,
+) -> Result<(), ForceSyncError> {
+    let store = PgStore::new(pool.clone());
+    let envelope = ChangeEnvelope::new(
+        SyncKey::new("tenant", object_name, external_id)?,
+        SourceSystem::Salesforce,
+        ChangeOperation::Upsert,
+        Timestamp::now(),
+        payload,
+    )
+    .with_cursor(SourceCursor::SalesforceReplayId(replay_id));
+    let journal_id = store.append_journal(&envelope).await?;
+    store.enqueue_apply_task(journal_id, 10).await?;
+    Ok(())
+}
+
+async fn object_state(
+    pool: &deadpool_postgres::Pool,
+    object_name: &str,
+    external_id: &str,
+) -> Result<Option<Value>, ForceSyncError> {
+    let row = pool
+        .get()
+        .await?
+        .query_opt(
+            "select payload from sync_record_state
+             where tenant = 'tenant' and object_name = $1 and external_id = $2",
+            &[&object_name, &external_id],
+        )
+        .await?;
+    Ok(row.map(|row| row.get(0)))
+}
+
+async fn conflict_count(pool: &deadpool_postgres::Pool) -> Result<i64, ForceSyncError> {
+    Ok(pool
+        .get()
+        .await?
+        .query_one("select count(*) from sync_conflict", &[])
+        .await?
+        .get(0))
+}
+
+async fn request_bodies(mock_server: &MockServer, request_path: &str) -> Vec<Value> {
+    mock_server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|request| request.url.path() == request_path)
+        .filter_map(|request| serde_json::from_slice(&request.body).ok())
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_graph_folds_every_pending_parent_change() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    let folded = json!({"Name": "Deal", "StageName": "Prospecting", "Description": "Big"});
+    Mock::given(method("POST"))
+        .and(path(GRAPH_PATH))
+        .and(body_json(json!({"graphs": [{
+            "graphId": "force_sync",
+            "compositeRequest": [
+                {
+                    "method": "PATCH",
+                    "url": "/services/data/v68.0/sobjects/Opportunity/ExternalId__c/opp-1",
+                    "referenceId": "parent0",
+                    "body": folded
+                },
+                {
+                    "method": "PATCH",
+                    "url": "/services/data/v68.0/sobjects/OpportunityLineItem/ExternalId__c/oli-1",
+                    "referenceId": "child",
+                    "body": {"Quantity": 2, "OpportunityId": "@{parent0.id}"}
+                }
+            ]
+        }]})))
+        .respond_with(graph_success())
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    insert_outbox_row(
+        &pool,
+        "Opportunity",
+        "opp-1",
+        "lsn-3",
+        &json!({"Description": "Big"}),
+    )
+    .await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 3);
+
+    assert_eq!(engine.run_apply_once().await?, 1, "the child task applies");
+    assert_eq!(
+        object_state(&pool, "Opportunity", "opp-1").await?,
+        Some(folded),
+        "the parent keeps the fields of its earlier change"
+    );
+    assert_eq!(
+        link(&pool, "Opportunity", "opp-1").await?,
+        Some((
+            Some(OPP_ID.to_owned()),
+            Some("postgres-lsn:lsn-3".to_owned())
+        ))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_salesforce_echo_keeps_the_parent_external_id() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(GRAPH_PATH))
+        .respond_with(graph_success())
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(OLI_PATH))
+        .respond_with(upserted(OLI_ID))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 2);
+    assert_eq!(engine.run_apply_once().await?, 1);
+
+    // The CDC echo of the child names its parent by Salesforce ID.
+    salesforce_change(
+        &pool,
+        "OpportunityLineItem",
+        "oli-1",
+        1,
+        json!({"Quantity": 2, "OpportunityId": OPP_ID}),
+    )
+    .await?;
+    engine.run_apply_once().await?;
+    assert_eq!(conflict_count(&pool).await?, 0, "the echo is no conflict");
+    assert_eq!(
+        object_state(&pool, "OpportunityLineItem", "oli-1").await?,
+        Some(line_item()),
+        "the stored state keeps the parent's external ID"
+    );
+
+    // A later Postgres change still resolves the parent.
+    insert_outbox_row(
+        &pool,
+        "OpportunityLineItem",
+        "oli-1",
+        "lsn-3",
+        &json!({"Description": "Rush"}),
+    )
+    .await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 1);
+    engine.run_apply_once().await?;
+    engine.run_apply_once().await?;
+    let bodies = request_bodies(&mock_server, OLI_PATH).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["OpportunityId"], OPP_ID);
+    assert_eq!(bodies[0]["Description"], "Rush");
+    let tasks = tasks(&pool).await?;
+    assert!(
+        tasks.iter().all(|(_, status, _)| status == "done"),
+        "{tasks:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_stored_salesforce_parent_id_resolves_through_the_record_map()
+-> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    let oli_2_path = "/services/data/v68.0/sobjects/OpportunityLineItem/ExternalId__c/oli-2";
+    Mock::given(method("PATCH"))
+        .and(path(oli_2_path))
+        .respond_with(upserted(OLI_2_ID))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    // The parent is unknown when the child's Salesforce change applies.
+    salesforce_change(
+        &pool,
+        "OpportunityLineItem",
+        "oli-2",
+        1,
+        json!({"Id": OLI_2_ID, "Quantity": 1, "OpportunityId": OPP_2_ID}),
+    )
+    .await?;
+    assert_eq!(engine.run_apply_once().await?, 1);
+    assert_eq!(
+        object_state(&pool, "OpportunityLineItem", "oli-2")
+            .await?
+            .and_then(|state| state.get("OpportunityId").cloned()),
+        Some(json!(OPP_2_ID))
+    );
+
+    // A later change event names the parent.
+    pool.get()
+        .await?
+        .execute(
+            "insert into sync_salesforce_record (tenant, object_name, salesforce_id, external_id)
+             values ('tenant', 'Opportunity', $1, 'opp-2')",
+            &[&OPP_2_ID],
+        )
+        .await?;
+    insert_outbox_row(
+        &pool,
+        "OpportunityLineItem",
+        "oli-2",
+        "lsn-1",
+        &json!({"Description": "Rush"}),
+    )
+    .await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 1);
+    assert_eq!(engine.run_apply_once().await?, 1);
+    let bodies = request_bodies(&mock_server, oli_2_path).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["OpportunityId"], OPP_2_ID);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_child_defers_while_its_parent_applies() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(GRAPH_PATH))
+        .respond_with(graph_success())
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-1", &opportunity()).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-2", &line_item()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 2);
+    // Another worker holds the parent's task.
+    let store = PgStore::new(pool.clone());
+    let leased = store
+        .lease_ready_tasks("other-worker", 1, std::time::Duration::from_secs(60))
+        .await?;
+    assert_eq!(leased.len(), 1);
+
+    assert_eq!(engine.run_apply_once().await?, 0);
+    assert_eq!(
+        tasks(&pool).await?[1],
+        (
+            "OpportunityLineItem".to_owned(),
+            "ready".to_owned(),
+            Some("a parent's own apply is in flight".to_owned())
+        )
+    );
+    let claims: i64 = pool
+        .get()
+        .await?
+        .query_one("select count(*) from sync_graph_claim", &[])
+        .await?
+        .get(0);
+    assert_eq!(claims, 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_parent_defers_while_a_graph_claims_it() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 2);
+    // Another worker's graph apply of the child claims the parent.
+    let store = PgStore::new(pool.clone());
+    let leased = store
+        .lease_ready_tasks("other-worker", 1, std::time::Duration::from_secs(60))
+        .await?;
+    let child_task = leased[0].task_id;
+    pool.get()
+        .await?
+        .execute(
+            "insert into sync_graph_claim (tenant, object_name, external_id, claimer_task_id)
+             values ('tenant', 'Opportunity', 'opp-1', $1)",
+            &[&child_task],
+        )
+        .await?;
+
+    assert_eq!(engine.run_apply_once().await?, 0);
+    assert_eq!(
+        tasks(&pool).await?[1],
+        (
+            "Opportunity".to_owned(),
+            "ready".to_owned(),
+            Some("record is claimed by a Composite Graph apply".to_owned())
+        )
+    );
+
+    // Once the claiming task settles, the claim holds nothing.
+    store.ack_task(child_task).await?;
+    pool.get()
+        .await?
+        .execute(
+            "update sync_task set next_attempt_at = now() where status = 'ready'",
+            &[],
+        )
+        .await?;
+    assert_eq!(engine.run_apply_once().await?, 1);
     Ok(())
 }
