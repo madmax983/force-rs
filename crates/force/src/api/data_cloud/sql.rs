@@ -196,12 +196,18 @@ impl<A: crate::auth::Authenticator> super::DataCloudHandler<A> {
         // returned no rows must not stop paging before the first read.
         let mut returned = (offset > 0).then_some(offset);
         loop {
-            match next_page(offset, returned, status.row_count, policy.max_rows) {
+            match next_page(
+                offset,
+                returned,
+                status.row_count,
+                policy.max_rows,
+                row_limit,
+            ) {
                 Ok(PageStep::Done) => break,
-                Ok(PageStep::Fetch(at)) => {
+                Ok(PageStep::Fetch { offset: at, limit }) => {
                     let omit_schema = !metadata.is_empty();
                     let page = self
-                        .sql_query_rows(&query_id, at, row_limit, omit_schema, options)
+                        .sql_query_rows(&query_id, at, limit, omit_schema, options)
                         .await?;
                     if metadata.is_empty() {
                         metadata = page.metadata;
@@ -409,11 +415,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        for (offset, rows) in [("2", json!([[2], [3]])), ("4", json!([[4]]))] {
+        // The last page asks only for the one row left of the five.
+        for (offset, limit, rows) in [("2", "2", json!([[2], [3]])), ("4", "1", json!([[4]]))] {
             Mock::given(method("GET"))
                 .and(path(format!("{BASE}/q1/rows")))
                 .and(query_param("offset", offset))
-                .and(query_param("rowLimit", "2"))
+                .and(query_param("rowLimit", limit))
                 .and(query_param("omitSchema", "true"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": rows})))
                 .expect(1)
@@ -697,6 +704,88 @@ mod tests {
             .err()
             .must();
         assert!(err.to_string().contains("max_rows"), "{err}");
+    }
+
+    /// Regression (issue 1495): without a row count, a page must not ask for
+    /// more than `max_rows - offset + 1` rows, so one page cannot blow past
+    /// the memory bound.
+    #[tokio::test]
+    async fn execute_sql_caps_page_size_at_max_rows_when_count_unknown() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BASE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": {"queryId": "q1", "completionStatus": "Finished"},
+                "metadata": [{"name": "n"}],
+                "data": [[1], [2], [3]]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "3"))
+            .and(query_param("rowLimit", "3"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [[4], [5], [6]]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = dc_client(&server).await;
+        let dc = client.data_cloud().must();
+        let err = dc
+            .execute_sql_with(
+                &QuerySqlRequest::new("SELECT n FROM T"),
+                &QuerySqlOptions::default(),
+                SqlQueryPolicy {
+                    row_limit: 1_000_000,
+                    max_rows: 5,
+                    ..fast_policy()
+                },
+            )
+            .await
+            .err()
+            .must();
+        assert!(err.to_string().contains("max_rows"), "{err}");
+    }
+
+    /// Exactly `max_rows` rows with no row count is not an error: a one-row
+    /// probe finds the end.
+    #[tokio::test]
+    async fn execute_sql_accepts_exactly_max_rows_when_count_unknown() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BASE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": {"queryId": "q1", "completionStatus": "Finished"},
+                "metadata": [{"name": "n"}],
+                "data": [[1], [2]]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{BASE}/q1/rows")))
+            .and(query_param("offset", "2"))
+            .and(query_param("rowLimit", "1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = dc_client(&server).await;
+        let dc = client.data_cloud().must();
+        let result = dc
+            .execute_sql_with(
+                &QuerySqlRequest::new("SELECT n FROM T"),
+                &QuerySqlOptions::default(),
+                SqlQueryPolicy {
+                    row_limit: 1_000_000,
+                    max_rows: 2,
+                    ..fast_policy()
+                },
+            )
+            .await
+            .must();
+        assert_eq!(result.data.len(), 2);
     }
 
     #[tokio::test]

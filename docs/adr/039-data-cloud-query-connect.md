@@ -32,10 +32,13 @@ Leftover ADR-035 follow-up.
 2. **Wait first, then page.** The driver long-polls until complete, then pages
    from the offset the first response ended at, with `omitSchema=true`. This
    keeps the row count fixed while paging.
-3. **Pure paging plan.** `next_page(offset, returned, total, max_rows)` decides
-   each step and is proptested: every row is read exactly once, the loop
-   terminates, no fetch starts at or past `max_rows`, and an empty page before
-   `total` is an error, not a silent truncation or an endless loop.
+3. **Pure paging plan.** `next_page(offset, returned, total, max_rows, row_limit)`
+   decides each step and its page size, and is proptested: every row is read
+   exactly once, the loop terminates, and an empty page before `total` is an
+   error, not a silent truncation or an endless loop. A page asks for at most
+   `row_limit` rows and never more than are left. Without a reported row count
+   it asks for at most `max_rows - offset + 1`, so no more than `max_rows + 1`
+   rows are ever held and the extra row detects overflow.
 4. **Bounded by `SqlQueryPolicy`.** `wait_time` (≤ 10 s), `poll_interval` (a
    floor between status calls if the server answers early), `timeout` (then a
    best-effort cancel and `HttpError::Timeout`), `row_limit`, and `max_rows`

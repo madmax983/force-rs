@@ -296,7 +296,8 @@ pub struct SqlQueryPolicy {
     pub poll_interval: Duration,
     /// Give up (and cancel the query) after this long waiting for completion.
     pub timeout: Duration,
-    /// Rows requested per page.
+    /// Most rows requested per page. Pages ask for fewer when fewer are left,
+    /// or near `max_rows` when the row count is unknown.
     pub row_limit: u32,
     /// Refuse results larger than this many rows, to bound memory use.
     pub max_rows: u64,
@@ -324,8 +325,14 @@ impl Default for SqlQueryPolicy {
 pub enum PageStep {
     /// Every row has been read.
     Done,
-    /// Read the next page starting at this offset.
-    Fetch(u64),
+    /// Read the next page.
+    Fetch {
+        /// First row to read.
+        offset: u64,
+        /// Rows to ask for: at most the policy's `row_limit`, the rows left
+        /// when `total` is known, and one past `max_rows` otherwise.
+        limit: u32,
+    },
 }
 
 /// Errors in the paging plan.
@@ -345,27 +352,38 @@ pub enum PageError {
 /// `total` says the result is empty. `total` is the result's row count when
 /// Salesforce reported one. Without it, paging stops at the first empty page.
 ///
-/// Invariants (checked by proptests): a fetch always starts at `offset`, is
-/// below `max_rows` (and below `total` when known), and `Done` is only
-/// returned once `offset >= total` (or after an empty page when `total` is
-/// unknown). With a server that returns at least one row per page, the loop
-/// reads every row exactly once and terminates.
+/// Invariants (checked by proptests): a fetch always starts at `offset` and
+/// asks for between 1 and `row_limit` rows. With `total` known it never asks
+/// past `total`; without it, never past `max_rows + 1`, so the extra row
+/// detects overflow and at most `max_rows + 1` rows are ever held. `Done` is
+/// only returned once `offset >= total` (or after an empty page when `total`
+/// is unknown). With a server that returns at least one row per page, the
+/// loop reads every row exactly once and terminates.
 pub fn next_page(
     offset: u64,
     returned: Option<u64>,
     total: Option<u64>,
     max_rows: u64,
+    row_limit: u32,
 ) -> Result<PageStep, PageError> {
+    let cap = |rows_left: u64| {
+        let limit = u32::try_from(rows_left).unwrap_or(u32::MAX).min(row_limit);
+        Ok(PageStep::Fetch {
+            offset,
+            limit: limit.max(1),
+        })
+    };
     match total {
         Some(t) if t > max_rows => Err(PageError::TooManyRows { total: t, max_rows }),
         Some(t) if offset >= t => Ok(PageStep::Done),
         Some(t) if returned == Some(0) => Err(PageError::Stalled { offset, total: t }),
+        Some(t) => cap(t - offset),
         None if returned == Some(0) => Ok(PageStep::Done),
-        _ if offset >= max_rows => Err(PageError::TooManyRows {
+        None if offset > max_rows => Err(PageError::TooManyRows {
             total: offset,
             max_rows,
         }),
-        _ => Ok(PageStep::Fetch(offset)),
+        None => cap((max_rows - offset).saturating_add(1)),
     }
 }
 
@@ -534,40 +552,65 @@ mod tests {
         assert!(p.row_limit > 0);
     }
 
+    const fn fetch(offset: u64, limit: u32) -> PageStep {
+        PageStep::Fetch { offset, limit }
+    }
+
     #[test]
     fn next_page_cases() {
-        assert_eq!(next_page(10, Some(10), Some(10), 100), Ok(PageStep::Done));
         assert_eq!(
-            next_page(10, Some(10), Some(25), 100),
-            Ok(PageStep::Fetch(10))
+            next_page(10, Some(10), Some(10), 100, 50),
+            Ok(PageStep::Done)
         );
-        // Nothing read yet: fetch the first page unless the result is empty.
-        assert_eq!(next_page(0, None, Some(3), 100), Ok(PageStep::Fetch(0)));
-        assert_eq!(next_page(0, None, None, 100), Ok(PageStep::Fetch(0)));
-        assert_eq!(next_page(0, None, Some(0), 100), Ok(PageStep::Done));
+        // Known total: ask for the rows left, capped by row_limit.
         assert_eq!(
-            next_page(10, Some(0), Some(25), 100),
+            next_page(10, Some(10), Some(25), 100, 50),
+            Ok(fetch(10, 15))
+        );
+        assert_eq!(next_page(10, Some(10), Some(25), 100, 4), Ok(fetch(10, 4)));
+        // Nothing read yet: fetch the first page unless the result is empty.
+        assert_eq!(next_page(0, None, Some(3), 100, 50), Ok(fetch(0, 3)));
+        assert_eq!(next_page(0, None, None, 100, 50), Ok(fetch(0, 50)));
+        assert_eq!(next_page(0, None, Some(0), 100, 50), Ok(PageStep::Done));
+        assert_eq!(
+            next_page(10, Some(0), Some(25), 100, 50),
             Err(PageError::Stalled {
                 offset: 10,
                 total: 25
             })
         );
-        assert_eq!(next_page(10, Some(0), None, 100), Ok(PageStep::Done));
-        assert_eq!(next_page(10, Some(5), None, 100), Ok(PageStep::Fetch(10)));
+        assert_eq!(next_page(10, Some(0), None, 100, 50), Ok(PageStep::Done));
+        assert_eq!(next_page(10, Some(5), None, 100, 50), Ok(fetch(10, 50)));
         assert_eq!(
-            next_page(0, Some(0), Some(500), 100),
+            next_page(0, Some(0), Some(500), 100, 50),
             Err(PageError::TooManyRows {
                 total: 500,
                 max_rows: 100
             })
         );
+        // Unknown total: ask for one row past max_rows to detect overflow.
+        assert_eq!(next_page(0, None, None, 100, 1_000_000), Ok(fetch(0, 101)));
         assert_eq!(
-            next_page(100, Some(5), None, 100),
+            next_page(90, Some(5), None, 100, 1_000_000),
+            Ok(fetch(90, 11))
+        );
+        assert_eq!(
+            next_page(100, Some(5), None, 100, 1_000_000),
+            Ok(fetch(100, 1))
+        );
+        assert_eq!(
+            next_page(101, Some(1), None, 100, 1_000_000),
             Err(PageError::TooManyRows {
-                total: 100,
+                total: 101,
                 max_rows: 100
             })
         );
+        // Huge budgets saturate instead of overflowing.
+        assert_eq!(
+            next_page(0, None, None, u64::MAX, u32::MAX),
+            Ok(fetch(0, u32::MAX))
+        );
+        assert_eq!(next_page(0, None, None, 100, 0), Ok(fetch(0, 1)));
     }
 
     #[test]
@@ -583,24 +626,27 @@ mod tests {
 
     proptest::proptest! {
         /// Simulates the paging loop against a server holding `total` rows,
-        /// returning at most `page` rows per call. The loop must read every
+        /// returning at most `page` rows per call (and at most what was
+        /// asked for). With the count known or not, the loop must read every
         /// row exactly once and terminate.
         #[test]
-        fn prop_paging_reads_every_row_once(total in 0u64..5000, first in 0u64..3000, page in 1u64..700) {
+        fn prop_paging_reads_every_row_once(total in 0u64..5000, first in 0u64..3000, page in 1u64..700, row_limit in 1u32..900, known in proptest::bool::ANY) {
             let first = first.min(total);
+            let reported = known.then_some(total);
             let mut offset = first;
             let mut returned = (first > 0).then_some(first);
             let mut calls = 0u64;
             loop {
-                match next_page(offset, returned, Some(total), u64::MAX) {
+                match next_page(offset, returned, reported, u64::MAX, row_limit) {
                     Ok(PageStep::Done) => break,
-                    Ok(PageStep::Fetch(at)) => {
+                    Ok(PageStep::Fetch { offset: at, limit }) => {
                         proptest::prop_assert_eq!(at, offset);
-                        let n = page.min(total - at);
+                        proptest::prop_assert!(limit >= 1 && limit <= row_limit);
+                        let n = page.min(u64::from(limit)).min(total - at);
                         returned = Some(n);
                         offset += n;
                         calls += 1;
-                        proptest::prop_assert!(calls <= total + 1, "no termination");
+                        proptest::prop_assert!(calls <= total + 2, "no termination");
                     }
                     Err(e) => proptest::prop_assert!(false, "unexpected {:?}", e),
                 }
@@ -608,12 +654,43 @@ mod tests {
             proptest::prop_assert_eq!(offset, total);
         }
 
-        /// Never fetches past `max_rows`.
+        /// A fetch never asks past `total`, nor past `max_rows + 1`.
         #[test]
-        fn prop_never_fetches_past_max(offset in 0u64..10_000, returned in proptest::option::of(0u64..100), total in proptest::option::of(0u64..10_000), max in 0u64..10_000) {
-            if let Ok(PageStep::Fetch(at)) = next_page(offset, returned, total, max) {
-                proptest::prop_assert!(at < max);
-                if let Some(t) = total { proptest::prop_assert!(at < t && t <= max); }
+        fn prop_never_fetches_past_max(offset in 0u64..10_000, returned in proptest::option::of(0u64..100), total in proptest::option::of(0u64..10_000), max in 0u64..10_000, row_limit in 0u32..20_000) {
+            if let Ok(PageStep::Fetch { offset: at, limit }) = next_page(offset, returned, total, max, row_limit) {
+                proptest::prop_assert_eq!(at, offset);
+                proptest::prop_assert!(limit >= 1 && limit <= row_limit.max(1));
+                let end = at + u64::from(limit);
+                proptest::prop_assert!(end <= max + 1);
+                if let Some(t) = total { proptest::prop_assert!(end <= t && t <= max); }
+            }
+        }
+
+        /// Without a row count, the rows held never exceed `max_rows + 1`
+        /// before the overflow is reported.
+        #[test]
+        fn prop_unknown_total_holds_at_most_max_plus_one(total in 0u64..3000, max in 0u64..1000, row_limit in 1u32..5000) {
+            let mut offset = 0u64;
+            let mut returned = None;
+            loop {
+                match next_page(offset, returned, None, max, row_limit) {
+                    Ok(PageStep::Done) => {
+                        proptest::prop_assert!(offset <= max);
+                        proptest::prop_assert_eq!(offset, total);
+                        break;
+                    }
+                    Ok(PageStep::Fetch { offset: at, limit }) => {
+                        let n = u64::from(limit).min(total - at);
+                        returned = Some(n);
+                        offset += n;
+                        proptest::prop_assert!(offset <= max + 1);
+                    }
+                    Err(PageError::TooManyRows { .. }) => {
+                        proptest::prop_assert!(total > max);
+                        break;
+                    }
+                    Err(e) => proptest::prop_assert!(false, "unexpected {:?}", e),
+                }
             }
         }
     }
