@@ -629,6 +629,36 @@ async fn follow_checkpoints_a_keepalive_before_the_first_change() {
 }
 
 #[tokio::test]
+async fn follow_refreshes_an_idle_checkpoint_from_keepalives() {
+    let h = harness(CdcConfig::new().keepalive_checkpoint(Duration::ZERO)).await;
+    let mut table = h.sink.open("Account").await.unwrap();
+    let events = stream::iter(vec![
+        Ok(message(1, delete("001A"))),
+        Ok(PubSubEvent::KeepAlive {
+            latest_replay_id: Some(replay(7)),
+        }),
+        Ok(PubSubEvent::KeepAlive {
+            latest_replay_id: Some(replay(8)),
+        }),
+        Ok(PubSubEvent::KeepAlive {
+            latest_replay_id: Some(replay(9)),
+        }),
+    ]);
+    let report = h
+        .sink
+        .follow(&mut table, events, &schemas(), None)
+        .await
+        .unwrap();
+    // The first keepalive closes the pending batch at its event's replay ID.
+    assert_eq!(report.batches.len(), 3);
+    let replays: Vec<_> = changes_commits(&h.catalog)
+        .iter()
+        .map(|c| c.properties[REPLAY_PROPERTY].clone())
+        .collect();
+    assert_eq!(replays, ["0001", "0008", "0009"]);
+}
+
+#[tokio::test]
 async fn follow_stops_after_max_batches() {
     let h = harness(CdcConfig::new().max_batch_events(1)).await;
     let mut table = h.sink.open("Account").await.unwrap();
