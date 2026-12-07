@@ -412,3 +412,27 @@ async fn raw_returns_the_response_and_business_units_get_their_own_token() {
         .unwrap();
     assert!(text.contains("ScheduleResponseMsg"));
 }
+
+#[tokio::test]
+async fn retrieved_values_keep_their_whitespace() {
+    let server = server_with_token(1).await;
+    Mock::given(method("POST"))
+        .and(path("/Service.asmx"))
+        .and(header("SOAPAction", "Retrieve"))
+        .respond_with(xml_response(
+            200,
+            r#"<RetrieveResponseMsg><OverallStatus> OK </OverallStatus><RequestID>req-1</RequestID><Results xsi:type="DataExtensionObject"><Properties><Property><Name>Note</Name><Value>  customer text  </Value></Property><Property><Name>Raw</Name><Value><![CDATA[ a<b ]]></Value></Property></Properties></Results></RetrieveResponseMsg>"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let request = RetrieveRequest::data_extension("Members", ["Note", "Raw"]);
+    let page = client(&server).soap().retrieve(&request).await.unwrap();
+    let properties = page.results[0].properties();
+    assert_eq!(
+        properties.get("Note").map(String::as_str),
+        Some("  customer text  ")
+    );
+    assert_eq!(properties.get("Raw").map(String::as_str), Some(" a<b "));
+}

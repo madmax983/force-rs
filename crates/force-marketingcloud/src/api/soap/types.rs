@@ -132,13 +132,16 @@ impl SoapObject {
 
     /// Builds an object from a parsed element: leaf children become text,
     /// children with children (or an `xsi:type`) become nested objects.
+    ///
+    /// Leaf text is kept as sent, whitespace included, so a retrieved value
+    /// survives an update round trip.
     pub(crate) fn from_node(node: &Node) -> Self {
         let fields = node
             .children
             .iter()
             .map(|child| {
                 let value = if child.children.is_empty() && child.xsi_type.is_none() {
-                    SoapValue::Text(child.text.trim().to_string())
+                    SoapValue::Text(child.text.clone())
                 } else {
                     SoapValue::Object(Self::from_node(child))
                 };
