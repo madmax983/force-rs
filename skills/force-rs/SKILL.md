@@ -128,7 +128,8 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 `agentforce` = `models` + `agent_api`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
 
 Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
-`force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots),
+`force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`
+keeps them current from change events with Athena `MERGE`),
 `force-marketingcloud` (Marketing Cloud Engagement).
 
 ## 5. Errors

@@ -1,6 +1,6 @@
 # ADR-030: Create `force-lake` as a Salesforce → Iceberg Snapshot Sink
 
-**Status:** Accepted
+**Status:** Accepted (CDC and `MERGE` follow-ups shipped in [ADR-043](043-force-lake-cdc.md))
 **Date:** 2026-07-13
 **Deciders:** Mark
 

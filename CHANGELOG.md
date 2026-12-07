@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DPoP: with the `dpop` feature, `AuthenticationError` has a new `Dpop` variant. A DPoP-bound token is now accepted when the authenticator has a `Dpop` signer; SOAP, Metadata, the Data Cloud token exchange and `force-pubsub` refuse such a token with `UnsupportedTokenType` (new `AccessToken::bearer_secret`) instead of the token manager refusing it for everyone. `full` now pulls in `p256` and `zeroize`.
 - `HttpError` has a new variant. Code that matches every `HttpError` variant without a wildcard must handle `ApiVersionRetired`, and code that checked `StatusError { status_code: 410, .. }` should match `ApiVersionRetired { .. }` or call `ForceError::is_api_version_retired()`.
 
+#### `force-lake`
+- `LakeCatalog` has a new required method, `snapshot_properties`. `SnapshotData` has a new public field, `properties`, and `MockCatalogLog` a new field, `snapshots`; struct literals must add them (`SnapshotData::new` is unchanged). A JSON number in a date column is now read as a day count or epoch milliseconds instead of being rejected.
+
+#### `force-pubsub`
+- `PubSubError` has a new `ChangeEvent` variant. Exhaustive matches without a wildcard must handle it.
+
 ### Added
 
 #### `force`
@@ -24,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DPoP (RFC 9449) support (`dpop` feature, in `full`) for External Client Apps with "Require DPoP". `DpopKey` (ES256: generate, PKCS#8 PEM import/export, RFC 7638 thumbprint) and `Dpop` (key plus per-origin nonce cache) go on `ClientCredentials`, `JwtBearerFlow`, `SamlBearerFlow` and `AuthorizationCode` through `with_dpop`; `AuthorizeUrlBuilder::dpop_jkt` binds the authorization code. Token requests carry a proof and retry once on `use_dpop_nonce`. Every REST-family call sends `Authorization: DPoP` and a fresh proof (`htm`, query-less `htu`, `ath`, nonce), re-signed on each retry, and retries once on a 401 nonce challenge. See [ADR-042](docs/adr/042-dpop-support.md).
 - `HttpError::ApiVersionRetired { api_version, message }`: a request against a retired API version (HTTP 410 GONE) now returns this typed error instead of a generic `StatusError { status_code: 410, .. }`. It applies when the request URL (`/services/data/vNN.0/` or `/services/Soap/u/NN.0`) names a version below `ApiVersion::MIN_SUPPORTED`; a 410 at a supported version means a retired or removed resource and stays a `StatusError`, now with a fix hint. The message names the version, says to set a supported `api_version`, and links the [troubleshooting guide](docs/guide/07-troubleshooting.md). It is never retried. Salesforce makes v31.0–v40.0 unsupported in Summer '27. Also adds `ForceError::is_api_version_retired()` and `HttpError::status_code()`.
 - Data Cloud Query Connect API (`ssot/query-sql`), see [ADR-039](docs/adr/039-data-cloud-query-connect.md). `DataCloudHandler::execute_sql` submits a query, long-polls its status until it is complete and reads every row page; `execute_sql_with` takes bind parameters (`SqlParameter`), a data space and workload name (`QuerySqlOptions`) and limits (`SqlQueryPolicy`: wait, timeout with cancel, page size, `max_rows`). Without a reported row count, a page asks for at most `max_rows - offset + 1` rows, so memory stays bounded. `submit_sql_query`, `sql_query_status`, `sql_query_rows` and `cancel_sql_query` expose each step. `SqlQueryResult::records()` returns column-name maps like the legacy result.
+
+#### `force-lake`
+- CDC ingestion (`cdc` feature), see [ADR-043](docs/adr/043-force-lake-cdc.md). `force_lake::cdc::CdcSink` follows an object's change events through `force-pubsub`, folds each batch into one change per record (re-reading gap events, compound fields and diffed long text by ID), appends it to `{Object}_changes` with the batch number and replay ID in the same Iceberg commit's snapshot summary, and applies it with an idempotent `MERGE` (`merge_sql`). `AthenaMergeRunner` runs the `MERGE` on Athena (`s3tablescatalog/<bucket>`); `MergeRunner` takes any other engine. `open` resumes from the checkpoint and re-runs the last batch's `MERGE`. `LakeCatalog::snapshot_properties` and `SnapshotData::with_property` carry the checkpoint. Date, time and datetime columns also accept the epoch numbers change events use, and `Int64` columns are supported.
+
+#### `force-pubsub`
+- `force_pubsub::cdc`: `ChangeEventHeader`, `ChangeType` (with the `GAP_*` types) and `ChangeEvent::decode`, which decodes the `changedFields`/`nulledFields`/`diffFields` bitmaps against the event's Avro schema into `Field` and `Compound.Nested` names (`decode_field_bitmap`). `PubSubHandler::event_schema` returns an event's schema from the cache or `GetSchema`. `apache_avro` is re-exported.
 
 #### Repository
 - Agent skill in [`skills/force-rs/`](skills/force-rs/SKILL.md) for coding agents that use force-rs. CI compiles each snippet and checks that it covers every feature and surface (`scripts/onramp/check_skill.py`).

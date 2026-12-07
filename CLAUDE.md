@@ -617,7 +617,7 @@ async fn main() -> anyhow::Result<()> {
 Sibling crates in this workspace:
 - **force-pubsub** - Salesforce Pub/Sub API (gRPC) client (see [ADR-018](docs/adr/018-force-pubsub-crate.md))
 - **force-sync** - Correctness-first bidirectional Salesforce ↔ Postgres sync engine (see [ADR-026](docs/adr/026-force-sync-crate.md)). Feature `durable` runs it as autumn-harvest workflows (see [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md))
-- **force-lake** - One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink (see [ADR-030](docs/adr/030-force-lake-crate.md))
+- **force-lake** - One-way Salesforce → S3 Tables / Apache Iceberg analytics sink: snapshots (see [ADR-030](docs/adr/030-force-lake-crate.md)) and, with feature `cdc`, change events merged in with Athena `MERGE` (see [ADR-043](docs/adr/043-force-lake-cdc.md))
 - **force-marketingcloud** - Standalone Salesforce Marketing Cloud Engagement REST API client (see [ADR-034](docs/adr/034-marketing-cloud-engagement-crate.md))
 
 This crate integrates with the Mark's Rust ecosystem:
@@ -670,6 +670,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-040](docs/adr/040-saml-bearer-flow.md) - SAML Bearer Assertion Flow
 - [ADR-041](docs/adr/041-metadata-api-design.md) - Metadata API Design
 - [ADR-042](docs/adr/042-dpop-support.md) - DPoP (RFC 9449) proof-of-possession support
+- [ADR-043](docs/adr/043-force-lake-cdc.md) - force-lake CDC ingestion with a change table and Athena MERGE
 
 ## Contributing
 

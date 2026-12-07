@@ -38,6 +38,20 @@ pub enum LakeError {
     #[error("configuration error: {0}")]
     Config(String),
 
+    /// A change event could not be turned into lake rows, or the CDC
+    /// checkpoint stored on the change table is unreadable.
+    #[error("change data capture error: {0}")]
+    Cdc(String),
+
+    /// A `MERGE` of a change batch into the snapshot table failed.
+    #[error("merge error: {0}")]
+    Merge(String),
+
+    /// An error from the Pub/Sub client while reading change events.
+    #[cfg(feature = "cdc")]
+    #[error("pub/sub error: {0}")]
+    PubSub(Box<force_pubsub::PubSubError>),
+
     /// A Salesforce record could not be mapped into an Arrow column.
     #[error("record mapping error for column `{column}`: {message}")]
     RecordMapping {
@@ -48,10 +62,27 @@ pub enum LakeError {
     },
 }
 
+#[cfg(feature = "cdc")]
+impl From<force_pubsub::PubSubError> for LakeError {
+    fn from(error: force_pubsub::PubSubError) -> Self {
+        Self::PubSub(Box::new(error))
+    }
+}
+
 impl LakeError {
     /// Constructs a [`LakeError::Config`] from any displayable value.
     pub fn config(message: impl Into<String>) -> Self {
         Self::Config(message.into())
+    }
+
+    /// Constructs a [`LakeError::Cdc`] from any displayable value.
+    pub fn cdc(message: impl Into<String>) -> Self {
+        Self::Cdc(message.into())
+    }
+
+    /// Constructs a [`LakeError::Merge`] from any displayable value.
+    pub fn merge(message: impl Into<String>) -> Self {
+        Self::Merge(message.into())
     }
 
     /// Constructs a [`LakeError::RecordMapping`] for a column.

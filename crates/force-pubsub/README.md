@@ -12,6 +12,8 @@ Subscribe to and publish Change Data Capture (CDC) events, Platform Events and c
 
 - **Subscribe** to CDC events, Platform Events, and custom channels with automatic Avro decoding
 - **Publish** events with schema-aware Avro encoding and delivery confirmation
+- **Change events**: `cdc::ChangeEvent::decode` parses `ChangeEventHeader` and decodes the
+  `changedFields` / `nulledFields` / `diffFields` bitmaps into field names
 - **Schema caching** in a concurrent `DashMap`
 - **Reconnection** with configurable backoff, replay support, and managed resubscription
 - **Authentication** via the `force` crate's `Session` (Client Credentials, JWT, etc.)
@@ -33,6 +35,23 @@ let mut stream = handler
 
 while let Some(event) = stream.next().await {
     println!("Received: {:?}", event?);
+}
+```
+
+Decode a change event's header and field bitmaps:
+
+```rust
+use force_pubsub::PubSubEvent;
+use force_pubsub::cdc::ChangeEvent;
+
+if let PubSubEvent::Event(message) = event {
+    let schema = handler.event_schema(&message.schema_id).await?;
+    let change = ChangeEvent::decode(&schema, message.payload)?;
+    // e.g. UPDATE ["Name", "BillingAddress.City"] ["Phone"]
+    println!(
+        "{:?} {:?} {:?}",
+        change.header.change_type, change.changed_fields, change.nulled_fields
+    );
 }
 ```
 

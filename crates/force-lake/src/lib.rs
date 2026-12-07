@@ -1,15 +1,15 @@
-//! One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink.
+//! One-way Salesforce → S3 Tables / Apache Iceberg analytics sink.
 //!
-//! Snapshots Salesforce objects into Apache Iceberg tables on Amazon S3 Tables.
+//! Snapshots Salesforce objects into Apache Iceberg tables on Amazon S3 Tables,
+//! and (feature `cdc`) keeps them current from Change Data Capture events.
 //! Data flows one way, Salesforce → lake; the lake never writes back.
 //!
 //! # Scope
 //!
-//! * **Snapshot, not CDC.** Each run takes a full snapshot of an object with the
-//!   Bulk API. CDC ingestion via `force-pubsub` is a planned follow-up.
-//! * **Append or full-partition overwrite only.** iceberg-rust has no row-level
-//!   deletes yet, so the sink appends data files, and overwrites whole partitions
-//!   for period-scoped refreshes. Row-level upsert (Athena `MERGE`) is deferred.
+//! * **Snapshot.** [`SnapshotSink`] takes a full snapshot of an object with
+//!   the Bulk API and appends it. iceberg-rust has no row-level deletes.
+//! * **CDC** (feature `cdc`). `cdc::CdcSink` lands change events in a change
+//!   table and applies each batch with a `MERGE` on Athena (ADR-043).
 //!
 //! # Pipeline
 //!
@@ -54,6 +54,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub(crate) mod catalog;
+#[cfg(feature = "cdc")]
+pub mod cdc;
 pub(crate) mod config;
 pub(crate) mod error;
 pub(crate) mod parquet_writer;

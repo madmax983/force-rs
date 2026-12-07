@@ -44,6 +44,11 @@ pub enum PubSubError {
     /// Invalid configuration.
     #[error("invalid configuration: {0}")]
     Config(String),
+
+    /// A Change Data Capture event could not be read: no header, an unknown
+    /// change type, or a field bitmap that does not fit the event schema.
+    #[error("change event error: {0}")]
+    ChangeEvent(String),
 }
 
 /// Convenience Result alias for Pub/Sub operations.

@@ -10,19 +10,23 @@
 //! * Missing keys and JSON `null` become Arrow nulls.
 //! * `Utf8` accepts JSON strings directly; other scalar JSON values are
 //!   stringified.
-//! * `Int32` / `Float64` / `Boolean` read the corresponding JSON scalar.
+//! * `Int32` / `Int64` / `Float64` / `Boolean` read the corresponding JSON scalar.
 //! * `Decimal128(p, s)` parses the numeric string without floating-point loss.
 //! * `Date32` parses Salesforce dates (`YYYY-MM-DD`) into day counts since the
 //!   Unix epoch.
 //! * `Timestamp(Microsecond, +00:00)` parses Salesforce datetimes such as
 //!   `2024-01-15T10:30:00.000+0000` into UTC microseconds.
+//! * Date, time and datetime columns also take a JSON number, the form change
+//!   events on the Pub/Sub API use: epoch milliseconds for a datetime,
+//!   milliseconds past midnight for a time, and for a date either days since
+//!   the epoch (under one million) or epoch milliseconds.
 //! * `Binary` stores the raw UTF-8 bytes of the (base64) string value.
 
 use std::sync::Arc;
 
 use arrow_array::builder::{
     BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder, Float64Builder, Int32Builder,
-    StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
+    Int64Builder, StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
 };
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{DataType, SchemaRef, TimeUnit};
@@ -34,6 +38,10 @@ use crate::error::{LakeError, Result};
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const SECONDS_PER_DAY: i64 = 86_400;
+const MILLIS_PER_DAY: i64 = SECONDS_PER_DAY * 1_000;
+/// A date number below this is a day count (year 4707 and earlier); at or
+/// above it, epoch milliseconds (any instant after 1970-01-01T00:16:40Z).
+const EPOCH_DAYS_LIMIT: i64 = 1_000_000;
 
 /// Builds a [`RecordBatch`] from Salesforce JSON records against an Arrow schema.
 ///
@@ -85,6 +93,18 @@ where
                 match non_null(cell) {
                     None => builder.append_null(),
                     Some(value) => builder.append_value(parse_i32(name, value)?),
+                }
+            }
+            Ok(Arc::new(builder.finish()))
+        }
+        DataType::Int64 => {
+            let mut builder = Int64Builder::with_capacity(rows);
+            for cell in cells {
+                match non_null(cell) {
+                    None => builder.append_null(),
+                    Some(value) => builder.append_value(value.as_i64().ok_or_else(|| {
+                        LakeError::record_mapping(name, format!("expected 64-bit int, got {value}"))
+                    })?),
                 }
             }
             Ok(Arc::new(builder.finish()))
@@ -258,6 +278,15 @@ fn parse_decimal_str(text: &str, scale: i32) -> Option<i128> {
 
 /// Parses a Salesforce date (`YYYY-MM-DD`) into days since the Unix epoch.
 fn parse_date32(name: &str, value: &Value) -> Result<i32> {
+    if let Some(number) = value.as_i64() {
+        let days = if number.abs() < EPOCH_DAYS_LIMIT {
+            number
+        } else {
+            number.div_euclid(MILLIS_PER_DAY)
+        };
+        return i32::try_from(days)
+            .map_err(|_| LakeError::record_mapping(name, format!("date {number} out of range")));
+    }
     let text = value.as_str().ok_or_else(|| {
         LakeError::record_mapping(name, format!("expected date string, got {value}"))
     })?;
@@ -306,6 +335,15 @@ fn days_since_epoch(date: Date) -> i64 {
 
 /// Parses a Salesforce time (`HH:MM:SS(.fff)?Z?`) into microseconds past midnight.
 fn parse_time_micros(name: &str, value: &Value) -> Result<i64> {
+    if let Some(millis) = value.as_i64() {
+        if !(0..MILLIS_PER_DAY).contains(&millis) {
+            return Err(LakeError::record_mapping(
+                name,
+                format!("time {millis} ms is outside one day"),
+            ));
+        }
+        return Ok(millis * 1_000);
+    }
     let text = value.as_str().ok_or_else(|| {
         LakeError::record_mapping(name, format!("expected time string, got {value}"))
     })?;
@@ -321,6 +359,11 @@ fn parse_time_micros(name: &str, value: &Value) -> Result<i64> {
 
 /// Parses a Salesforce datetime into UTC microseconds since the Unix epoch.
 fn parse_timestamp_micros(name: &str, value: &Value) -> Result<i64> {
+    if let Some(millis) = value.as_i64() {
+        return millis.checked_mul(1_000).ok_or_else(|| {
+            LakeError::record_mapping(name, format!("datetime {millis} ms out of range"))
+        });
+    }
     let text = value.as_str().ok_or_else(|| {
         LakeError::record_mapping(name, format!("expected datetime string, got {value}"))
     })?;
@@ -630,7 +673,16 @@ mod tests {
         assert_eq!(parse_date32("D", &json!("1969-12-31")).ok(), Some(-1));
         assert_eq!(parse_date32("D", &json!("2024-01-15")).ok(), Some(19_737));
         assert!(parse_date32("D", &json!("2024-02-30")).is_err());
-        assert!(parse_date32("D", &json!(20_240_115)).is_err());
+        assert!(parse_date32("D", &json!(true)).is_err());
+        // Change events send numbers: days, or epoch milliseconds.
+        assert_eq!(parse_date32("D", &json!(19_737)).ok(), Some(19_737));
+        assert_eq!(parse_date32("D", &json!(-1)).ok(), Some(-1));
+        assert_eq!(
+            parse_date32("D", &json!(1_705_276_800_000_i64)).ok(),
+            Some(19_737)
+        );
+        assert_eq!(parse_date32("D", &json!(-86_400_000_i64)).ok(), Some(-1));
+        assert!(parse_date32("D", &json!(i64::MAX)).is_err());
 
         assert_eq!(parse_time_micros("T", &json!("00:00:00")).ok(), Some(0));
         assert_eq!(
@@ -638,6 +690,46 @@ mod tests {
             Some(37_800_123_000)
         );
         assert!(parse_time_micros("T", &json!("25:00:00")).is_err());
+        assert_eq!(
+            parse_time_micros("T", &json!(37_800_123)).ok(),
+            Some(37_800_123_000)
+        );
+        assert!(parse_time_micros("T", &json!(86_400_000)).is_err());
+        assert!(parse_time_micros("T", &json!(-1)).is_err());
+        assert!(parse_time_micros("T", &json!(1.5)).is_err());
+    }
+
+    #[test]
+    fn timestamps_take_epoch_milliseconds() {
+        assert_eq!(
+            parse_timestamp_micros("TS", &json!(1_712_693_965_000_i64)).ok(),
+            Some(1_712_693_965_000_000)
+        );
+        assert!(parse_timestamp_micros("TS", &json!(i64::MAX)).is_err());
+        assert!(parse_timestamp_micros("TS", &json!(1.5)).is_err());
+    }
+
+    #[test]
+    fn builds_int64_column() {
+        let schema: SchemaRef = Arc::new(Schema::new(vec![Field::new("N", DataType::Int64, true)]));
+        let batch = build_record_batch(
+            &schema,
+            &[
+                json!({"N": 5_000_000_000_i64}),
+                json!({"N": null}),
+                json!({}),
+            ],
+        )
+        .unwrap();
+        let col = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<arrow_array::Int64Array>()
+            .unwrap();
+        assert_eq!(col.value(0), 5_000_000_000);
+        assert!(col.is_null(1) && col.is_null(2));
+        let err = build_record_batch(&schema, &[json!({"N": "x"})]).unwrap_err();
+        assert!(err.to_string().contains("64-bit"), "{err}");
     }
 
     #[test]

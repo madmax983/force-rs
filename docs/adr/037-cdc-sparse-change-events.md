@@ -109,7 +109,8 @@ still reads.
   header fields are bitmaps over the Avro schema field order. Decoding them
   would let capture keep an explicit null of an update. It needs the event
   schema at capture time, which `CdcSource` does not expose. Left as a
-  follow-up.
+  follow-up. `force_pubsub::cdc::ChangeEvent::decode` now decodes them
+  ([ADR-043](043-force-lake-cdc.md)).
 - **Fan out an event with several records**, one journal row per record. The
   journal is unique on `(source, source_cursor)`, and the cursor is the replay
   ID, so the rows would collide. Left as a follow-up, quarantined meanwhile.
