@@ -318,4 +318,154 @@ mod tests {
 
         let _ = std::fs::remove_file(file_path);
     }
+
+    async fn archiver_client(
+        mock_server: &MockServer,
+    ) -> crate::client::ForceClient<MockAuthenticator> {
+        ForceClientBuilder::new()
+            .authenticate(MockAuthenticator::new("token", &mock_server.uri()))
+            .build()
+            .await
+            .must()
+    }
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        env::temp_dir().join(format!("{name}_{}.jsonl", std::process::id()))
+    }
+
+    #[tokio::test]
+    async fn test_export_to_jsonl_empty_result_writes_empty_file() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/query"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "totalSize": 0, "done": true, "records": []
+            })))
+            .mount(&mock_server)
+            .await;
+        let client = archiver_client(&mock_server).await;
+        let file_path = temp_path("export_empty");
+
+        let count = DataArchiver::new(&client)
+            .export_to_jsonl::<serde_json::Value>("SELECT Id FROM Account", &file_path)
+            .await
+            .must();
+
+        assert_eq!(count, 0);
+        assert_eq!(std::fs::read_to_string(&file_path).must(), "");
+        let _ = std::fs::remove_file(file_path);
+    }
+
+    #[tokio::test]
+    async fn test_export_to_jsonl_follows_next_records_url() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/query"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "totalSize": 3,
+                "done": false,
+                "nextRecordsUrl": "/services/data/v68.0/query/01gxx-2000",
+                "records": [{"Id": "001xx000000001AAA"}, {"Id": "001xx000000002AAA"}]
+            })))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/query/01gxx-2000"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "totalSize": 3,
+                "done": true,
+                "records": [{"Id": "001xx000000003AAA"}]
+            })))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+        let client = archiver_client(&mock_server).await;
+        let file_path = temp_path("export_paged");
+
+        let count = DataArchiver::new(&client)
+            .export_to_jsonl::<serde_json::Value>("SELECT Id FROM Account", &file_path)
+            .await
+            .must();
+
+        assert_eq!(count, 3);
+        let contents = std::fs::read_to_string(&file_path).must();
+        let ids: Vec<String> = contents
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).must()["Id"].to_string())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "\"001xx000000001AAA\"",
+                "\"001xx000000002AAA\"",
+                "\"001xx000000003AAA\""
+            ]
+        );
+        assert!(
+            contents.ends_with('\n'),
+            "every record line ends with a newline"
+        );
+        let _ = std::fs::remove_file(file_path);
+    }
+
+    #[tokio::test]
+    async fn test_export_to_jsonl_query_error_propagates() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/query"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!([{
+                "errorCode": "MALFORMED_QUERY",
+                "message": "unexpected token"
+            }])))
+            .mount(&mock_server)
+            .await;
+        let client = archiver_client(&mock_server).await;
+        let file_path = temp_path("export_query_error");
+
+        let result = DataArchiver::new(&client)
+            .export_to_jsonl::<serde_json::Value>("SELECT FROM", &file_path)
+            .await;
+
+        let Err(err) = result else {
+            panic!("expected query error");
+        };
+        assert!(err.to_string().contains("MALFORMED_QUERY"), "{err}");
+        let _ = std::fs::remove_file(file_path);
+    }
+
+    #[tokio::test]
+    async fn test_export_masked_to_jsonl_describe_error_creates_no_file() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/sobjects/Nope__c/describe"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!([{
+                "errorCode": "NOT_FOUND",
+                "message": "The requested resource does not exist"
+            }])))
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/query"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&mock_server)
+            .await;
+        let client = archiver_client(&mock_server).await;
+        let file_path = temp_path("export_masked_describe_error");
+        let _ = std::fs::remove_file(&file_path);
+
+        let result = DataArchiver::new(&client)
+            .export_masked_to_jsonl("Nope__c", "SELECT Id FROM Nope__c", &file_path)
+            .await;
+
+        let Err(err) = result else {
+            panic!("expected describe error");
+        };
+        assert!(err.to_string().contains("NOT_FOUND"), "{err}");
+        assert!(
+            !file_path.exists(),
+            "describe runs before the file is created"
+        );
+    }
 }

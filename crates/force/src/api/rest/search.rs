@@ -719,24 +719,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Invalid input in test_context: invalid input: test error")]
-    fn test_unwrap_or_panic_helper() {
-        let result: crate::error::Result<()> = Err(crate::error::ForceError::InvalidInput(
-            "test error".to_string(),
-        ));
-        result.unwrap_or_panic("test_context");
-    }
-
-    #[test]
-    #[should_panic(expected = "Invalid input in test_context: invalid input: test error")]
-    fn test_unwrap_or_panic_helper_err() {
-        let result: crate::error::Result<()> = Err(crate::error::ForceError::InvalidInput(
-            "test error".to_string(),
-        ));
-        result.unwrap_or_panic("test_context");
-    }
-
-    #[test]
 
     fn test_search_query_builder_try_build_errors() {
         let result = SearchQueryBuilder::new()
@@ -1037,6 +1019,52 @@ mod tests {
         // Since input was converted to Cow::Owned, output should be Cow::Owned with same data.
         assert!(matches!(result_owned, std::borrow::Cow::Owned(_)));
         assert_eq!(result_owned, "OwnedString");
+    }
+    /// Quote and parenthesis tracking in `FieldSyntaxValidator`, one row per
+    /// branch: order matters for parens, quotes hide parens and separators,
+    /// escapes skip one char, and every open state is rejected at the end.
+    #[test]
+    fn test_field_syntax_quote_and_paren_edge_cases() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("COUNT(Id)", None),
+            ("FORMAT(CONVERTCURRENCY(Amount))", None),
+            // Balanced count, wrong order: the closing paren comes first.
+            (")Id(", Some("unbalanced parentheses (unexpected closing)")),
+            (
+                "(Id))(",
+                Some("unbalanced parentheses (unexpected closing)"),
+            ),
+            ("((Id)", Some("unbalanced parentheses (unclosed opening)")),
+            // Parens and `;` inside quotes are literal text.
+            ("Name = '(;'", None),
+            ("Name = \"(;\"", None),
+            // The other quote kind does not close a quote.
+            ("Name = 'it\"s'", None),
+            ("Name = 'open\"", Some("unclosed quote")),
+            ("Name = \"open'", Some("unclosed quote")),
+            // An escaped quote stays inside the literal.
+            (r"Name = 'O\'Reilly'", None),
+            (r"Name = 'O\'", Some("unclosed quote")),
+            // An escaped paren does not count toward the balance.
+            (r"Id\)", None),
+            (r"Name\", Some("field cannot end with a backslash")),
+        ];
+
+        for (field, expected_err) in cases {
+            let result = validate_field_syntax_safe(field);
+            match expected_err {
+                None => assert!(result.is_ok(), "{field:?} should be valid: {result:?}"),
+                Some(fragment) => {
+                    let Err(message) = result else {
+                        panic!("{field:?} should be rejected with {fragment:?}");
+                    };
+                    assert!(
+                        message.contains(fragment),
+                        "{field:?}: expected {fragment:?} in {message:?}"
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -1345,9 +1373,15 @@ mod integration_tests {
             .returning("Contact", &["Id", "Phone"])
             .build();
 
+        // `-` is SOSL-reserved, so the builder escapes it.
+        let expected = r"FIND {415\-555\-0100} IN PHONE FIELDS RETURNING Contact(Id, Phone)";
+        assert_eq!(query, expected);
+
         Mock::given(method("GET"))
             .and(path("/services/data/v68.0/search"))
+            .and(query_param("q", expected))
             .respond_with(ResponseTemplate::new(200).set_body_json(sample_search_response()))
+            .expect(1)
             .mount(&mock_server)
             .await;
 
@@ -1357,7 +1391,13 @@ mod integration_tests {
             .await
             .must_msg("Failed to build client");
 
-        client.rest().search(&query).await.must_msg("Search failed");
+        let result = client.rest().search(&query).await.must_msg("Search failed");
+        assert_eq!(
+            result.search_records.len(),
+            sample_search_response()["searchRecords"]
+                .as_array()
+                .map_or(0, Vec::len)
+        );
     }
 
     #[tokio::test]

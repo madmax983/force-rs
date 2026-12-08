@@ -179,7 +179,7 @@ impl ObjectSync {
 
 #[cfg(test)]
 mod tests {
-    use super::{ObjectSync, Owner};
+    use super::{LaneThresholds, ObjectSync, Owner};
 
     #[test]
     fn object_sync_external_id_builder_stores_config() {
@@ -216,5 +216,12 @@ mod tests {
 
         assert_eq!(config.field_owner_for("Name"), Some(Owner::Postgres));
         assert_eq!(config.field_ownership().len(), 1);
+    }
+
+    #[test]
+    fn lane_thresholds_defaults() {
+        let thresholds = LaneThresholds::default();
+        assert_eq!(thresholds.rest_max_batch_size(), 25);
+        assert_eq!(thresholds.bulk_min_batch_size(), 500);
     }
 }

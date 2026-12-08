@@ -778,4 +778,37 @@ mod tests {
             "v68.0/latestThing"
         );
     }
+
+    /// Table-driven check of what counts as an API version prefix.
+    #[test]
+    fn test_is_api_version_prefixed_table() {
+        let cases: &[(&str, bool)] = &[
+            ("v68.0", true),
+            ("v68.0/sobjects/Account", true),
+            ("v1.0/x", true),
+            ("v123.45/x", true),
+            ("latest", true),
+            ("latest/query", true),
+            ("latest?x=1", true),
+            ("latestThing", false),
+            ("latest-query", false),
+            ("", false),
+            ("v", false),
+            ("v/", false),
+            ("v68", false),
+            ("v68/sobjects", false),
+            ("v68.", false),
+            ("v.0", false),
+            ("v68.0.1/x", false),
+            ("v6a.0/x", false),
+            ("v68.b/x", false),
+            ("V68.0/x", false),
+            ("sobjects/v68.0", false),
+            ("/v68.0/x", false),
+            ("version/x", false),
+        ];
+        for (url, expected) in cases {
+            assert_eq!(is_api_version_prefixed(url), *expected, "url: {url:?}");
+        }
+    }
 }

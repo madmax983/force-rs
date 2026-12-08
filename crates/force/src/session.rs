@@ -254,3 +254,66 @@ impl<A: crate::auth::authenticator::Authenticator> Session<A> {
         self.http_client.request(method, url)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::client::ForceClientBuilder;
+    use crate::test_utils::mock_auth::MockAuthenticator;
+    use crate::test_utils::must::Must;
+
+    const INSTANCE: &str = "https://test.salesforce.com";
+
+    async fn session() -> std::sync::Arc<super::Session<MockAuthenticator>> {
+        ForceClientBuilder::new()
+            .authenticate(MockAuthenticator::new("token", INSTANCE))
+            .build()
+            .await
+            .must()
+            .session()
+    }
+
+    #[tokio::test]
+    async fn resolve_url_empty_path_is_version_root_without_trailing_slash() {
+        let session = session().await;
+        let url = session.resolve_url("").await.must();
+        assert_eq!(url, format!("{INSTANCE}/services/data/v68.0"));
+        // Slashes only is the same as empty.
+        assert_eq!(session.resolve_url("/").await.must(), url);
+        assert_eq!(session.resolve_url("///").await.must(), url);
+    }
+
+    #[tokio::test]
+    async fn resolve_url_strips_every_leading_slash() {
+        let session = session().await;
+        let expected = format!("{INSTANCE}/services/data/v68.0/sobjects/Account");
+        for path in [
+            "sobjects/Account",
+            "/sobjects/Account",
+            "//sobjects/Account",
+        ] {
+            assert_eq!(session.resolve_url(path).await.must(), expected, "{path:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_url_keeps_trailing_slash_and_query() {
+        let session = session().await;
+        assert_eq!(
+            session.resolve_url("query/?q=SELECT+Id").await.must(),
+            format!("{INSTANCE}/services/data/v68.0/query/?q=SELECT+Id")
+        );
+    }
+
+    #[cfg(feature = "apex_rest")]
+    #[tokio::test]
+    async fn resolve_apex_rest_url_handles_empty_and_slash_only_paths() {
+        let session = session().await;
+        let root = format!("{INSTANCE}/services/apexrest");
+        assert_eq!(session.resolve_apex_rest_url("").await.must(), root);
+        assert_eq!(session.resolve_apex_rest_url("/").await.must(), root);
+        assert_eq!(
+            session.resolve_apex_rest_url("//MyService/v1").await.must(),
+            format!("{root}/MyService/v1")
+        );
+    }
+}
