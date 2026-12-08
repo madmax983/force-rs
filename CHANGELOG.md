@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### `force`
 - `DataCloudHandler::query_sql`, which calls the legacy `ssot/query` endpoint. Use `execute_sql` and `SqlQueryResult::records()`.
 
+### Fixed
+
+#### `force-marketingcloud`
+- `TokenManager`: `invalidate()` now wins over an authentication already in flight, so a 401 no longer gets undone by a token being cached a moment later. In the soft-expiry window one caller re-authenticates while the rest keep using the still-valid token, and a failed re-auth falls back to that token instead of returning the error. The per-MID lock map no longer grows forever ([#1512](https://github.com/madmax983/force-rs/issues/1512)).
+
 ## [0.6.0] - 2026-12-04
 
 Durable force-sync on autumn-harvest with Salesforce CDC capture, and `jiff` in place of the
