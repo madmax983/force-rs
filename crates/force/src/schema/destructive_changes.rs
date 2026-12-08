@@ -143,7 +143,10 @@ mod tests {
 
     #[test]
     fn an_empty_object_has_no_zombies() {
-        assert!(zombie_fields(&[usage("Empty__c", 0, 0)], 0.0).is_empty());
+        assert_eq!(
+            zombie_fields(&[usage("Empty__c", 0, 0)], 0.0),
+            Vec::<&FieldUsage>::new()
+        );
     }
 
     #[test]
