@@ -150,19 +150,35 @@ impl HttpExecutor {
         // Fail fast on an unusable token before any network call.
         Self::inject_auth_header(&mut request, token)?;
 
-        self.retry_loop(request, token, refresh_token, request_class, &ctx)
+        let next_request = || {
+            request.try_clone().ok_or_else(|| {
+                HttpError::RequestBuildError(
+                    "cannot clone request for retry: streaming bodies cannot be retried automatically"
+                        .to_string(),
+                )
+                .into()
+            })
+        };
+        self.retry_loop(next_request, token, refresh_token, request_class, &ctx)
             .await
     }
 
-    async fn retry_loop<F, Fut>(
+    /// The shared retry loop behind every `execute*` entry point.
+    ///
+    /// `next_request` yields a fresh request for each attempt
+    /// (a clone of a pre-built request, or a rebuild from a factory). Everything
+    /// else (transient retry, DPoP nonce retry, 401 refresh, 429, 503,
+    /// telemetry) lives here once, so both request sources behave identically.
+    async fn retry_loop<NR, F, Fut>(
         &self,
-        request: Request,
+        next_request: NR,
         token: &AccessToken,
         refresh_token: F,
         request_class: RequestRetryClass,
         ctx: &TelemetryContext,
     ) -> Result<Response>
     where
+        NR: Fn() -> Result<Request>,
         F: Fn() -> Fut,
         Fut: std::future::Future<Output = Result<AccessToken>>,
     {
@@ -170,16 +186,15 @@ impl HttpExecutor {
         let mut refreshed = false;
         let mut nonce_retried = false;
         let max_retries = self.max_retries_for(request_class);
+        // The current auth token, updated in place after a 401-triggered refresh.
         let mut current_token = token.clone();
 
         loop {
-            let mut req_clone = request.try_clone().ok_or_else(|| {
-                HttpError::RequestBuildError("cannot clone request for retry: streaming bodies cannot be retried automatically".to_string())
-            })?;
+            let mut request = next_request()?;
             // Re-sign per attempt: a DPoP proof is single-use.
-            Self::inject_auth_header(&mut req_clone, &current_token)?;
+            Self::inject_auth_header(&mut request, &current_token)?;
 
-            let response_result = self.execute_attempt(req_clone, retry_attempt, ctx).await;
+            let response_result = self.execute_attempt(request, retry_attempt, ctx).await;
 
             let response = match response_result {
                 Ok(resp) => resp,
@@ -279,85 +294,8 @@ impl HttpExecutor {
         let _request_span_guard = request_span.enter();
         drop(probe);
 
-        self.retry_loop_factory(make_request, token, refresh_token, request_class, &ctx)
+        self.retry_loop(make_request, token, refresh_token, request_class, &ctx)
             .await
-    }
-
-    async fn retry_loop_factory<MK, F, Fut>(
-        &self,
-        make_request: MK,
-        token: &AccessToken,
-        refresh_token: F,
-        request_class: RequestRetryClass,
-        ctx: &TelemetryContext,
-    ) -> Result<Response>
-    where
-        MK: Fn() -> Result<Request>,
-        F: Fn() -> Fut,
-        Fut: std::future::Future<Output = Result<AccessToken>>,
-    {
-        let mut retry_attempt = 0;
-        let mut refreshed = false;
-        let mut nonce_retried = false;
-        let max_retries = self.max_retries_for(request_class);
-
-        // The current auth token, updated in place after a 401-triggered refresh.
-        let mut current_token = token.clone();
-
-        loop {
-            let mut request = make_request()?;
-            Self::inject_auth_header(&mut request, &current_token)?;
-
-            let response_result = self.execute_attempt(request, retry_attempt, ctx).await;
-
-            let response = match response_result {
-                Ok(resp) => resp,
-                Err(e) if retry_attempt < max_retries && Self::is_retryable_error(&e) => {
-                    self.handle_transient_failure(retry_attempt, ctx, None)
-                        .await;
-                    retry_attempt += 1;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-
-            let status = response.status();
-            let nonce_challenge = Self::record_dpop_nonce(&current_token, &response);
-
-            if status == StatusCode::UNAUTHORIZED {
-                if nonce_challenge && !nonce_retried {
-                    nonce_retried = true;
-                    continue;
-                }
-                if !refreshed {
-                    current_token = refresh_token().await?;
-                    refreshed = true;
-                    continue;
-                }
-
-                self.record_completion(
-                    ctx,
-                    Some(StatusCode::UNAUTHORIZED.as_u16()),
-                    None,
-                    retry_attempt,
-                );
-                return Ok(response);
-            }
-
-            if status == StatusCode::TOO_MANY_REQUESTS {
-                return Err(self.handle_rate_limit(&response, retry_attempt, ctx));
-            }
-
-            if status == StatusCode::SERVICE_UNAVAILABLE && retry_attempt < max_retries {
-                self.handle_transient_failure(retry_attempt, ctx, Some(503))
-                    .await;
-                retry_attempt += 1;
-                continue;
-            }
-
-            self.record_completion(ctx, Some(status.as_u16()), None, retry_attempt);
-            return Ok(response);
-        }
     }
 
     fn inject_auth_header(request: &mut Request, token: &AccessToken) -> Result<()> {
@@ -591,7 +529,7 @@ mod tests {
     use super::*;
     use crate::auth::AccessToken;
     use crate::error::HttpError;
-    use crate::test_utils::must::Must;
+    use crate::test_utils::must::{Must, MustMsg};
     use reqwest::Method;
     use std::time::Duration;
     use wiremock::matchers::{header, method, path};
@@ -1327,5 +1265,203 @@ mod tests {
             .must();
 
         assert_eq!(response.status().as_u16(), 200);
+    }
+
+    /// Builds a request whose body is a one-shot stream, so `try_clone` fails.
+    fn streaming_request(executor: &HttpExecutor, url: &str) -> Request {
+        let chunks: Vec<std::result::Result<bytes::Bytes, std::io::Error>> =
+            vec![Ok(bytes::Bytes::from_static(b"payload"))];
+        executor
+            .client
+            .request(Method::POST, url)
+            .body(reqwest::Body::wrap_stream(futures::stream::iter(chunks)))
+            .build()
+            .must()
+    }
+
+    #[tokio::test]
+    async fn test_execute_response_rejects_unclonable_body() {
+        let mock_server = MockServer::start().await;
+        let executor = HttpExecutor::new();
+        let request = streaming_request(&executor, &format!("{}/upload", mock_server.uri()));
+        let refresh_token = || async { Ok(create_test_token()) };
+
+        let err = executor
+            .execute_response(request, &create_test_token(), refresh_token)
+            .await
+            .err()
+            .must_msg("streaming body cannot be cloned");
+
+        assert!(
+            matches!(
+                &err,
+                crate::error::ForceError::Http(HttpError::RequestBuildError(msg))
+                    if msg.contains("cannot clone request for retry")
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_factory_retries_503_with_fresh_streaming_body() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(2)
+            .expect(2)
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let executor = HttpExecutor::with_retry_policy(
+            RetryPolicy {
+                read_max_retries: 0,
+                idempotent_mutation_max_retries: 0,
+                mutation_max_retries: 2,
+            },
+            Duration::from_secs(5),
+        )
+        .with_base_backoff(Duration::from_millis(1));
+        let url = format!("{}/upload", mock_server.uri());
+        let builds = AtomicUsize::new(0);
+        let make_request = || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            Ok(streaming_request(&executor, &url))
+        };
+        let refresh_token = || async {
+            panic!("Should not be called");
+            #[allow(unreachable_code)]
+            Ok(create_test_token())
+        };
+
+        let response = executor
+            .execute_response_factory(make_request, &create_test_token(), refresh_token)
+            .await
+            .must();
+
+        assert_eq!(response.status().as_u16(), 200);
+        // One probe build plus one build per attempt.
+        assert_eq!(builds.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn test_factory_refreshes_token_on_401() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .and(header("Authorization", "Bearer expired_token"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .and(header("Authorization", "Bearer test_token"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let executor = HttpExecutor::new();
+        let url = format!("{}/upload", mock_server.uri());
+        let make_request = || Ok(streaming_request(&executor, &url));
+        let initial_token = AccessToken::new(
+            "expired_token".to_string(),
+            "https://test.salesforce.com".to_string(),
+            None,
+        );
+        let refresh_calls = AtomicUsize::new(0);
+        let refresh_token = || {
+            refresh_calls.fetch_add(1, Ordering::SeqCst);
+            async { Ok(create_test_token()) }
+        };
+
+        let response = executor
+            .execute_response_factory(make_request, &initial_token, refresh_token)
+            .await
+            .must();
+
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(refresh_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn test_factory_returns_unauthorized_after_refresh_exhausted() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/q"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(2)
+            .mount(&mock_server)
+            .await;
+
+        let executor = HttpExecutor::new();
+        let url = format!("{}/q", mock_server.uri());
+        let make_request = || Ok(executor.client.request(Method::GET, &url).build().must());
+        let refresh_token = || async { Ok(create_test_token()) };
+
+        let response = executor
+            .execute_response_factory(make_request, &create_test_token(), refresh_token)
+            .await
+            .must();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn test_factory_429_returns_rate_limit_error() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/q"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "7"))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let executor = HttpExecutor::new();
+        let url = format!("{}/q", mock_server.uri());
+        let make_request = || Ok(executor.client.request(Method::GET, &url).build().must());
+        let refresh_token = || async { Ok(create_test_token()) };
+
+        let err = executor
+            .execute_response_factory(make_request, &create_test_token(), refresh_token)
+            .await
+            .err()
+            .must_msg("429 is not retried");
+
+        assert!(
+            matches!(
+                err,
+                crate::error::ForceError::Http(HttpError::RateLimitExceeded {
+                    retry_after_seconds: 7
+                })
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_factory_build_error_propagates() {
+        let executor = HttpExecutor::new();
+        let make_request =
+            || -> Result<Request> { Err(HttpError::RequestBuildError("boom".to_string()).into()) };
+        let refresh_token = || async { Ok(create_test_token()) };
+
+        let err = executor
+            .execute_response_factory(make_request, &create_test_token(), refresh_token)
+            .await
+            .err()
+            .must_msg("factory error surfaces");
+
+        assert!(matches!(
+            err,
+            crate::error::ForceError::Http(HttpError::RequestBuildError(_))
+        ));
     }
 }
