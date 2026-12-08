@@ -116,7 +116,7 @@ impl Default for CdcConfig {
             batch_window: Duration::from_secs(5),
             start: CdcStart::Latest,
             changes_suffix: "_changes".to_owned(),
-            keepalive_checkpoint: Duration::from_secs(3600),
+            keepalive_checkpoint: Duration::from_hours(1),
         }
     }
 }

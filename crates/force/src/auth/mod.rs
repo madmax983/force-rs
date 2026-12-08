@@ -7,6 +7,7 @@
 //! - JWT Bearer (server-to-server with certificates)
 //! - SAML Bearer Assertion (exchange an IdP-signed SAML assertion)
 //! - Authorization Code + PKCE (interactive/browser-based clients)
+//! - Device Flow (headless CLIs and devices: user code + verification URL)
 //! - Username-Password (legacy, not recommended)
 //! - Refresh Token (session extension)
 //!
@@ -14,6 +15,7 @@
 //!
 //! - `jwt`: Enables JWT bearer token flow (requires `jsonwebtoken` dependency)
 //! - `saml_bearer`: Enables the SAML 2.0 bearer assertion flow (RFC 7522)
+//! - `device_flow`: Enables the OAuth 2.0 Device Flow
 //! - `auth_code`: Enables the OAuth 2.0 Authorization Code + PKCE flow
 //!   (requires `sha2` and `getrandom` dependencies)
 
@@ -23,6 +25,8 @@ pub(crate) mod authenticator;
 pub(crate) mod client_credentials;
 #[cfg(feature = "data_cloud")]
 pub(crate) mod data_cloud;
+#[cfg(feature = "device_flow")]
+pub(crate) mod device_flow;
 #[cfg(feature = "dpop")]
 pub mod dpop;
 #[cfg(feature = "jwt")]
@@ -40,6 +44,8 @@ pub use authenticator::Authenticator;
 pub use client_credentials::ClientCredentials;
 #[cfg(feature = "data_cloud")]
 pub use data_cloud::{DataCloudAuthenticator, DataCloudConfig};
+#[cfg(feature = "device_flow")]
+pub use device_flow::{DeviceAuthorization, DeviceFlow, DevicePoll};
 #[cfg(feature = "dpop")]
 pub use dpop::{Dpop, DpopKey};
 #[cfg(feature = "jwt")]
