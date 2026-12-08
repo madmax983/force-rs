@@ -225,6 +225,8 @@ use force::api::RestOperation;
 
 let describe = client.rest().describe("Account").await?;
 let fake = force::data::generate_mock_record(&describe); // fix reference fields before insert
+let profile = force::data::DataProfiler::new(&describe).profile_org(&client).await?;
+println!("{profile}"); // fill rate per field
 ```
 
 ## Pub/Sub (`force-pubsub` crate)

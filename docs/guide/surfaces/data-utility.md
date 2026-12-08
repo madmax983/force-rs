@@ -1,12 +1,13 @@
 # Data Utility
 
 Test-data helpers built on describe metadata: generate mock records, seed them into an
-org, mask PII, validate records before sending, and export query results to JSONL.
+org, mask PII, validate records before sending, profile field fill rates, and export
+query results to JSONL.
 They are free functions and structs in `force::data`, not a `client.xxx()` handler;
 each takes a `&SObjectDescribe` or a `&ForceClient`.
 
 - **Feature flag:** `data_utility` (depends on `composite`)
-- **Accessor:** `force::data::{generate_mock_record, DataSeeder, DataMasker, DataValidator, DataArchiver}`
+- **Accessor:** `force::data::{generate_mock_record, DataSeeder, DataMasker, DataValidator, DataProfiler, DataArchiver}`
 - **Status:** Preview — the API may still change before stabilization.
 
 ```toml
@@ -82,6 +83,38 @@ if let Err(errors) = validator.validate(&contact) {
     }
 }
 ```
+
+### `DataProfiler` — field fill rates and cardinality
+
+Per field: populated and null counts, fill rate (0.0 to 1.0), distinct count, and
+min/max string length. Two modes, same `ObjectProfile` result:
+
+- `profile(&records)` counts in memory. Missing keys, `null` and `""` count as null.
+- `profile_org(&client)` runs aggregate SOQL (`COUNT(field)`, 50 fields per query by
+  default), so no rows are pulled. `count_distinct(true)` adds `COUNT_DISTINCT` on
+  `groupable` fields. No string lengths in this mode, and fields that are not
+  `aggregatable` (long text areas) land in `ObjectProfile::skipped`.
+
+```rust
+let describe = client.rest().describe("Account").await?;
+let profiler = force::data::DataProfiler::new(&describe);
+
+// Org-wide, last 90 days, with distinct counts
+let profile = profiler
+    .count_distinct(true)
+    .where_clause("CreatedDate = LAST_N_DAYS:90")
+    .profile_org(&client)
+    .await?;
+
+println!("{profile}"); // table: populated, nulls, fill %, distinct, length
+for field in profile.sparse_fields(0.05) {
+    println!("{} is {:.1}% filled", field.name, field.fill_rate * 100.0);
+}
+```
+
+> **Caveat:** `where_clause` is inserted into the SOQL as is. Never build it from
+> untrusted input. An aggregate query over millions of rows can time out; narrow it with
+> `where_clause` or lower `fields_per_query`.
 
 ### `DataArchiver` — export query results to local JSONL
 

@@ -240,7 +240,7 @@ crates/force/src/
 │   ├── mod.rs             # ForceClient<Auth>
 │   └── builder.rs         # ForceClientBuilder
 ├── schema/                # Feature: schema (Iceberg/Avro/dbt/DBML/... generators + analyzers)
-├── data/                  # Data tooling (faker, masker, seeder, validator, archiver)
+├── data/                  # Data tooling (faker, masker, seeder, validator, profiler, archiver)
 └── api/
     ├── rest/              # Feature: rest (default)
     ├── bulk/              # Feature: bulk
