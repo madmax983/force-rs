@@ -1,20 +1,21 @@
 # force-lake
 
-> One-way Salesforce → S3 Tables / Apache Iceberg analytics snapshot sink
+> One-way Salesforce → S3 Tables / Apache Iceberg analytics sink: snapshots, then CDC
 
 `force-lake` snapshots Salesforce objects into Apache Iceberg tables on Amazon S3
-Tables for analytics. Data flows one way, Salesforce → lake; the lake never writes
-back.
+Tables for analytics, and (feature `cdc`) keeps them current from Change Data
+Capture events. Data flows one way, Salesforce → lake; the lake never writes back.
 
 ## Scope
 
-- **Snapshot, not CDC.** Each run takes a full snapshot of an object with the Bulk
-  API. CDC ingestion via `force-pubsub` is a planned follow-up with its own path.
-- **Append or full-partition overwrite only.** iceberg-rust has no row-level deletes
-  yet, so the sink appends data files, and overwrites whole partitions for
-  period-scoped refreshes. Row-level upsert (Athena `MERGE`) is deferred.
+- **Snapshot.** `SnapshotSink` takes a full snapshot of an object with the Bulk API.
+  It appends data files; iceberg-rust has no row-level deletes.
+- **CDC (feature `cdc`).** `CdcSink` reads the object's change events through
+  `force-pubsub`, lands each batch in a change table, and applies it to the snapshot
+  table with a `MERGE` on Athena (or any engine behind `MergeRunner`).
 
-See [ADR-030](../../docs/adr/030-force-lake-crate.md) for the full design.
+Design: [ADR-030](../../docs/adr/030-force-lake-crate.md) (snapshots) and
+[ADR-043](../../docs/adr/043-force-lake-cdc.md) (CDC).
 
 ## Pipeline
 
@@ -48,6 +49,58 @@ println!("wrote {} records in {} batch(es)", report.record_count, report.batch_c
 # }
 ```
 
+## CDC (feature `cdc`)
+
+```toml
+force-lake = { version = "0.6", features = ["cdc"] }
+```
+
+```rust,no_run
+use force_lake::cdc::{AthenaMergeRunner, CdcConfig, CdcSink, change_event_topic};
+use force_lake::{LakeConfig, S3TablesCatalog};
+use force_pubsub::{PubSubConfig, PubSubHandler};
+
+# async fn run(
+#     client: force::client::ForceClient<force::auth::ClientCredentials>,
+#     config: LakeConfig,
+# ) -> Result<(), Box<dyn std::error::Error>> {
+let catalog = S3TablesCatalog::from_config(&config).await?;
+let merger = AthenaMergeRunner::from_config(&config).await?.workgroup("lake");
+let target = merger.target().clone();
+let pubsub = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;
+let sink = CdcSink::new(client, config, CdcConfig::new(), catalog, merger, target);
+
+// Creates Account and Account_changes if missing, reads the checkpoint, and
+// merges the last batch again in case its MERGE was lost.
+let mut table = sink.open("Account").await?;
+let events = pubsub
+    .subscribe(&change_event_topic("Account"), table.resume().clone())
+    .await?;
+// Runs until the stream ends; each batch is committed, then merged.
+let report = sink.follow(&mut table, events, &pubsub, None).await?;
+println!("{} batch(es)", report.batches.len());
+# Ok(())
+# }
+```
+
+Each batch:
+
+1. Decodes the event bitmaps (`changedFields`, `nulledFields`) against the event's
+   Avro schema, so an update sets only the fields it changed, explicit nulls included.
+2. Folds events into one change per record. Gap events, compound fields (addresses,
+   names) and diffed long text are re-read from Salesforce by ID.
+3. Appends one row per record to `{Object}_changes` (`_sf_batch`, `_sf_op`,
+   `_sf_fields`, `_sf_commit_ts` plus the object's columns). The batch number and
+   replay ID go in the same Iceberg commit, as snapshot summary and table properties:
+   that is the checkpoint. Table properties survive S3 Tables compaction.
+4. Runs a `MERGE` of that batch into the snapshot table. A batch `MERGE` is
+   idempotent, so `open` re-runs the last one after a crash.
+
+Start CDC no later than the snapshot, or from `CdcStart::Earliest` within the
+72-hour window. Formula fields are not in change events; a new snapshot refreshes
+them. A `GAP_OVERFLOW` event (`overflow_events` in the batch report) means: take a new
+snapshot.
+
 ## Catalog implementations
 
 - `MockCatalog` — in-memory test double that records every call.
@@ -55,6 +108,8 @@ println!("wrote {} records in {} batch(es)", report.record_count, report.batch_c
   `iceberg-catalog-s3tables`. `ensure_table` creates the namespace and table.
   `commit_snapshot` writes the Parquet file to the table's data location with
   `FileIO`, then commits a `DataFile` entry with `fast_append` (see ADR-030).
+  `snapshot_properties` reads the `force-lake.` table properties (the CDC checkpoint),
+  or the current snapshot's summary when there are none.
 
 ## License
 

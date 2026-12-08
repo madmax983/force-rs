@@ -48,14 +48,13 @@ vertical slice in
 [`examples/postgres_to_salesforce.rs`](../../../crates/force-sync/examples/postgres_to_salesforce.rs).
 Design: [ADR-026](../../adr/026-force-sync-crate.md).
 
-## force-lake — Salesforce → Iceberg snapshot sink
+## force-lake — Salesforce → Iceberg snapshots and CDC
 
 **One-way** sink that snapshots Salesforce objects into Apache Iceberg tables on Amazon S3
 Tables. Data flows Salesforce → lake only; the lake never writes back. The pipeline is
 `describe → Iceberg schema → Arrow schema → Bulk query → RecordBatch → Parquet bytes →
 LakeCatalog::commit_snapshot`. Types map through `force::schema::generate_iceberg_schema`
-(feature `schema`). It takes **snapshots, not CDC**, and only **appends or overwrites whole
-partitions**: no row-level deletes (upsert/`MERGE` via Athena is deferred). MSRV 1.92.
+(feature `schema`). Snapshots **append**: iceberg-rust has no row-level deletes. MSRV 1.92.
 
 **Entry point:** `SnapshotSink::new(client, config, catalog)` then `snapshot_object("Account")`.
 Config via `LakeConfig::builder()`; catalog is `MockCatalog` (in-memory test double) or
@@ -75,8 +74,38 @@ let sink = SnapshotSink::new(client, config, MockCatalog::new());
 let report = sink.snapshot_object("Account").await?;
 ```
 
+**CDC (feature `cdc`):** `CdcSink` follows `/data/{Object}ChangeEvent` through
+`force-pubsub`, decodes the field bitmaps, folds each batch into one change per record
+(re-reading gap events and compound fields by ID), appends it to `{Object}_changes` with
+the replay ID as the commit's checkpoint, and applies it with an idempotent `MERGE` on
+Athena (`AthenaMergeRunner`, or any `MergeRunner`).
+
+```rust
+use force_lake::cdc::{AthenaMergeRunner, CdcConfig, CdcSink, change_event_topic};
+use force_lake::{LakeConfig, S3TablesCatalog};
+use force_pubsub::{PubSubConfig, PubSubHandler};
+
+let config = LakeConfig::builder()
+    .namespace("analytics")
+    .table_bucket_arn("arn:aws:s3tables:us-east-1:123456789012:bucket/lake")
+    .warehouse("s3://lake/warehouse")
+    .region("us-east-1")
+    .build()?;
+let catalog = S3TablesCatalog::from_config(&config).await?;
+let merger = AthenaMergeRunner::from_config(&config).await?;
+let target = merger.target().clone();
+let pubsub = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;
+let sink = CdcSink::new(client.clone(), config, CdcConfig::new(), catalog, merger, target);
+let mut table = sink.open("Account").await?;
+let events = pubsub
+    .subscribe(&change_event_topic("Account"), table.resume().clone())
+    .await?;
+sink.follow(&mut table, events, &pubsub, Some(1)).await?;
+```
+
 See [`crates/force-lake/README.md`](../../../crates/force-lake/README.md).
-Design: [ADR-030](../../adr/030-force-lake-crate.md).
+Design: [ADR-030](../../adr/030-force-lake-crate.md) (snapshots),
+[ADR-043](../../adr/043-force-lake-cdc.md) (CDC).
 
 ## force-marketingcloud — Marketing Cloud Engagement
 

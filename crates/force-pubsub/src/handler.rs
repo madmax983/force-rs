@@ -238,6 +238,25 @@ impl<A: Authenticator> PubSubHandler<A> {
             schema_json: info.schema_json,
         })
     }
+
+    /// The parsed Avro schema for `schema_id`, from the shared cache or, on a
+    /// miss, from `GetSchema` (then cached).
+    ///
+    /// Use it with [`crate::cdc::ChangeEvent::decode`] for the `schema_id` of
+    /// an [`crate::EventMessage`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `PubSubError::Transport` if `GetSchema` fails, or
+    /// `PubSubError::Avro` if the schema does not parse.
+    pub async fn event_schema(&self, schema_id: &str) -> Result<apache_avro::Schema> {
+        if let Some(schema) = self.schema_cache.get(schema_id) {
+            return Ok(schema);
+        }
+        let info = self.get_schema(schema_id).await?;
+        self.schema_cache
+            .parse_and_insert(schema_id.to_owned(), &info.schema_json)
+    }
 }
 
 impl<A: Authenticator + Send + Sync + 'static> PubSubHandler<A> {

@@ -112,7 +112,7 @@ serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 futures = "0.3"
 force-pubsub = {{ path = "{REPO}/crates/force-pubsub" }}
-force-lake = {{ path = "{REPO}/crates/force-lake" }}
+force-lake = {{ path = "{REPO}/crates/force-lake", features = ["cdc"] }}
 force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud" }}
 """
     )

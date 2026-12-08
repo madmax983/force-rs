@@ -40,6 +40,15 @@ impl MappedSchema {
         Arc::clone(&self.iceberg)
     }
 
+    /// Pairs an Iceberg schema with the Arrow schema derived from it.
+    pub(crate) fn from_iceberg(iceberg: IcebergSchema) -> Result<Self> {
+        let arrow = arrow_schema_from_iceberg(&iceberg)?;
+        Ok(Self {
+            iceberg: Arc::new(iceberg),
+            arrow,
+        })
+    }
+
     /// The Arrow schema derived from the Iceberg schema.
     #[must_use]
     pub fn arrow(&self) -> SchemaRef {
@@ -81,12 +90,7 @@ pub fn arrow_schema_from_iceberg(schema: &IcebergSchema) -> Result<SchemaRef> {
 /// Propagates errors from [`iceberg_schema_from_describe`] and
 /// [`arrow_schema_from_iceberg`].
 pub fn map_schema(describe: &SObjectDescribe) -> Result<MappedSchema> {
-    let iceberg = iceberg_schema_from_describe(describe)?;
-    let arrow = arrow_schema_from_iceberg(&iceberg)?;
-    Ok(MappedSchema {
-        iceberg: Arc::new(iceberg),
-        arrow,
-    })
+    MappedSchema::from_iceberg(iceberg_schema_from_describe(describe)?)
 }
 
 #[cfg(test)]

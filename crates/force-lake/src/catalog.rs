@@ -28,7 +28,7 @@
 //! no row-level (positional / equality) delete support here, so per-row deletes
 //! are out of scope and deletes are modelled as full-partition rewrites.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -51,6 +51,10 @@ pub struct SnapshotData {
     pub parquet: Vec<u8>,
     /// The number of records represented by [`Self::parquet`].
     pub record_count: usize,
+    /// Properties stored in the Iceberg snapshot summary of this commit. The
+    /// CDC sink keeps its checkpoint here, so the data and the checkpoint
+    /// commit together.
+    pub properties: BTreeMap<String, String>,
 }
 
 impl SnapshotData {
@@ -61,7 +65,15 @@ impl SnapshotData {
             table: table.into(),
             parquet,
             record_count,
+            properties: BTreeMap::new(),
         }
+    }
+
+    /// Adds a snapshot summary property to the commit.
+    #[must_use]
+    pub fn with_property(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.properties.insert(key.into(), value.into());
+        self
     }
 }
 
@@ -87,7 +99,23 @@ pub trait LakeCatalog: Send + Sync {
     ///
     /// Returns an error if the snapshot cannot be staged or committed.
     async fn commit_snapshot(&self, data: &SnapshotData) -> Result<()>;
+
+    /// The properties that the last [`SnapshotData::with_property`] commit
+    /// stored. `None` when the table does not exist or has no snapshot yet.
+    ///
+    /// The S3 Tables catalog also stores them as table properties, which
+    /// survive maintenance snapshots such as compaction, and reads back the
+    /// table properties whose keys start with `force-lake.`. Without any, it
+    /// falls back to the current snapshot's summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the table cannot be read.
+    async fn snapshot_properties(&self, table: &str) -> Result<Option<BTreeMap<String, String>>>;
 }
+
+/// Key prefix of the commit properties read back from table properties.
+const STORED_PROPERTY_PREFIX: &str = "force-lake.";
 
 /// Records of the calls made against a [`MockCatalog`].
 #[derive(Debug, Default, Clone)]
@@ -96,12 +124,15 @@ pub struct MockCatalogLog {
     pub ensured: Vec<String>,
     /// `(table, record_count, parquet_len)` for each `commit_snapshot` call.
     pub committed: Vec<(String, usize, usize)>,
+    /// Every committed payload, in call order.
+    pub snapshots: Vec<SnapshotData>,
 }
 
 /// In-memory [`LakeCatalog`] test double that records every interaction.
 #[derive(Debug, Default, Clone)]
 pub struct MockCatalog {
     log: Arc<Mutex<MockCatalogLog>>,
+    fail_commits: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl MockCatalog {
@@ -123,6 +154,13 @@ impl MockCatalog {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    /// Makes every later `commit_snapshot` fail (or succeed again), to test
+    /// what a caller does when a commit is lost.
+    pub fn set_fail_commits(&self, fail: bool) {
+        self.fail_commits
+            .store(fail, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 #[async_trait]
@@ -139,6 +177,9 @@ impl LakeCatalog for MockCatalog {
     }
 
     async fn commit_snapshot(&self, data: &SnapshotData) -> Result<()> {
+        if self.fail_commits.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(LakeError::config("mock catalog commit failure"));
+        }
         {
             let mut log = self
                 .log
@@ -146,8 +187,22 @@ impl LakeCatalog for MockCatalog {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             log.committed
                 .push((data.table.clone(), data.record_count, data.parquet.len()));
+            log.snapshots.push(data.clone());
         }
         Ok(())
+    }
+
+    async fn snapshot_properties(&self, table: &str) -> Result<Option<BTreeMap<String, String>>> {
+        let log = self
+            .log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(log
+            .snapshots
+            .iter()
+            .rev()
+            .find(|data| data.table == table)
+            .map(|data| data.properties.clone()))
     }
 }
 
@@ -280,10 +335,59 @@ impl LakeCatalog for S3TablesCatalog {
         // referencing the staged data file, then commits the metadata update
         // through the S3 Tables catalog. No existing data files are rewritten.
         let tx = Transaction::new(&table);
-        let action = tx.fast_append().add_data_files(vec![data_file]);
-        let tx = action.apply(tx)?;
+        let action = tx
+            .fast_append()
+            .set_snapshot_properties(
+                data.properties
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            )
+            .add_data_files(vec![data_file]);
+        let mut tx = action.apply(tx)?;
+        // Also store the properties on the table, in the same commit. A
+        // snapshot summary belongs to one commit only, and S3 Tables
+        // compaction commits snapshots without them; table properties
+        // survive maintenance.
+        if !data.properties.is_empty() {
+            let update = data
+                .properties
+                .iter()
+                .fold(tx.update_table_properties(), |update, (key, value)| {
+                    update.set(key.clone(), value.clone())
+                });
+            tx = update.apply(tx)?;
+        }
         tx.commit(self.catalog.as_ref()).await?;
         Ok(())
+    }
+
+    async fn snapshot_properties(&self, table: &str) -> Result<Option<BTreeMap<String, String>>> {
+        let ident = self.table_ident(table);
+        if !self.catalog.namespace_exists(&self.namespace).await?
+            || !self.catalog.table_exists(&ident).await?
+        {
+            return Ok(None);
+        }
+        let table = self.catalog.load_table(&ident).await?;
+        let metadata = table.metadata();
+        let stored: BTreeMap<String, String> = metadata
+            .properties()
+            .iter()
+            .filter(|(key, _)| key.starts_with(STORED_PROPERTY_PREFIX))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !stored.is_empty() {
+            return Ok(Some(stored));
+        }
+        Ok(metadata.current_snapshot().map(|snapshot| {
+            snapshot
+                .summary()
+                .additional_properties
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        }))
     }
 }
 
@@ -341,6 +445,101 @@ mod tests {
         let log = catalog.log();
         assert_eq!(log.ensured, vec!["Account".to_owned()]);
         assert_eq!(log.committed, vec![("Account".to_owned(), 2, 3)]);
+    }
+
+    /// The real commit path against iceberg-rust's in-memory catalog: create
+    /// the table, append Parquet with summary properties, read them back.
+    #[tokio::test]
+    async fn s3tables_binding_commits_and_reads_snapshot_properties() {
+        use iceberg::memory::{MEMORY_CATALOG_WAREHOUSE, MemoryCatalogBuilder};
+
+        let memory = MemoryCatalogBuilder::default()
+            .load(
+                "memory",
+                HashMap::from([(
+                    MEMORY_CATALOG_WAREHOUSE.to_owned(),
+                    "memory://warehouse".to_owned(),
+                )]),
+            )
+            .await
+            .expect("memory catalog");
+        let catalog = S3TablesCatalog::new(Arc::new(memory), "analytics").expect("binding");
+        assert_eq!(
+            catalog.snapshot_properties("Account").await.expect("read"),
+            None
+        );
+
+        let schema = schema();
+        catalog
+            .ensure_table("Account", &schema)
+            .await
+            .expect("create");
+        catalog
+            .ensure_table("Account", &schema)
+            .await
+            .expect("idempotent");
+        assert_eq!(
+            catalog.snapshot_properties("Account").await.expect("read"),
+            None,
+            "no snapshot yet"
+        );
+
+        let arrow = crate::schema_map::arrow_schema_from_iceberg(&schema).expect("arrow");
+        let batch = crate::record_batch::build_record_batch(&arrow, &[json!({"Id": "001A"})])
+            .expect("batch");
+        let parquet = crate::parquet_writer::write_parquet(&arrow, &[batch]).expect("parquet");
+        let data = SnapshotData::new("Account", parquet, 1)
+            .with_property("force-lake.cdc.batch", "3")
+            .with_property("force-lake.cdc.replay-id", "00ff");
+        catalog.commit_snapshot(&data).await.expect("commit");
+
+        let props = catalog
+            .snapshot_properties("Account")
+            .await
+            .expect("read")
+            .expect("snapshot");
+        assert_eq!(
+            props.get("force-lake.cdc.batch").map(String::as_str),
+            Some("3")
+        );
+        assert_eq!(
+            props.get("force-lake.cdc.replay-id").map(String::as_str),
+            Some("00ff")
+        );
+    }
+
+    #[tokio::test]
+    async fn mock_reads_the_latest_properties_and_can_fail_commits() {
+        let catalog = MockCatalog::new();
+        assert_eq!(catalog.snapshot_properties("T").await.expect("read"), None);
+        catalog
+            .commit_snapshot(&SnapshotData::new("T", vec![], 0).with_property("k", "1"))
+            .await
+            .expect("commit");
+        catalog
+            .commit_snapshot(&SnapshotData::new("U", vec![], 0).with_property("k", "x"))
+            .await
+            .expect("commit");
+        catalog
+            .commit_snapshot(&SnapshotData::new("T", vec![], 0).with_property("k", "2"))
+            .await
+            .expect("commit");
+        let props = catalog
+            .snapshot_properties("T")
+            .await
+            .expect("read")
+            .expect("some");
+        assert_eq!(props["k"], "2");
+
+        catalog.set_fail_commits(true);
+        assert!(
+            catalog
+                .commit_snapshot(&SnapshotData::new("T", vec![], 0))
+                .await
+                .is_err()
+        );
+        catalog.set_fail_commits(false);
+        assert_eq!(catalog.log().snapshots.len(), 3);
     }
 
     #[test]

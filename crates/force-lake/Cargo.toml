@@ -32,12 +32,25 @@ arrow-array = "57"
 arrow-schema = "57"
 parquet = "57"
 bytes.workspace = true
+# CDC ingestion (feature `cdc`): Pub/Sub change events and the Athena MERGE runner.
+force-pubsub = { path = "../force-pubsub", version = "0.6.0", optional = true }
+aws-config = { version = "1", optional = true, default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client", "credentials-process", "sso"] }
+aws-sdk-athena = { version = "1", optional = true, default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+
+[features]
+default = []
+## Change Data Capture ingestion through force-pubsub, landed in a change
+## table and merged into the snapshot table with Athena `MERGE`.
+cdc = ["dep:force-pubsub", "dep:aws-config", "dep:aws-sdk-athena"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 force = { path = "../force", version = "0.6.0", features = ["rest", "bulk", "schema"] }
 bytes.workspace = true
 criterion = { workspace = true }
+wiremock = { workspace = true }
+async-trait = { workspace = true }
+secrecy = { workspace = true }
 
 [[bench]]
 name = "record_batch_bench"

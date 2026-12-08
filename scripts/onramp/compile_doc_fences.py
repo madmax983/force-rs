@@ -52,7 +52,12 @@ PAGES: dict[str, dict[int, str]] = {
     },
     "crates/force-lake/README.md": {},
     "crates/force-marketingcloud/README.md": {},
-    "crates/force-pubsub/README.md": {},
+    "crates/force-pubsub/README.md": {
+        2: "let handler = force_pubsub::PubSubHandler::connect(client.session(), "
+        "force_pubsub::PubSubConfig::default()).await?; "
+        "let event: force_pubsub::PubSubEvent<serde_json::Value> = "
+        "force_pubsub::PubSubEvent::KeepAlive { latest_replay_id: None };",
+    },
     "crates/force-sync/README.md": {
         0: "let engine: force_sync::SyncEngine<force::auth::ClientCredentials> = todo!(); "
         'let harvest_url = "postgres://localhost/harvest";',
@@ -178,7 +183,7 @@ edition = "2024"
 [dependencies]
 force = {{ path = "{REPO}/crates/force", features = ["all"] }}
 force-pubsub = {{ path = "{REPO}/crates/force-pubsub" }}
-force-lake = {{ path = "{REPO}/crates/force-lake" }}
+force-lake = {{ path = "{REPO}/crates/force-lake", features = ["cdc"] }}
 force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud" }}
 force-sync = {{ path = "{REPO}/crates/force-sync", features = ["durable"] }}
 rustls = {{ version = "0.23", default-features = false, features = ["ring"] }}

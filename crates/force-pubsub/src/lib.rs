@@ -11,6 +11,7 @@
 // through every From impl and call site.
 #![allow(clippy::result_large_err)]
 
+pub mod cdc;
 pub(crate) mod codec;
 pub(crate) mod config;
 pub(crate) mod error;
@@ -44,5 +45,7 @@ pub mod proto {
         tonic::include_proto!("eventbus.v1");
     }
 }
+/// The Avro crate this crate decodes with, for [`apache_avro::Schema`].
+pub use apache_avro;
 pub use codec::decode_avro_typed;
 pub use codec::encode_avro;

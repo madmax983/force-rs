@@ -52,6 +52,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [040](040-saml-bearer-flow.md) | SAML bearer assertion flow | Accepted | 2026-12-06 |
 | [041](041-metadata-api-design.md) | Metadata API Design | Accepted | 2026-12-06 |
 | [042](042-dpop-support.md) | DPoP (RFC 9449) proof-of-possession support | Accepted | 2026-12-06 |
+| [043](043-force-lake-cdc.md) | force-lake CDC ingestion with a change table and Athena MERGE | Accepted | 2026-12-07 |
 
 ## Relationships Between ADRs
 

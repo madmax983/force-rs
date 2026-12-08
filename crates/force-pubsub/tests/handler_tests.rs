@@ -88,6 +88,28 @@ async fn test_get_schema_returns_info() {
 }
 
 #[tokio::test]
+async fn test_event_schema_fetches_once_then_reads_the_cache() {
+    let url = start_mock_server(MockPubSubService::default()).await;
+    let (handler, _userinfo) = make_handler(url).await;
+
+    assert!(handler.schema_cache.get("schema-test-001").is_none());
+    let schema = handler.event_schema("schema-test-001").await.unwrap();
+    assert!(matches!(
+        schema,
+        force_pubsub::apache_avro::Schema::Record(_)
+    ));
+    assert!(handler.schema_cache.get("schema-test-001").is_some());
+    // A second call is served from the cache.
+    handler.event_schema("schema-test-001").await.unwrap();
+
+    let err = handler
+        .event_schema("nonexistent-schema")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PubSubError::Transport(_)));
+}
+
+#[tokio::test]
 async fn test_get_schema_not_found_returns_error() {
     let url = start_mock_server(MockPubSubService::default()).await;
     let (handler, _userinfo) = make_handler(url).await;
