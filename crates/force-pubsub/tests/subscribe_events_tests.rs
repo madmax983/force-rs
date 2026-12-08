@@ -377,3 +377,58 @@ async fn test_subscribe_exhausts_retries_returns_error() {
         "expected PubSubError::ReconnectFailed to be yielded"
     );
 }
+
+/// Backoff delays must use the zero-indexed attempt (`reconnect_count - 1`),
+/// so the total wait is bounded on both sides. Delays are 50 + 150 + 450 =
+/// 650 ms; an off-by-one (`+ 1` or `/ 1` in `handle_reconnect`) waits
+/// 150 + 450 + 1350 = 1950 ms. The 1500 ms ceiling leaves 850 ms of slack for
+/// slow CI while still catching that mutant.
+#[tokio::test]
+async fn test_subscribe_backoff_total_is_bounded_on_both_sides() {
+    let url = start_always_error_server(AlwaysErrorService::default()).await;
+    let (handler, _userinfo) = make_handler(
+        url,
+        ReconnectPolicy::Auto {
+            max_retries: 3,
+            backoff: BackoffConfig {
+                initial_delay: Duration::from_millis(50),
+                max_delay: Duration::from_secs(10),
+                multiplier: 3.0,
+            },
+        },
+    )
+    .await;
+
+    let mut stream = handler
+        .subscribe("/event/Test__e", ReplayPreset::Latest)
+        .await
+        .unwrap();
+    let start_time = Instant::now();
+
+    let mut attempts_seen = Vec::new();
+    let final_attempts = loop {
+        match tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
+            Ok(Some(Ok(PubSubEvent::Reconnected { attempt, .. }))) => attempts_seen.push(attempt),
+            Ok(Some(Err(PubSubError::ReconnectFailed { attempts, .. }))) => break attempts,
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("stream ended without ReconnectFailed"),
+            Err(e) => panic!("stream timed out: {e}"),
+        }
+        assert!(
+            attempts_seen.len() <= 3,
+            "too many reconnects: {attempts_seen:?}"
+        );
+    };
+    let elapsed = start_time.elapsed();
+
+    assert_eq!(attempts_seen, [1, 2, 3], "attempts are numbered from 1");
+    assert_eq!(final_attempts, 4, "max_retries 3 fails on the 4th attempt");
+    assert!(
+        elapsed >= Duration::from_millis(650),
+        "backoff too short: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "backoff too long (off-by-one attempt index?): {elapsed:?}"
+    );
+}

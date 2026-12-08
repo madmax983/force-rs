@@ -102,9 +102,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_generate_mock_data() {
-        let describe = SObjectDescribe {
+    fn describe_with(fields: Vec<FieldDescribe>) -> SObjectDescribe {
+        SObjectDescribe {
             activateable: false,
             createable: true,
             custom: false,
@@ -131,13 +130,18 @@ mod tests {
             urls: std::collections::HashMap::new(),
             child_relationships: vec![],
             record_type_infos: vec![],
-            fields: vec![
-                mock_field("Id", FieldType::Id, false),
-                mock_field("Name", FieldType::String, true),
-                mock_field("IsActive", FieldType::Boolean, true),
-                mock_field("NumberOfEmployees", FieldType::Int, true),
-            ],
-        };
+            fields,
+        }
+    }
+
+    #[test]
+    fn test_generate_mock_data() {
+        let describe = describe_with(vec![
+            mock_field("Id", FieldType::Id, false),
+            mock_field("Name", FieldType::String, true),
+            mock_field("IsActive", FieldType::Boolean, true),
+            mock_field("NumberOfEmployees", FieldType::Int, true),
+        ]);
 
         let result = generate_mock_data(&describe);
 
@@ -170,5 +174,45 @@ mod tests {
                 .unwrap_or_else(|| panic!("Expected Int")),
             42
         );
+    }
+
+    /// Every `FieldType` arm, plus the fallback to null.
+    #[test]
+    fn test_generate_mock_data_covers_every_type_branch() {
+        let describe = describe_with(vec![
+            mock_field("Description", FieldType::Textarea, true),
+            mock_field("Email", FieldType::Email, true),
+            mock_field("Phone", FieldType::Phone, true),
+            mock_field("Website", FieldType::Url, true),
+            mock_field("Score__c", FieldType::Double, true),
+            mock_field("AnnualRevenue", FieldType::Currency, true),
+            mock_field("Probability", FieldType::Percent, true),
+            mock_field("CloseDate", FieldType::Date, true),
+            mock_field("LastSeen__c", FieldType::Datetime, true),
+            mock_field("OwnerId", FieldType::Reference, true),
+            mock_field("Body", FieldType::Base64, true),
+            mock_field("Rating", FieldType::Picklist, true),
+            mock_field("CreatedDate", FieldType::Datetime, false),
+        ]);
+
+        let result = generate_mock_data(&describe);
+        let Some(obj) = result.as_object() else {
+            panic!("Expected JSON Object, got {result}");
+        };
+
+        for name in ["Description", "Email", "Phone", "Website"] {
+            assert_eq!(obj[name], Value::from("mock_string"), "{name}");
+        }
+        for name in ["Score__c", "AnnualRevenue", "Probability"] {
+            assert_eq!(obj[name].as_f64(), Some(42.0), "{name}");
+            assert!(obj[name].is_f64(), "{name} should be a float, not an int");
+        }
+        assert_eq!(obj["CloseDate"], Value::from("2023-01-01"));
+        assert_eq!(obj["LastSeen__c"], Value::from("2023-01-01T00:00:00Z"));
+        assert_eq!(obj["OwnerId"], Value::from("001000000000000AAA"));
+        assert_eq!(obj["Body"], Value::Null);
+        assert_eq!(obj["Rating"], Value::Null);
+        assert!(!obj.contains_key("CreatedDate"), "non-createable field");
+        assert_eq!(obj.len(), 12);
     }
 }

@@ -79,4 +79,27 @@ mod tests {
 
         assert!(err.to_string().contains("tenant"));
     }
+
+    #[test]
+    fn sync_key_rejects_each_empty_part_by_name() {
+        for (parts, expected) in [
+            (("t", "", "abc"), "object_name"),
+            (("t", "Account", ""), "external_id"),
+        ] {
+            let Err(err) = SyncKey::new(parts.0, parts.1, parts.2) else {
+                panic!("{expected} should be required");
+            };
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[test]
+    fn sync_key_accessors_return_each_part() {
+        let Ok(key) = SyncKey::new("tenant-1", "Account", "EXT-42") else {
+            panic!("valid parts");
+        };
+        assert_eq!(key.tenant(), "tenant-1");
+        assert_eq!(key.object_name(), "Account");
+        assert_eq!(key.external_id(), "EXT-42");
+    }
 }

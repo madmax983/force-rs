@@ -270,3 +270,6 @@ mod tests;
 
 #[cfg(test)]
 mod followup_tests;
+
+#[cfg(test)]
+mod types_tests;

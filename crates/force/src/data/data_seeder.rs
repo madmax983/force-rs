@@ -141,12 +141,8 @@ mod tests {
         builder().authenticate(auth).build().await.must()
     }
 
-    #[tokio::test]
-    async fn test_data_seeder_success() {
-        let mock_server = create_mock_server().await;
-        let client = create_test_client(&mock_server).await;
-
-        let describe_json = serde_json::from_str::<serde_json::Value>(r#"{
+    fn account_describe() -> serde_json::Value {
+        serde_json::from_str::<serde_json::Value>(r#"{
             "name": "Account",
             "label": "Account",
             "custom": false,
@@ -173,7 +169,15 @@ mod tests {
                     "referenceTo": []
                 }
             ]
-        }"#).must();
+        }"#).must()
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_success() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+
+        let describe_json = account_describe();
 
         Mock::given(method("GET"))
             .and(path("/services/data/v68.0/sobjects/Account/describe"))
@@ -198,5 +202,135 @@ mod tests {
         let success_count = seeder.seed("Account", 2).await.must();
 
         assert_eq!(success_count, 2);
+    }
+
+    async fn mount_describe(mock_server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/sobjects/Account/describe"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(account_describe()))
+            .mount(mock_server)
+            .await;
+    }
+
+    fn batch_response(status_codes: &[u16]) -> serde_json::Value {
+        let results: Vec<_> = status_codes
+            .iter()
+            .map(|code| json!({ "statusCode": code, "result": null }))
+            .collect();
+        json!({ "hasErrors": status_codes.iter().any(|c| *c >= 300), "results": results })
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_zero_count_sends_nothing() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&mock_server)
+            .await;
+
+        assert_eq!(DataSeeder::new(&client).seed("Account", 0).await.must(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_counts_only_2xx_results() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+        mount_describe(&mock_server).await;
+        Mock::given(method("POST"))
+            .and(path("/services/data/v68.0/composite/batch"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(batch_response(&[199, 200, 201, 299, 300, 400])),
+            )
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let seeded = DataSeeder::new(&client).seed("Account", 6).await.must();
+        assert_eq!(seeded, 3, "200, 201 and 299 count; 199, 300 and 400 do not");
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_halt_on_error_returns_error() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+        mount_describe(&mock_server).await;
+        Mock::given(method("POST"))
+            .and(path("/services/data/v68.0/composite/batch"))
+            .and(wiremock::matchers::body_partial_json(
+                json!({ "haltOnError": true }),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(batch_response(&[201, 400])))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let result = DataSeeder::new(&client)
+            .halt_on_error(true)
+            .seed("Account", 2)
+            .await;
+        assert!(
+            matches!(&result, Err(crate::error::ForceError::InvalidInput(msg)) if msg == "Seed operation failed"),
+            "got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_splits_into_full_batches() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+        mount_describe(&mock_server).await;
+        // 26 records: one full batch of 25, then a batch of 1.
+        Mock::given(method("POST"))
+            .and(path("/services/data/v68.0/composite/batch"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(batch_response(&[201])))
+            .expect(2)
+            .mount(&mock_server)
+            .await;
+
+        let seeded = DataSeeder::new(&client).seed("Account", 26).await.must();
+        assert_eq!(
+            seeded, 2,
+            "one success per batch response, summed across batches"
+        );
+
+        let requests = mock_server.received_requests().await.unwrap_or_default();
+        let sizes: Vec<usize> = requests
+            .iter()
+            .filter(|r| r.method.as_str() == "POST")
+            .map(|r| {
+                serde_json::from_slice::<serde_json::Value>(&r.body).must()["batchRequests"]
+                    .as_array()
+                    .map_or(0, Vec::len)
+            })
+            .collect();
+        assert_eq!(sizes, [25, 1]);
+    }
+
+    #[tokio::test]
+    async fn test_data_seeder_describe_failure_propagates() {
+        let mock_server = create_mock_server().await;
+        let client = create_test_client(&mock_server).await;
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/sobjects/Account/describe"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!([{
+                "errorCode": "NOT_FOUND",
+                "message": "The requested resource does not exist"
+            }])))
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&mock_server)
+            .await;
+
+        let result = DataSeeder::new(&client).seed("Account", 3).await;
+        let Err(err) = result else {
+            panic!("expected describe error");
+        };
+        assert!(err.to_string().contains("NOT_FOUND"), "{err}");
     }
 }

@@ -364,6 +364,65 @@ mod tests {
             panic!("Expected StatusError");
         }
     }
+    #[test]
+    fn test_parse_api_error_joins_multiple_fields_with_commas() {
+        let body = r#"[{"errorCode":"REQUIRED_FIELD_MISSING","message":"Required fields are missing","fields":["Name","Industry","Phone"]}]"#;
+        let HttpError::StatusError {
+            status_code,
+            message,
+        } = parse_api_error(400, body)
+        else {
+            panic!("Expected StatusError");
+        };
+        assert_eq!(status_code, 400);
+        assert_eq!(
+            message,
+            "[REQUIRED_FIELD_MISSING] Required fields are missing (fields: Name, Industry, Phone)"
+        );
+    }
+
+    #[test]
+    fn test_parse_api_error_without_fields_omits_suffix() {
+        let body = r#"[{"errorCode":"NOT_FOUND","message":"The requested resource does not exist","fields":[]}]"#;
+        let HttpError::StatusError { message, .. } = parse_api_error(404, body) else {
+            panic!("Expected StatusError");
+        };
+        assert_eq!(message, "[NOT_FOUND] The requested resource does not exist");
+    }
+
+    #[test]
+    fn test_parse_api_error_uses_only_first_error() {
+        let body =
+            r#"[{"errorCode":"FIRST","message":"one"},{"errorCode":"SECOND","message":"two"}]"#;
+        let HttpError::StatusError { message, .. } = parse_api_error(400, body) else {
+            panic!("Expected StatusError");
+        };
+        assert_eq!(message, "[FIRST] one");
+    }
+
+    #[test]
+    fn test_parse_api_error_empty_array_falls_back_to_body() {
+        let HttpError::StatusError {
+            status_code,
+            message,
+        } = parse_api_error(502, "[]")
+        else {
+            panic!("Expected StatusError");
+        };
+        assert_eq!(status_code, 502);
+        assert_eq!(message, "[]");
+    }
+
+    #[test]
+    fn test_parse_api_error_array_without_message_falls_back_to_body() {
+        // `message` is required, so an entry without it is not a Salesforce error.
+        let body = r#"[{"errorCode":"X"}]"#;
+        let HttpError::StatusError { message, .. } = parse_api_error(400, body) else {
+            panic!("Expected StatusError");
+        };
+        assert_eq!(message, body);
+    }
+
     // ── HTTP 410: retired API version ────────────────────────────────
 
     #[test]
@@ -615,6 +674,50 @@ mod integration_tests {
         } else {
             panic!("Expected PayloadTooLarge error, got: {:?}", result);
         }
+    }
+
+    /// A body of exactly `limit_bytes` is accepted; one more byte is not.
+    /// Kills `>`/`>=` mutants on the remaining-capacity check.
+    #[tokio::test]
+    async fn test_read_capped_body_bytes_exact_limit_boundary() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/exact"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("A".repeat(4096)))
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/over"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("A".repeat(4097)))
+            .mount(&mock_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/empty"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&mock_server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let get = |p: &str| client.get(format!("{}{p}", mock_server.uri())).send();
+
+        let exact = read_capped_body_bytes(get("/exact").await.must(), 4096).await;
+        assert_eq!(exact.must().len(), 4096);
+
+        let over = read_capped_body_bytes(get("/over").await.must(), 4096).await;
+        assert!(
+            matches!(over, Err(HttpError::PayloadTooLarge { limit_bytes: 4096 })),
+            "expected PayloadTooLarge, got {over:?}"
+        );
+
+        let empty = read_capped_body_bytes(get("/empty").await.must(), 4096).await;
+        assert_eq!(empty.must(), Vec::<u8>::new());
+
+        // A zero limit accepts only an empty body.
+        let zero = read_capped_body_bytes(get("/exact").await.must(), 0).await;
+        assert!(matches!(
+            zero,
+            Err(HttpError::PayloadTooLarge { limit_bytes: 0 })
+        ));
     }
 
     #[tokio::test]

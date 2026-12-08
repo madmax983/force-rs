@@ -334,4 +334,53 @@ mod tests {
             "Name": "Acme"
         })));
     }
+
+    #[test]
+    fn source_system_as_db_value() {
+        assert_eq!(SourceSystem::Salesforce.as_db_value(), "salesforce");
+        assert_eq!(SourceSystem::Postgres.as_db_value(), "postgres");
+    }
+
+    #[test]
+    fn change_operation_as_db_value() {
+        assert_eq!(ChangeOperation::Upsert.as_db_value(), "upsert");
+        assert_eq!(ChangeOperation::Delete.as_db_value(), "delete");
+    }
+
+    #[test]
+    fn source_cursor_as_db_value() {
+        let cases = [
+            (
+                SourceCursor::SalesforceReplayId(42),
+                "salesforce-replay-id:42",
+            ),
+            (
+                SourceCursor::SalesforceReplayId(-1),
+                "salesforce-replay-id:-1",
+            ),
+            (
+                SourceCursor::SalesforceReplayId(i64::MIN),
+                "salesforce-replay-id:-9223372036854775808",
+            ),
+            (
+                SourceCursor::SalesforceReplayRecord {
+                    replay_id: 7,
+                    record_id: "001A".into(),
+                },
+                "salesforce-replay-record:7:001A",
+            ),
+            (
+                SourceCursor::PostgresLsn("0/16B3748".into()),
+                "postgres-lsn:0/16B3748",
+            ),
+            (SourceCursor::PostgresLsn(String::new()), "postgres-lsn:"),
+            (
+                SourceCursor::Snapshot("2026-12-08T00:00:00Z".into()),
+                "snapshot:2026-12-08T00:00:00Z",
+            ),
+        ];
+        for (cursor, expected) in cases {
+            assert_eq!(cursor.as_db_value(), expected, "{cursor:?}");
+        }
+    }
 }
