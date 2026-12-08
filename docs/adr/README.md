@@ -58,6 +58,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [046](046-bulk-pk-chunking.md) | Bulk PK chunking relies on Bulk API 2.0, with a blocker check | Accepted | 2026-12-07 |
 | [047](047-streaming-api-cometd.md) | Streaming API over CometD long polling | Accepted | 2026-12-07 |
 | [048](048-marketing-cloud-soap.md) | Marketing Cloud SOAP API in force-marketingcloud | Accepted | 2026-12-07 |
+| [050](050-sobject-tree-api.md) | sObject Tree API in the `composite` feature | Accepted | 2026-12-08 |
 
 ## Relationships Between ADRs
 

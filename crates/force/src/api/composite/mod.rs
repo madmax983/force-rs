@@ -13,6 +13,7 @@ pub(crate) mod graph;
 pub(crate) mod query_batch;
 #[cfg(feature = "composite")]
 pub(crate) mod soql_mass_op;
+pub(crate) mod tree;
 
 pub use batch::{BatchRequest, BatchResponse, BatchSubResponse};
 #[cfg(feature = "composite_graph")]
@@ -24,6 +25,10 @@ pub use graph::{
 pub use query_batch::{BatchOp, BatchStats, QueryBatch};
 #[cfg(feature = "composite")]
 pub use soql_mass_op::SoqlMassOp;
+pub use tree::{
+    MAX_TREE_DEPTH, MAX_TREE_RECORDS, MAX_TREE_TYPES, SObjectTree, TreeRequest, TreeResponse,
+    TreeResult,
+};
 
 use crate::auth::Authenticator;
 use crate::session::Session;
@@ -76,6 +81,35 @@ impl<A: Authenticator> CompositeHandler<A> {
     #[must_use]
     pub fn batch(&self) -> batch::BatchRequest<A> {
         batch::BatchRequest::new(self.clone())
+    }
+
+    /// Creates an sObject Tree request that inserts `sobject` root records
+    /// with nested children in one atomic call (`composite/tree/{sobject}`).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use force::api::composite::SObjectTree;
+    ///
+    /// let ids = client
+    ///     .composite()
+    ///     .tree("Account")
+    ///     .record(
+    ///         SObjectTree::new("Account", "acct1")
+    ///             .field("Name", "Acme")
+    ///             .child("Contacts", SObjectTree::new("Contact", "c1").field("LastName", "Doe")),
+    ///     )
+    ///     .execute()
+    ///     .await?
+    ///     .into_ids()?;
+    /// println!("contact id: {}", ids["c1"]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn tree(&self, sobject: impl Into<String>) -> tree::TreeRequest<A> {
+        tree::TreeRequest::new(self.clone(), sobject.into())
     }
 
     /// Creates a new graph request.

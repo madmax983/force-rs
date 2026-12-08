@@ -94,7 +94,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `files` - Files/ContentVersion helpers (depends on `rest`)
 - `tooling` - Tooling API (independent of `rest`)
 - `bulk` - Bulk API 2.0
-- `composite` - Composite API
+- `composite` - Composite API (batch, sObject Tree nested inserts, query batch, SOQL mass ops)
 - `composite_graph` - Composite Graph API (depends on `composite`)
 - `data_utility` - Data utility helpers (depends on `composite`)
 - `schema` - Iceberg schema generation (`generate_iceberg_schema`, depends on `rest`)
@@ -161,6 +161,7 @@ let job = client.bulk().query("SELECT Id FROM Contact").await?;
 
 // Composite API operations (feature: composite)
 let result = client.composite().request(composite_req).await?;
+let ids = client.composite().tree("Account").record(account_tree).execute().await?.into_ids()?;
 
 // Apex REST operations (feature: apex_rest) - custom Apex REST endpoints
 let data: Value = client.apex_rest().post("MyNamespace/MyEndpoint", &body).await?;
@@ -692,6 +693,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-046](docs/adr/046-bulk-pk-chunking.md) - Bulk PK chunking relies on Bulk API 2.0, with a blocker check
 - [ADR-047](docs/adr/047-streaming-api-cometd.md) - Streaming API over CometD long polling
 - [ADR-048](docs/adr/048-marketing-cloud-soap.md) - Marketing Cloud SOAP API in force-marketingcloud
+- [ADR-050](docs/adr/050-sobject-tree-api.md) - sObject Tree API in the `composite` feature
 
 ## Contributing
 

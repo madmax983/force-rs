@@ -1,8 +1,8 @@
 # Composite API
 
 Several REST operations in one round-trip over `/services/data/vXX.0/composite/`.
-`batch` runs up to 25 independent subrequests; the graph API runs up to 500 dependent
-nodes with rollback.
+`batch` runs up to 25 independent subrequests; `tree` inserts up to 200 nested parent and
+child records atomically; the graph API runs up to 500 dependent nodes with rollback.
 
 - **Feature flag:** `composite` (graph is behind `composite_graph`)
 - **Accessor:** `client.composite()` → `CompositeHandler`
@@ -33,6 +33,39 @@ for sub in &response.results {
 
 Builder also offers `.halt_on_error(bool)`, `.query(SoqlQueryBuilder)`,
 `.add_request(...)`, and `.len()` / `.is_empty()` / `.is_full()` (25-subrequest cap).
+
+## sObject Tree
+
+`tree(sobject)` inserts root records of that type with nested children through child
+relationships, in one atomic call to `composite/tree/{sobject}`. Every record has a
+reference id; the response maps each one to its new id.
+
+```rust
+use force::api::composite::SObjectTree;
+
+let account = SObjectTree::new("Account", "acct1")
+    .field("Name", "Acme")
+    .children("Contacts", [
+        SObjectTree::new("Contact", "c1").field("LastName", "Doe"),
+        SObjectTree::new("Contact", "c2").field("LastName", "Roe"),
+    ]);
+
+let response = client.composite().tree("Account").record(account).execute().await?;
+if response.has_errors {
+    // Nothing was inserted. Each error names its record.
+    for (reference_id, error) in response.errors() {
+        eprintln!("{reference_id}: {error}");
+    }
+} else {
+    println!("contact: {}", response.id("c1").unwrap());
+}
+// Or fail with the first record error: response.into_ids()? -> HashMap<String, SalesforceId>
+```
+
+Limits are checked before sending (`validate()`), so a bad tree costs no API call:
+200 records in total, 5 levels deep, 5 sObject types, roots of the request's type, and
+unique reference ids of letters, digits and underscores. `fields(&impl Serialize)` sets
+fields from a struct. Design: [ADR-050](../../adr/050-sobject-tree-api.md).
 
 ## Graph & mass ops
 
