@@ -74,7 +74,8 @@ fn apex_type(ft: &FieldType) -> &'static str {
         FieldType::Datetime => "Datetime",
         FieldType::Time => "Time",
         FieldType::Base64 => "Blob",
-        FieldType::Address | FieldType::Location => "Object",
+        // AnyType: history OldValue/NewValue hold strings, numbers or booleans.
+        FieldType::Address | FieldType::Location | FieldType::AnyType => "Object",
         _ => "String",
     }
 }
@@ -279,6 +280,17 @@ public class Invoice_cDto {
 }
 ";
         assert_eq!(generate_apex_class(&d), expected);
+    }
+
+    #[test]
+    fn any_type_stays_an_object() {
+        let d = describe(
+            "AccountHistory",
+            vec![field("NewValue", FieldType::AnyType)],
+        );
+        let apex = generate_apex_class(&d);
+        assert!(apex.contains("    public Object NewValue;"));
+        assert!(apex.contains("dto.NewValue = (Object) values.get('NewValue');"));
     }
 
     #[test]

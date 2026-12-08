@@ -31,8 +31,8 @@ pub fn write_go_struct(out: &mut String, describe: &SObjectDescribe) {
     for field in fields {
         let ident = unique(&go_identifier(&field.name), &mut used);
         let base = go_type(&field.type_);
-        // Maps are already nil-able; a pointer to one adds nothing.
-        let (ty, omit) = if field.nillable && !base.starts_with("map") {
+        // Maps and `any` are already nil-able; a pointer adds nothing.
+        let (ty, omit) = if field.nillable && !base.starts_with("map") && base != "any" {
             (format!("*{base}"), ",omitempty")
         } else if field.nillable {
             (base.to_string(), ",omitempty")
@@ -50,6 +50,8 @@ fn go_type(ft: &FieldType) -> &'static str {
         FieldType::Int => "int64",
         FieldType::Double | FieldType::Currency | FieldType::Percent => "float64",
         FieldType::Address | FieldType::Location => "map[string]any",
+        // History OldValue/NewValue: string, number or boolean depending on the field.
+        FieldType::AnyType => "any",
         _ => "string",
     }
 }
@@ -130,5 +132,14 @@ type OrderLineC struct {\n\
         let go = generate_go_struct(&d);
         assert!(go.contains("\tFooC *string `json:\"Foo__c,omitempty\"`"));
         assert!(go.contains("\tFooC2 *string `json:\"Foo_c,omitempty\"`"));
+    }
+
+    #[test]
+    fn any_type_maps_to_go_any() {
+        let d = describe(
+            "AccountHistory",
+            vec![field("NewValue", FieldType::AnyType)],
+        );
+        assert!(generate_go_struct(&d).contains("\tNewValue any `json:\"NewValue,omitempty\"`"));
     }
 }
