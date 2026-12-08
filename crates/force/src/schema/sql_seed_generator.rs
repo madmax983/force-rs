@@ -1,9 +1,10 @@
 //! SQL `INSERT` seed data, matching the tables from
 //! [`generate_ddl`](crate::schema::generate_ddl).
 //!
-//! Feed it query results (`serde_json::Value` records) or
-//! [`generate_mock_data`](crate::schema::generate_mock_data) output to fill a
-//! local mirror of an object.
+//! Feed it query results (`serde_json::Value` records) to fill a local mirror
+//! of an object. [`generate_mock_data`](crate::schema::generate_mock_data)
+//! output works too, but it has no `Id` (not createable) while `generate_ddl`
+//! makes `Id` the primary key: set an `Id` on each mock row first.
 
 use crate::types::describe::SObjectDescribe;
 use serde_json::Value;
@@ -108,10 +109,16 @@ INSERT INTO Account (Id, BillingAddress, Employees__c, IsActive__c, Name) VALUES
 
     #[test]
     fn seeds_from_mock_data() {
-        let sql = generate_sql_inserts(&account(), &[generate_mock_data(&account())]);
+        let mut row = generate_mock_data(&account());
+        assert!(
+            row.get("Id").is_none(),
+            "mock data leaves out the primary key"
+        );
+        row["Id"] = json!("001000000000001AAA");
+        let sql = generate_sql_inserts(&account(), &[row]);
         assert_eq!(
             sql,
-            "INSERT INTO Account (BillingAddress, Employees__c, IsActive__c, Name) VALUES (NULL, 42, TRUE, 'mock_string');\n"
+            "INSERT INTO Account (Id, BillingAddress, Employees__c, IsActive__c, Name) VALUES ('001000000000001AAA', NULL, 42, TRUE, 'mock_string');\n"
         );
     }
 
