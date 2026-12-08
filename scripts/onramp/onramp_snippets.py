@@ -120,6 +120,9 @@ FRAGMENT_PREAMBLES: dict[str, str] = {
         let client_id = "stub-client-id";
     """,
     "saml_bearer": "",
+    "device_flow": """
+        let client_id = "stub-client-id";
+    """,
     "auth_code_stages": """
         // Owned `String`s, not `&str`: the fragment borrows these
         // (`&login_url`, `&client_id`, `&redirect_uri`) for the authorize
