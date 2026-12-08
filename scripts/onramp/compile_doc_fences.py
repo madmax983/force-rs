@@ -184,7 +184,7 @@ edition = "2024"
 force = {{ path = "{REPO}/crates/force", features = ["all"] }}
 force-pubsub = {{ path = "{REPO}/crates/force-pubsub" }}
 force-lake = {{ path = "{REPO}/crates/force-lake", features = ["cdc"] }}
-force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud" }}
+force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud", features = ["soap"] }}
 force-sync = {{ path = "{REPO}/crates/force-sync", features = ["durable"] }}
 rustls = {{ version = "0.23", default-features = false, features = ["ring"] }}
 tokio = {{ version = "1", features = ["full"] }}

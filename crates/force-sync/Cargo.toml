@@ -17,7 +17,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-force = { path = "../force", version = "0.6.0", features = ["rest", "bulk", "composite"] }
+force = { path = "../force", version = "0.6.0", features = ["rest", "bulk", "composite", "composite_graph"] }
 force-pubsub = { path = "../force-pubsub", version = "0.6.0" }
 tokio = { workspace = true }
 serde = { workspace = true }

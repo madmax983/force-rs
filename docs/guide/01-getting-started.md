@@ -46,7 +46,11 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `consent` | — | Consent & Portability API (GDPR/CCPA consent checks, data export). |
 | `models` | — | Agentforce Models API (Einstein LLM gateway on `api.salesforce.com`). |
 | `agent_api` | `dep:uuid` | Agentforce Agent API (headless agent sessions on `api.salesforce.com`). |
-| `agentforce` | `models`, `agent_api` | Umbrella for the full Agentforce surface. |
+| `prompt_templates` | — | Prompt Builder template generations (Connect REST, see [ADR-045](../adr/045-agentforce-follow-ups.md)). |
+| `agent_testing` | — | Agentforce Testing API: test suite runs and conversational tests. |
+| `agentforce` | `models`, `agent_api`, `prompt_templates`, `agent_testing` | Umbrella for the full Agentforce surface. |
+| `invocable_actions` | — | Invocable Actions REST API: standard and custom actions (flows, Apex, quick actions). |
+| `streaming` | — | Streaming API: CometD/Bayeux long polling for PushTopics, generic, platform and change events. |
 | `account_engagement` | — | Account Engagement (Pardot) API v5 on `pi.pardot.com`. |
 | `analytics` | — | Reports & Dashboards REST API. |
 | `soap` | `dep:quick-xml` | Classic SOAP Partner API: CRUD, query/search, describe (see [ADR-032](../adr/032-soap-api-design.md)). |
@@ -63,7 +67,8 @@ From the actual definitions:
 full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
         "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
         "agent_api", "account_engagement", "analytics", "soap",
-        "api_catalog", "dpop"]
+        "api_catalog", "dpop", "prompt_templates", "agent_testing",
+        "invocable_actions", "streaming"]
 all  = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 ```
 

@@ -14,6 +14,18 @@ const MIGRATIONS: &[(i32, &str)] = &[
         3,
         include_str!("../../../migrations/0003_salesforce_record_map.sql"),
     ),
+    (
+        4,
+        include_str!("../../../migrations/0004_sync_journal_key_index.sql"),
+    ),
+    (
+        5,
+        include_str!("../../../migrations/0005_sync_graph_claim.sql"),
+    ),
+    (
+        6,
+        include_str!("../../../migrations/0006_sync_graph_folded.sql"),
+    ),
 ];
 
 /// Applies the force-sync schema migrations in version order.

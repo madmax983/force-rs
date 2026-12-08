@@ -172,6 +172,21 @@ fn merge_object_payload(
     let mut conflicts = Vec::new();
 
     for (field, incoming_value) in incoming {
+        // A Salesforce change event names only the compound members that
+        // changed (`{"BillingAddress": {"Street": null}}`), so merge them into
+        // the stored compound instead of replacing it.
+        let resolved;
+        let incoming_value = match (current.get(field), incoming_value) {
+            (Some(Value::Object(existing)), Value::Object(members))
+                if source == SourceSystem::Salesforce =>
+            {
+                let mut compound = existing.clone();
+                merge_members(&mut compound, members);
+                resolved = Value::Object(compound);
+                &resolved
+            }
+            _ => incoming_value,
+        };
         if let Some(existing_value) = current.get(field) {
             if existing_value == incoming_value {
                 continue;
@@ -207,6 +222,20 @@ fn merge_object_payload(
         || MergeOutcome::Noop,
         |merged| MergeOutcome::Merged(Value::Object(merged)),
     )
+}
+
+/// Writes `members` into `compound`, recursing into nested objects.
+fn merge_members(compound: &mut Map<String, Value>, members: &Map<String, Value>) {
+    for (name, value) in members {
+        match (compound.get_mut(name), value) {
+            (Some(Value::Object(existing)), Value::Object(nested)) => {
+                merge_members(existing, nested);
+            }
+            _ => {
+                compound.insert(name.clone(), value.clone());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -311,6 +340,39 @@ mod tests {
 
         let result = merge_payload(&object, Some(&current), SourceSystem::Salesforce, &incoming);
         assert_eq!(result, MergeOutcome::Merged(json!({"Name": "New"})));
+    }
+
+    #[test]
+    fn merge_payload_salesforce_compound_members_keep_their_siblings() {
+        let object = ObjectSync::new("Account").field_owner("BillingAddress", Owner::Salesforce);
+        let current = json!({"Name": "Acme",
+            "BillingAddress": {"Street": "1 Main", "City": "Paris", "Geo": {"Lat": 1, "Lon": 2}}});
+        let incoming = json!({"BillingAddress": {"Street": null, "Geo": {"Lat": 3}}});
+
+        let result = merge_payload(&object, Some(&current), SourceSystem::Salesforce, &incoming);
+        assert_eq!(
+            result,
+            MergeOutcome::Merged(json!({"Name": "Acme",
+                "BillingAddress": {"Street": null, "City": "Paris", "Geo": {"Lat": 3, "Lon": 2}}}))
+        );
+
+        // Members already equal to the stored compound change nothing.
+        let same = json!({"BillingAddress": {"City": "Paris"}});
+        let unchanged = merge_payload(&object, Some(&current), SourceSystem::Salesforce, &same);
+        assert_eq!(unchanged, MergeOutcome::Merged(current.clone()));
+
+        // A Postgres compound still replaces the stored one.
+        let object = ObjectSync::new("Account").field_owner("BillingAddress", Owner::Postgres);
+        let replaced = merge_payload(
+            &object,
+            Some(&current),
+            SourceSystem::Postgres,
+            &json!({"BillingAddress": {"City": "Rome"}}),
+        );
+        assert_eq!(
+            replaced,
+            MergeOutcome::Merged(json!({"Name": "Acme", "BillingAddress": {"City": "Rome"}}))
+        );
     }
 
     #[test]

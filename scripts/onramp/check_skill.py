@@ -149,7 +149,7 @@ edition = "2024"
 [dependencies]
 force = {{ path = "{REPO}/crates/force", features = ["all", "username_password"] }}
 force-pubsub = {{ path = "{REPO}/crates/force-pubsub" }}
-force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud" }}
+force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud", features = ["soap"] }}
 tokio = {{ version = "1", features = ["full"] }}
 anyhow = "1"
 serde = {{ version = "1", features = ["derive"] }}

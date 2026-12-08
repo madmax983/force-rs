@@ -51,8 +51,16 @@ pub mod analytics;
 #[cfg(feature = "soap")]
 pub mod soap;
 
+#[cfg(feature = "invocable_actions")]
+pub mod actions;
+#[cfg(feature = "agent_testing")]
+pub mod agent_testing;
 #[cfg(feature = "api_catalog")]
 pub mod api_catalog;
+#[cfg(feature = "prompt_templates")]
+pub mod prompt_templates;
+#[cfg(feature = "streaming")]
+pub mod streaming;
 
 #[cfg(feature = "metadata")]
 pub mod metadata;

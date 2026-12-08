@@ -59,6 +59,12 @@ pub use api::assets::{Asset, AssetType, AssetsHandler};
 pub use api::contacts::{Contact, ContactsHandler};
 pub use api::data_extensions::{AsyncRowsResponse, DataExtensionsHandler, Row};
 pub use api::journeys::{FireEventResponse, InteractionEvent, Journey, JourneysHandler};
+#[cfg(feature = "soap")]
+pub use api::soap::{
+    Filter, LogicalOperator, MAX_RETRIEVE_PAGES, ObjectDefinition, ObjectResult,
+    PropertyDefinition, RetrievePage, RetrieveRequest, SaveResponse, SimpleOperator, SoapHandler,
+    SoapObject, SoapValue,
+};
 pub use api::transactional::{
     MessageResponseItem, Recipient, SendEmailRequest, SendMessageResponse, SendSmsRequest,
     TransactionalHandler,

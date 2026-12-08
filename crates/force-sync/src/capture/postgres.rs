@@ -41,6 +41,7 @@ fn outbox_operation(op: &str, tombstone: bool) -> Result<ChangeOperation, ForceS
 fn outbox_source_cursor(raw: &str) -> Result<SourceCursor, ForceSyncError> {
     if raw.starts_with("postgres-lsn:")
         || raw.starts_with("salesforce-replay-id:")
+        || raw.starts_with("salesforce-replay-record:")
         || raw.starts_with("snapshot:")
     {
         return Err(ForceSyncError::InvalidOutboxCursor {
@@ -279,6 +280,14 @@ mod tests {
     fn outbox_source_cursor_rejects_salesforce_replay_id_prefix() {
         assert!(matches!(
             outbox_source_cursor("salesforce-replay-id:42"),
+            Err(ForceSyncError::InvalidOutboxCursor { .. })
+        ));
+    }
+
+    #[test]
+    fn outbox_source_cursor_rejects_salesforce_replay_record_prefix() {
+        assert!(matches!(
+            outbox_source_cursor("salesforce-replay-record:42:001A"),
             Err(ForceSyncError::InvalidOutboxCursor { .. })
         ));
     }

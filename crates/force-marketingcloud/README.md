@@ -19,8 +19,9 @@ refresh token**, and business-unit (MID) tenancy. See
 - **Raw calls** — `raw_get` / `raw_post` / `raw_request` for any other endpoint,
   relative to the token's `rest_instance_url`.
 
-No SOAP client. The token exposes the SOAP endpoint URL; a typed SOAP client may
-follow.
+- **SOAP** (feature `soap`) — untyped retrieve (filters, paging), create, update,
+  upsert, delete, perform and describe over `Service.asmx`, plus `raw` for any other
+  call. See [ADR-048](../../docs/adr/048-marketing-cloud-soap.md).
 
 ## Quick start
 
@@ -52,6 +53,31 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 ```
+
+## SOAP
+
+```rust
+use force_marketingcloud::{Filter, MarketingCloudClient, RetrieveRequest, SoapObject};
+
+async fn sync(client: &MarketingCloudClient) -> force_marketingcloud::Result<()> {
+    // Every row of a data extension where Points > 5 (follows ContinueRequest).
+    let request = RetrieveRequest::data_extension("Members", ["Email", "Points"])
+        .filter(Filter::simple("Points", force_marketingcloud::SimpleOperator::GreaterThan, ["5"]));
+    for row in client.soap().retrieve_all(&request).await? {
+        println!("{:?}", row.properties());
+    }
+
+    // Upsert a row; a failed row is Ok with an Error status.
+    let saved = client
+        .soap()
+        .upsert(&[SoapObject::data_extension_row("Members", [("Email", "a@example.com"), ("Points", "7")])])
+        .await?;
+    assert!(saved.all_ok());
+    Ok(())
+}
+```
+
+Enable it with `force-marketingcloud = { version = "0.6", features = ["soap"] }`.
 
 ## License
 

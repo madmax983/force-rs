@@ -212,6 +212,42 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         pub fn api_catalog -> crate::api::api_catalog::ApiCatalogHandler<A>
     }
 
+    handler_accessor! {
+        /// Creates a Prompt Template generations handler for this client.
+        ///
+        /// Runs Prompt Builder templates through
+        /// `/services/data/vXX.X/einstein/prompt-templates/`.
+        #[cfg(feature = "prompt_templates")]
+        pub fn prompt_templates -> crate::api::prompt_templates::PromptTemplatesHandler<A>
+    }
+
+    handler_accessor! {
+        /// Creates an Invocable Actions handler for this client.
+        ///
+        /// Lists, describes and invokes standard and custom actions through
+        /// `/services/data/vXX.X/actions/`.
+        #[cfg(feature = "invocable_actions")]
+        pub fn actions -> crate::api::actions::ActionsHandler<A>
+    }
+
+    handler_accessor! {
+        /// Creates an Agentforce Testing API handler for this client.
+        ///
+        /// Runs agent test suites and conversational tests through
+        /// `/services/data/vXX.X/einstein/ai-evaluations/` and `ai-testing/`.
+        #[cfg(feature = "agent_testing")]
+        pub fn agent_tests -> crate::api::agent_testing::AgentTestingHandler<A>
+    }
+
+    handler_accessor! {
+        /// Creates a Streaming API (CometD) handler for this client.
+        ///
+        /// Subscribes to PushTopics, generic, platform and change events
+        /// over `/cometd/{version}` long polling.
+        #[cfg(feature = "streaming")]
+        pub fn streaming -> crate::api::streaming::StreamingHandler<A>
+    }
+
     /// Creates a Data Cloud API handler for this client.
     ///
     /// The Data Cloud handler provides access to the Salesforce Data Cloud

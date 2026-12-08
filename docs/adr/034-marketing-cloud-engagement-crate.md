@@ -141,8 +141,8 @@ graph TD
   `Authenticator` exists; fixes to shared concepts must be applied in two places.
 - **Another workspace crate.** Users adopting Engagement take on an additional
   dependency.
-- **SOAP not yet covered.** Legacy SOAP-only Marketing Cloud operations require
-  the raw escape hatch or a future addition.
+- ~~**SOAP not yet covered.**~~ The `soap` feature adds the SOAP API
+  ([ADR-048](048-marketing-cloud-soap.md)).
 
 ## Validation
 

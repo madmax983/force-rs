@@ -4,6 +4,7 @@ use force::{
     api::RestOperation,
     api::SoqlQueryBuilder,
     api::bulk::{JobOperation, SmartIngestResult},
+    api::composite::{Graph, GraphResult},
     auth::Authenticator,
     client::ForceClient,
     error::{ForceError, HttpError},
@@ -132,6 +133,38 @@ impl<A: Authenticator> SalesforceApplier<A> {
             .execute_stream(stream::iter(records))
             .await
             .map_err(classify_force_error)
+    }
+
+    /// Sends one Composite Graph and returns its result.
+    ///
+    /// A graph is atomic, so a failed node leaves `is_successful` false and
+    /// nothing written. This returns that result rather than an error, so
+    /// the caller can name the failed node.
+    ///
+    /// # Errors
+    ///
+    /// Returns a retryable or permanent apply error if the request fails or
+    /// the response holds no graph result.
+    pub async fn apply_graph(&self, graph: Graph) -> Result<GraphResult, ApplyError> {
+        let graph_id = graph.graph_id.clone();
+        let response = self
+            .client
+            .composite()
+            .graph()
+            .add_graph(graph)
+            .map_err(ApplyError::Permanent)?
+            .execute()
+            .await
+            .map_err(classify_force_error)?;
+        response
+            .graphs
+            .into_iter()
+            .find(|result| result.graph_id == graph_id)
+            .ok_or_else(|| {
+                ApplyError::Permanent(ForceError::InvalidInput(format!(
+                    "Composite Graph response has no result for graph {graph_id}"
+                )))
+            })
     }
 
     async fn resolve_salesforce_id(

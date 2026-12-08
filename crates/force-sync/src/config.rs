@@ -53,6 +53,33 @@ impl Default for LaneThresholds {
     }
 }
 
+/// A lookup field whose Postgres value is the parent record's external ID.
+///
+/// A Postgres change holds the parent's sync key external ID in this field,
+/// not a Salesforce ID. Apply swaps in the parent's Salesforce ID from its
+/// sync link. When the parent has no Salesforce ID yet but has a pending
+/// Postgres change, apply writes parent and child together in one Composite
+/// Graph request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParentReference {
+    field: String,
+    parent_object: String,
+}
+
+impl ParentReference {
+    /// The lookup field on the child object, such as `OpportunityId`.
+    #[must_use]
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+
+    /// The parent object name, such as `Opportunity`.
+    #[must_use]
+    pub fn parent_object(&self) -> &str {
+        &self.parent_object
+    }
+}
+
 /// Object-level sync configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectSync {
@@ -61,6 +88,7 @@ pub struct ObjectSync {
     conflict_policy: ConflictPolicy,
     lane_thresholds: LaneThresholds,
     field_ownership: BTreeMap<String, Owner>,
+    parents: Vec<ParentReference>,
 }
 
 impl ObjectSync {
@@ -73,6 +101,7 @@ impl ObjectSync {
             conflict_policy: ConflictPolicy::default(),
             lane_thresholds: LaneThresholds::default(),
             field_ownership: BTreeMap::new(),
+            parents: Vec::new(),
         }
     }
 
@@ -88,6 +117,27 @@ impl ObjectSync {
     pub fn field_owner(mut self, field_name: impl Into<String>, owner: Owner) -> Self {
         self.field_ownership.insert(field_name.into(), owner);
         self
+    }
+
+    /// Declares `field` a lookup to `parent_object`, keyed by the parent's
+    /// external ID in Postgres changes. See [`ParentReference`].
+    ///
+    /// The parent object must also be synced, with an external ID field.
+    #[must_use]
+    pub fn parent(mut self, field: impl Into<String>, parent_object: impl Into<String>) -> Self {
+        let field = field.into();
+        self.parents.retain(|parent| parent.field != field);
+        self.parents.push(ParentReference {
+            field,
+            parent_object: parent_object.into(),
+        });
+        self
+    }
+
+    /// Returns the declared parent references.
+    #[must_use]
+    pub fn parents(&self) -> &[ParentReference] {
+        &self.parents
     }
 
     /// Returns the synced Salesforce object name.
@@ -137,6 +187,27 @@ mod tests {
 
         assert_eq!(config.object_name(), "Account");
         assert_eq!(config.external_id_field(), Some("External_Id__c"));
+    }
+
+    #[test]
+    fn object_sync_parent_builder_stores_references_once_per_field() {
+        let config = ObjectSync::new("OpportunityLineItem")
+            .parent("OpportunityId", "Account")
+            .parent("PricebookEntryId", "PricebookEntry")
+            .parent("OpportunityId", "Opportunity");
+
+        let parents: Vec<_> = config
+            .parents()
+            .iter()
+            .map(|parent| (parent.field(), parent.parent_object()))
+            .collect();
+        assert_eq!(
+            parents,
+            [
+                ("PricebookEntryId", "PricebookEntry"),
+                ("OpportunityId", "Opportunity")
+            ]
+        );
     }
 
     #[test]

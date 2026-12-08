@@ -8,7 +8,7 @@ use tokio_postgres::GenericClient;
 
 use serde_json::Value;
 
-use crate::error::ForceSyncError;
+use crate::{error::ForceSyncError, model::ChangeOperation};
 
 use super::PgStore;
 
@@ -40,6 +40,111 @@ impl PgStore {
             .await?;
         Ok(())
     }
+}
+
+/// The latest Postgres change of one record, from the journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct JournalChange {
+    /// The journal row's ID.
+    pub(crate) journal_id: i64,
+    /// Whether the change upserts or deletes the record.
+    pub(crate) operation: ChangeOperation,
+    /// The journal payload.
+    pub(crate) payload: Value,
+    /// The stored source cursor, such as `postgres-lsn:...`.
+    pub(crate) source_cursor: String,
+    /// The stored hash of the journal payload.
+    pub(crate) payload_hash: Vec<u8>,
+}
+
+impl PgStore {
+    /// Reads the merged state of a record, if one is stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails or the payload is not JSON.
+    pub(crate) async fn get_record_state(
+        &self,
+        tenant: &str,
+        object_name: &str,
+        external_id: &str,
+    ) -> Result<Option<Value>, ForceSyncError> {
+        let row = self
+            .pool()
+            .get()
+            .await?
+            .query_opt(
+                "select payload::text from sync_record_state
+                 where tenant = $1 and object_name = $2 and external_id = $3",
+                &[&tenant, &object_name, &external_id],
+            )
+            .await?;
+        row.map(|row| serde_json::from_str(row.get::<_, &str>(0)))
+            .transpose()
+            .map_err(ForceSyncError::from)
+    }
+
+    /// Reads the Postgres changes journaled for a record after `after_cursor`.
+    ///
+    /// `after_cursor` is the stored Postgres cursor of the last change the
+    /// record's sync link applied. With no cursor, every Postgres change is
+    /// returned. Rows come back oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails or a stored value is
+    /// invalid.
+    pub(crate) async fn pending_postgres_changes(
+        &self,
+        tenant: &str,
+        object_name: &str,
+        external_id: &str,
+        after_cursor: Option<&str>,
+    ) -> Result<Vec<JournalChange>, ForceSyncError> {
+        let rows = self
+            .pool()
+            .get()
+            .await?
+            .query(
+                "select operation, payload::text, source_cursor, payload_hash, journal_id
+                 from sync_journal
+                 where tenant = $1 and object_name = $2 and external_id = $3
+                   and source = 'postgres'
+                   and journal_id > coalesce((
+                       select applied.journal_id
+                       from sync_journal applied
+                       where applied.tenant = $1
+                         and applied.object_name = $2
+                         and applied.external_id = $3
+                         and applied.source = 'postgres'
+                         and applied.source_cursor = $4
+                   ), 0)
+                 order by journal_id asc",
+                &[&tenant, &object_name, &external_id, &after_cursor],
+            )
+            .await?;
+        rows.iter().map(journal_change).collect()
+    }
+}
+
+fn journal_change(row: &tokio_postgres::Row) -> Result<JournalChange, ForceSyncError> {
+    let operation = match row.get::<_, &str>(0) {
+        "upsert" => ChangeOperation::Upsert,
+        "delete" => ChangeOperation::Delete,
+        other => {
+            return Err(ForceSyncError::InvalidStoredValue {
+                field: "operation",
+                value: other.to_owned(),
+            });
+        }
+    };
+    Ok(JournalChange {
+        journal_id: row.get(4),
+        operation,
+        payload: serde_json::from_str(row.get::<_, &str>(1))?,
+        source_cursor: row.get(2),
+        payload_hash: row.get(3),
+    })
 }
 
 /// Remembers which external ID keys a Salesforce record.

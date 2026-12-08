@@ -113,7 +113,7 @@ serde_json = "1"
 futures = "0.3"
 force-pubsub = {{ path = "{REPO}/crates/force-pubsub" }}
 force-lake = {{ path = "{REPO}/crates/force-lake", features = ["cdc"] }}
-force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud" }}
+force-marketingcloud = {{ path = "{REPO}/crates/force-marketingcloud", features = ["soap"] }}
 """
     )
     env_args = ["cargo", "check", "--bins", "--keep-going", "--message-format", "short", "--color", "never"]

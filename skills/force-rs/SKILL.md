@@ -106,7 +106,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | REST | `rest` | `client.rest()` | Import `RestOperation`. |
 | Files | `files` | `client.files()` | Upload returns a ContentVersion id. Link the ContentDocument id. |
 | Tooling | `tooling` | `client.tooling()` | Same `RestOperation` methods, under `/tooling/`. Independent of `rest`. |
-| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. |
+| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. Big queries: avoid `ORDER BY`/`LIMIT` (see `chunking_blockers`). |
 | Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
 | UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
@@ -122,15 +122,20 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Metadata | `metadata` | `client.metadata()` | Deploy and retrieve are async: use `*_and_wait`. A failed deploy is `ForceError::Metadata(DeployFailed)`. |
 | Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |
 | Agent API | `agent_api` | `client.agents()` | Same host and app rule. Increase the sequence id by 1 for each message. |
+| Prompt Templates | `prompt_templates` | `client.prompt_templates()` | Org host. Inputs are `Input:{name}`; failed generations are in `generation_errors`. |
+| Agent Testing | `agent_testing` | `client.agent_tests()` | Suites are `AiEvaluationDefinition` metadata. `run_and_wait` polls; `all_passed()` ignores `instruction_adherence`. |
+| Invocable Actions | `invocable_actions` | `client.actions()` | One result per input; check each `is_success`. Custom: `invoke_custom("flow", name, &inputs)`. |
+| Streaming | `streaming` | `client.streaming()` | CometD long polling. Loop on `next_event()` until `Ok(None)`; replay and re-handshake are automatic. Prefer `force-pubsub` for new work. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. |
 | Schema | `schema` | `force::schema::*` | Generates Rust structs, SQL DDL, Iceberg, Avro, dbt and more from a describe. |
 
-`agentforce` = `models` + `agent_api`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
+`agentforce` = `models` + `agent_api` + `prompt_templates` + `agent_testing`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
 
 Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
 `force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`
 keeps them current from change events with Athena `MERGE`),
-`force-marketingcloud` (Marketing Cloud Engagement).
+`force-marketingcloud` (Marketing Cloud Engagement; feature `soap` adds `client.soap()` for
+SOAP-only objects).
 
 ## 5. Errors
 

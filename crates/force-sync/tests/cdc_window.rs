@@ -706,25 +706,218 @@ async fn sparse_update_of_an_unknown_record_is_quarantined() -> Result<(), Force
     Ok(())
 }
 
+const OTHER_ID: &str = "001000000000002AAA";
+
+async fn journal_cursors(pool: &deadpool_postgres::Pool) -> Result<Vec<String>, ForceSyncError> {
+    Ok(pool
+        .get()
+        .await?
+        .query(
+            "select source_cursor from sync_journal order by journal_id",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect())
+}
+
 #[tokio::test]
 #[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
-async fn an_event_for_several_records_is_quarantined() -> Result<(), ForceSyncError> {
+async fn an_event_for_several_records_fans_out_one_row_per_record() -> Result<(), ForceSyncError> {
     let (pool, store) = fresh_store().await?;
     let report = capture_script(
         &store,
+        vec![
+            cdc(
+                1,
+                "CREATE",
+                &[RECORD_ID],
+                &json!({"ExternalId__c": "ext-1"}),
+            ),
+            cdc(2, "CREATE", &[OTHER_ID], &json!({"ExternalId__c": "ext-2"})),
+            cdc(
+                3,
+                "UPDATE",
+                &[RECORD_ID, OTHER_ID],
+                &json!({"ExternalId__c": null, "Phone": "555-0100"}),
+            ),
+        ],
+    )
+    .await?;
+
+    assert_eq!(
+        report.captured,
+        4,
+        "{:?}",
+        dead_letter_messages(&pool).await?
+    );
+    assert_eq!(report.quarantined, 0);
+    let rows = journal_rows(&pool).await?;
+    assert_eq!(
+        rows[2..],
+        [
+            (
+                "ext-1".to_owned(),
+                "upsert".to_owned(),
+                json!({"Id": RECORD_ID, "Phone": "555-0100"})
+            ),
+            (
+                "ext-2".to_owned(),
+                "upsert".to_owned(),
+                json!({"Id": OTHER_ID, "Phone": "555-0100"})
+            ),
+        ]
+    );
+    let cursors = journal_cursors(&pool).await?;
+    assert_eq!(
+        cursors[2..],
+        [
+            format!("salesforce-replay-record:3:{RECORD_ID}"),
+            format!("salesforce-replay-record:3:{OTHER_ID}"),
+        ]
+    );
+    assert_eq!(checkpoint(&pool).await?, Some(3));
+
+    // A redelivery of the same event is a duplicate for each record.
+    let again = capture_script(
+        &store,
         vec![cdc(
-            1,
+            3,
             "UPDATE",
-            &[RECORD_ID, "001000000000002AAA"],
+            &[RECORD_ID, OTHER_ID],
             &json!({"ExternalId__c": null, "Phone": "555-0100"}),
         )],
     )
     .await?;
+    assert_eq!(again.duplicates, 2);
+    assert_eq!(again.captured, 0);
+    Ok(())
+}
 
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_fanned_out_record_with_no_key_is_quarantined_alone() -> Result<(), ForceSyncError> {
+    let (pool, store) = fresh_store().await?;
+    let report = capture_script(
+        &store,
+        vec![
+            cdc(
+                1,
+                "CREATE",
+                &[RECORD_ID],
+                &json!({"ExternalId__c": "ext-1"}),
+            ),
+            cdc(
+                2,
+                "UPDATE",
+                &[RECORD_ID, OTHER_ID],
+                // A shared external ID in the body must not key either record.
+                &json!({"ExternalId__c": "shared", "Phone": "555-0100"}),
+            ),
+        ],
+    )
+    .await?;
+
+    assert_eq!(report.captured, 2);
     assert_eq!(report.quarantined, 1);
-    assert_eq!(report.captured, 0);
+    let rows = journal_rows(&pool).await?;
+    assert_eq!(rows[1].0, "ext-1");
     let messages = dead_letter_messages(&pool).await?;
-    assert!(messages[0].contains("2 records"), "{messages:?}");
+    assert!(
+        messages[0].contains(&format!("record {OTHER_ID}")),
+        "{messages:?}"
+    );
+    assert_eq!(checkpoint(&pool).await?, Some(2));
+    Ok(())
+}
+
+/// A scripted source that also serves the event schema, so capture decodes
+/// the field bitmaps.
+struct SchemaSource {
+    inner: Arc<ScriptedSource>,
+    schema: force_pubsub::apache_avro::Schema,
+}
+
+#[async_trait]
+impl CdcSource for SchemaSource {
+    async fn subscribe(
+        &self,
+        topic: &str,
+        replay: ReplayPreset,
+    ) -> Result<CdcEventStream, ForceSyncError> {
+        self.inner.subscribe(topic, replay).await
+    }
+
+    async fn event_schema(
+        &self,
+        schema_id: &str,
+    ) -> Result<Option<force_pubsub::apache_avro::Schema>, ForceSyncError> {
+        assert_eq!(schema_id, "schema-1");
+        Ok(Some(self.schema.clone()))
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn decoded_bitmaps_capture_an_explicit_null() -> Result<(), ForceSyncError> {
+    let (pool, store) = fresh_store().await?;
+    let schema = force_pubsub::apache_avro::Schema::parse_str(
+        r#"{"type": "record", "name": "AccountChangeEvent", "fields": [
+            {"name": "ChangeEventHeader", "type": "string"},
+            {"name": "ExternalId__c", "type": ["null", "string"], "default": null},
+            {"name": "Name", "type": ["null", "string"], "default": null},
+            {"name": "Phone", "type": ["null", "string"], "default": null}
+        ]}"#,
+    )
+    .unwrap_or_else(|error| panic!("schema: {error}"));
+    let mut update = cdc(
+        2,
+        "UPDATE",
+        &[RECORD_ID],
+        &json!({"ExternalId__c": null, "Name": "Renamed", "Phone": null}),
+    );
+    if let Ok(PubSubEvent::Event(message)) = &mut update {
+        // Changed: Name (bit 2). Nulled: Phone (bit 3).
+        message.payload["ChangeEventHeader"]["changedFields"] = json!(["0x4"]);
+        message.payload["ChangeEventHeader"]["nulledFields"] = json!(["0x8"]);
+    }
+    let source = SchemaSource {
+        inner: ScriptedSource::new(
+            vec![vec![
+                cdc(
+                    1,
+                    "CREATE",
+                    &[RECORD_ID],
+                    &json!({"ExternalId__c": "ext-1", "Phone": "555"}),
+                ),
+                update,
+            ]],
+            true,
+        ),
+        schema,
+    };
+    let report = capture_cdc_window(
+        &store,
+        &source,
+        &account_stream(),
+        &account(),
+        short_window(100),
+    )
+    .await?;
+
+    assert_eq!(
+        report.captured,
+        2,
+        "{:?}",
+        dead_letter_messages(&pool).await?
+    );
+    let rows = journal_rows(&pool).await?;
+    assert_eq!(
+        rows[1].2,
+        json!({"Id": RECORD_ID, "Name": "Renamed", "Phone": null}),
+        "the nulled Phone is kept as null; the unchanged external ID is not"
+    );
     Ok(())
 }
 

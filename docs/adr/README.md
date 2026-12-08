@@ -53,6 +53,11 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [041](041-metadata-api-design.md) | Metadata API Design | Accepted | 2026-12-06 |
 | [042](042-dpop-support.md) | DPoP (RFC 9449) proof-of-possession support | Accepted | 2026-12-06 |
 | [043](043-force-lake-cdc.md) | force-lake CDC ingestion with a change table and Athena MERGE | Accepted | 2026-12-07 |
+| [044](044-force-sync-composite-graph-lane.md) | force-sync Composite Graph apply lane for parent references | Accepted | 2026-12-07 |
+| [045](045-agentforce-follow-ups.md) | Agentforce follow-ups: feedback, Prompt Templates, Testing, Invocable Actions | Accepted | 2026-12-07 |
+| [046](046-bulk-pk-chunking.md) | Bulk PK chunking relies on Bulk API 2.0, with a blocker check | Accepted | 2026-12-07 |
+| [047](047-streaming-api-cometd.md) | Streaming API over CometD long polling | Accepted | 2026-12-07 |
+| [048](048-marketing-cloud-soap.md) | Marketing Cloud SOAP API in force-marketingcloud | Accepted | 2026-12-07 |
 
 ## Relationships Between ADRs
 
