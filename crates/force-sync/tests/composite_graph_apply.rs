@@ -927,3 +927,64 @@ async fn a_salesforce_projection_does_not_replay_folded_parent_changes()
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_parent_leased_while_a_claim_commits_waits_and_defers() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 2);
+    let store = PgStore::new(pool.clone());
+    let leased = store
+        .lease_ready_tasks("other-worker", 1, std::time::Duration::from_secs(60))
+        .await?;
+    let child_task = leased[0].task_id;
+
+    // Another worker is writing its claim on the parent: it holds the record
+    // key and has not committed yet.
+    let mut claimer = pool.get().await?;
+    let claim = claimer.transaction().await?;
+    claim
+        .execute(
+            "select pg_advisory_xact_lock(hashtextextended($1 || chr(31) || $2 || chr(31) || $3, 0))",
+            &[&"tenant", &"Opportunity", &"opp-1"],
+        )
+        .await?;
+    claim
+        .execute(
+            "insert into sync_graph_claim (tenant, object_name, external_id, claimer_task_id)
+             values ('tenant', 'Opportunity', 'opp-1', $1)",
+            &[&child_task],
+        )
+        .await?;
+
+    let apply = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.run_apply_once().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!apply.is_finished(), "the claim check waits for the claim");
+    claim.commit().await?;
+    let applied = apply
+        .await
+        .unwrap_or_else(|error| panic!("apply task panicked: {error}"))?;
+    assert_eq!(applied, 0);
+    assert_eq!(
+        tasks(&pool).await?[1],
+        (
+            "Opportunity".to_owned(),
+            "ready".to_owned(),
+            Some("record is claimed by a Composite Graph apply".to_owned())
+        )
+    );
+    Ok(())
+}

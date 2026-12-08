@@ -10,6 +10,8 @@
 //!   is leased.
 //! - While the claiming task is leased, an apply task of a claimed record
 //!   defers.
+//! - Claiming and the claim check take an advisory lock on the record key,
+//!   so a task leased while a claim is being written sees that claim.
 //! - Finalizing the claiming task releases its claims. A claim whose task is
 //!   no longer leased holds nothing, so a crashed claimer blocks no one.
 
@@ -41,6 +43,16 @@ impl PgStore {
         let mut client = self.pool().get().await?;
         let transaction = client.transaction().await?;
         for (object_name, external_id) in &records {
+            // Serialize with `graph_claim_blocks` on the record key. A task
+            // leased after this point checks for claims only once this
+            // transaction ends, so it sees the claim and defers. A task that
+            // checked first is leased already and fails the check below.
+            transaction
+                .execute(
+                    "select pg_advisory_xact_lock(hashtextextended($1 || chr(31) || $2 || chr(31) || $3, 0))",
+                    &[&tenant, object_name, external_id],
+                )
+                .await?;
             // Lock the record's open apply tasks, so a lease cannot start
             // between this check and the commit of the claim.
             let open = transaction
@@ -100,10 +112,17 @@ impl PgStore {
         object_name: &str,
         external_id: &str,
     ) -> Result<bool, ForceSyncError> {
-        let row = self
-            .pool()
-            .get()
-            .await?
+        let mut client = self.pool().get().await?;
+        let transaction = client.transaction().await?;
+        // Waits for a claim on this record that is being written, so the
+        // check below sees it once it commits.
+        transaction
+            .execute(
+                "select pg_advisory_xact_lock_shared(hashtextextended($1 || chr(31) || $2 || chr(31) || $3, 0))",
+                &[&tenant, &object_name, &external_id],
+            )
+            .await?;
+        let row = transaction
             .query_one(
                 "select exists (
                      select 1
@@ -116,6 +135,7 @@ impl PgStore {
                 &[&tenant, &object_name, &external_id, &task_id],
             )
             .await?;
+        transaction.commit().await?;
         Ok(row.get(0))
     }
 

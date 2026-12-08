@@ -94,6 +94,10 @@ overwritten by the graph's older payload. `sync_graph_claim` (migration 5) close
   and the child defers for five seconds, while any apply task of a parent is leased.
 - A task whose record another leased task has claimed defers the same way
   (`ApplyPlan::Defer`, a retry with no Salesforce call).
+- Claiming and the claim check both take an advisory lock on the record key (exclusive
+  to claim, shared to check). A task leased while a claim is being written waits for
+  that commit and then defers. A task that checked first is already leased, so the
+  claim fails.
 - Finalize releases the claimer's claims. A claim whose task is no longer leased holds
   nothing, so a crashed claimer blocks no one.
 
