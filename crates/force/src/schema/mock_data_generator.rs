@@ -1,4 +1,4 @@
-use crate::types::describe::{FieldType, SObjectDescribe};
+use crate::types::describe::{FieldDescribe, FieldType, SObjectDescribe};
 use serde_json::{Map, Value};
 
 /// Generates mock data for an SObjectDescribe based on its createable fields.
@@ -12,27 +12,30 @@ pub fn generate_mock_data(describe: &SObjectDescribe) -> Value {
             continue;
         }
 
-        let mock_val = match field.type_ {
-            FieldType::String
-            | FieldType::Textarea
-            | FieldType::Email
-            | FieldType::Phone
-            | FieldType::Url => Value::String("mock_string".to_string()),
-            FieldType::Boolean => Value::Bool(true),
-            FieldType::Int => Value::Number(serde_json::Number::from(42)),
-            FieldType::Double | FieldType::Currency | FieldType::Percent => Value::Number(
-                serde_json::Number::from_f64(42.0).unwrap_or_else(|| serde_json::Number::from(42)),
-            ),
-            FieldType::Date => Value::String("2023-01-01".to_string()),
-            FieldType::Datetime => Value::String("2023-01-01T00:00:00Z".to_string()),
-            FieldType::Id | FieldType::Reference => Value::String("001000000000000AAA".to_string()),
-            _ => Value::Null,
-        };
-
-        map.insert(field.name.clone(), mock_val);
+        map.insert(field.name.clone(), mock_value(field));
     }
 
     Value::Object(map)
+}
+
+/// A placeholder value for `field`, or `Null` for types with no sensible mock.
+pub fn mock_value(field: &FieldDescribe) -> Value {
+    match field.type_ {
+        FieldType::String
+        | FieldType::Textarea
+        | FieldType::Email
+        | FieldType::Phone
+        | FieldType::Url => Value::String("mock_string".to_string()),
+        FieldType::Boolean => Value::Bool(true),
+        FieldType::Int => Value::Number(serde_json::Number::from(42)),
+        FieldType::Double | FieldType::Currency | FieldType::Percent => Value::Number(
+            serde_json::Number::from_f64(42.0).unwrap_or_else(|| serde_json::Number::from(42)),
+        ),
+        FieldType::Date => Value::String("2023-01-01".to_string()),
+        FieldType::Datetime => Value::String("2023-01-01T00:00:00Z".to_string()),
+        FieldType::Id | FieldType::Reference => Value::String("001000000000000AAA".to_string()),
+        _ => Value::Null,
+    }
 }
 
 #[cfg(test)]
