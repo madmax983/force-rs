@@ -447,7 +447,9 @@ impl DeviceFlow {
         }
         match self.request(&params, None).await {
             Ok(token) => Ok(Some(self.accept(token).await)),
-            Err(e @ ForceError::Authentication(_)) => {
+            Err(e)
+                if matches!(e, ForceError::Authentication(_)) || oauth_error_code(&e).is_some() =>
+            {
                 tracing::warn!(error = %e, "device flow refresh token rejected; asking the user again");
                 let mut stored = self.refresh_token.write().await;
                 if stored.as_ref().map(ExposeSecret::expose_secret) == Some(rt.expose_secret()) {
@@ -912,6 +914,49 @@ mod tests {
             assert_eq!(flow.authenticate().await.must().as_str(), "t3");
             assert_eq!(prompts.load(Ordering::SeqCst), 1);
             assert_eq!(flow.refresh_token().await, None);
+        }
+
+        #[tokio::test]
+        async fn refresh_rejection_without_description_still_prompts() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(body_string_contains("grant_type=refresh_token"))
+                .respond_with(
+                    ResponseTemplate::new(400)
+                        .set_body_json(serde_json::json!({ "error": "invalid_grant" })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            mount_device_code(&server, 0, None).await;
+            mount_polls(
+                &server,
+                vec![ResponseTemplate::new(200).set_body_json(token_json(
+                    &server.uri(),
+                    "t4",
+                    None,
+                ))],
+            )
+            .await;
+            let flow = DeviceFlow::new("cid", token_url(&server)).on_prompt(|_| {});
+            flow.set_refresh_token("revoked").await;
+            assert_eq!(flow.authenticate().await.must().as_str(), "t4");
+            assert_eq!(flow.refresh_token().await, None);
+        }
+
+        #[tokio::test]
+        async fn refresh_server_error_is_returned_and_keeps_the_token() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(body_string_contains("grant_type=refresh_token"))
+                .respond_with(ResponseTemplate::new(503).set_body_string("down"))
+                .mount(&server)
+                .await;
+            let flow = DeviceFlow::new("cid", token_url(&server))
+                .on_prompt(|_| panic!("must not prompt on a transport error"));
+            flow.set_refresh_token("keep").await;
+            assert!(flow.authenticate().await.is_err());
+            assert_eq!(flow.refresh_token().await.as_deref(), Some("keep"));
         }
 
         #[tokio::test]
