@@ -29,6 +29,7 @@ graph TB
         JWT[JWT Bearer]
         AC[Auth Code + PKCE]
         SAML[SAML Bearer]
+        DEV[Device Flow]
         TM[TokenManager]
     end
 
@@ -67,6 +68,7 @@ graph TB
     AT --> JWT
     AT --> AC
     AT --> SAML
+    AT --> DEV
     AT --> TM
     TM --> HTTP
     HTTP --> MW
@@ -119,10 +121,11 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `jwt` - JWT Bearer authentication flow
 - `auth_code` - OAuth 2.0 Authorization Code + PKCE flow (interactive/browser-based clients)
 - `saml_bearer` - OAuth 2.0 SAML Bearer Assertion flow (exchange an IdP-signed SAML assertion, RFC 7522)
-- `dpop` - DPoP (RFC 9449) ES256 proofs on token requests and REST-family calls, with nonce retry (`with_dpop` on client credentials, JWT bearer, auth code, SAML bearer)
+- `device_flow` - OAuth 2.0 Device Flow (headless CLIs/devices: user code + verification URL, polling, refresh token)
+- `dpop` - DPoP (RFC 9449) ES256 proofs on token requests and REST-family calls, with nonce retry (`with_dpop` on client credentials, JWT bearer, auth code, SAML bearer, device flow)
 - `username_password` - Username-password flow (deprecated by Salesforce, feature-gated as speed bump)
 - `mock` - Testing utilities (wiremock-backed test doubles)
-- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions + streaming)
+- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + device_flow + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions + streaming)
 - `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq + metadata)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
@@ -226,6 +229,7 @@ crates/force/src/
 │   ├── jwt_bearer.rs      # Feature-gated: jwt
 │   ├── auth_code.rs       # Feature-gated: auth_code (Authorization Code + PKCE)
 │   ├── saml_bearer.rs     # Feature-gated: saml_bearer (SAML 2.0 bearer assertion, RFC 7522)
+│   ├── device_flow.rs     # Feature-gated: device_flow (OAuth 2.0 Device Flow: codes, polling, refresh)
 │   ├── dpop.rs            # Feature-gated: dpop (DpopKey ES256 proofs, Dpop nonce cache)
 │   ├── username_password.rs # Feature-gated: username_password
 │   └── data_cloud.rs      # Feature-gated: data_cloud (decorator authenticator)
@@ -692,6 +696,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-046](docs/adr/046-bulk-pk-chunking.md) - Bulk PK chunking relies on Bulk API 2.0, with a blocker check
 - [ADR-047](docs/adr/047-streaming-api-cometd.md) - Streaming API over CometD long polling
 - [ADR-048](docs/adr/048-marketing-cloud-soap.md) - Marketing Cloud SOAP API in force-marketingcloud
+- [ADR-049](docs/adr/049-device-flow.md) - OAuth 2.0 Device Flow
 
 ## Contributing
 
