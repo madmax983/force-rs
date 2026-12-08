@@ -59,6 +59,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [047](047-streaming-api-cometd.md) | Streaming API over CometD long polling | Accepted | 2026-12-07 |
 | [048](048-marketing-cloud-soap.md) | Marketing Cloud SOAP API in force-marketingcloud | Accepted | 2026-12-07 |
 | [049](049-device-flow.md) | OAuth 2.0 Device Flow | Accepted | 2026-12-08 |
+| [050](050-sobject-tree-api.md) | sObject Tree API in the `composite` feature | Accepted | 2026-12-08 |
 
 ## Relationships Between ADRs
 

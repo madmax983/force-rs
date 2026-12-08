@@ -54,6 +54,15 @@ let response = client.composite()
 if response.has_errors { /* check each response.results[i].status_code */ }
 
 let graph = client.composite().graph(); // sObject nodes only, max 500
+
+use force::api::composite::SObjectTree;
+let ids = client.composite()
+    .tree("Account") // max 200 records, 5 levels, 5 types
+    .record(SObjectTree::new("Account", "acct1").field("Name", "Acme")
+        .child("Contacts", SObjectTree::new("Contact", "c1").field("LastName", "Doe")))
+    .execute()
+    .await?
+    .into_ids()?; // reference id -> SalesforceId
 ```
 
 ## UI (`ui`)

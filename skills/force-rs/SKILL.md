@@ -108,6 +108,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Tooling | `tooling` | `client.tooling()` | Same `RestOperation` methods, under `/tooling/`. Independent of `rest`. |
 | Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. Big queries: avoid `ORDER BY`/`LIMIT` (see `chunking_blockers`). |
 | Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
+| sObject Tree | `composite` | `client.composite().tree("Account")` | Max 200 records, 5 levels, 5 types. Roots match the URL type. 400 per-record errors come back as `has_errors`; `.into_ids()?` to fail. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
 | UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
 | GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. |

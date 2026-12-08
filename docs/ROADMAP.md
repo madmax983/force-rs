@@ -17,7 +17,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
 | Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations, PK chunking blocker check (`chunking_blockers`) | [008](adr/008-bulk-api-design.md), [046](adr/046-bulk-pk-chunking.md) |
-| Composite | Batch, query batch, SOQL mass operations, Composite Graph with upsert-by-external-ID nodes (`composite_graph`) | — |
+| Composite | Batch, sObject Tree nested inserts, query batch, SOQL mass operations, Composite Graph with upsert-by-external-ID nodes (`composite_graph`) | [050](adr/050-sobject-tree-api.md) |
 | Tooling | Shared `RestOperation` CRUD, execute anonymous, run tests, completions, `apexCompileResults`, `symbols`, Test Discovery | [019](adr/019-tooling-api-design.md) |
 | UI API | Records, object info, layouts, list views, actions, lookups, favorites | [020](adr/020-ui-api-design.md) |
 | GraphQL | Typed and partial-success queries, `lookupValues` | [021](adr/021-graphql-api-design.md) |
