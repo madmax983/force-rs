@@ -189,8 +189,8 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<bool, ForceSyncError> {
         let subject = self.load_apply_subject(task.task_id).await?;
-        let plan = self
-            .prepare_subject(task.task_id, subject.as_ref(), batch_size)
+        let (plan, subject) = self
+            .prepare_subject(task.task_id, subject, batch_size)
             .await?;
         let resolution = match plan {
             ApplyPlan::Remote(call) => {
@@ -214,8 +214,8 @@ impl<A: Authenticator> SyncEngine<A> {
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         let subject = self.load_apply_subject(task_id).await?;
-        self.prepare_subject(task_id, subject.as_ref(), batch_size)
-            .await
+        let (plan, _) = self.prepare_subject(task_id, subject, batch_size).await?;
+        Ok(plan)
     }
 
     /// Plans one apply task, claiming the parents that a graph plan writes.
@@ -224,25 +224,48 @@ impl<A: Authenticator> SyncEngine<A> {
     /// whose plan writes pending parents claims them first and then reads
     /// them again, so the graph carries every parent change journaled before
     /// the claim, and no parent apply runs until finalize releases it.
+    ///
+    /// The subject is read again once no claim blocks it: a graph that
+    /// finalized after the first read has written the record by then, and
+    /// while this task is leased no new graph can claim it. Returns the plan
+    /// and the subject it was made from.
     async fn prepare_subject(
         &self,
         task_id: i64,
-        subject: Option<&ApplySubject>,
+        subject: Option<ApplySubject>,
         batch_size: usize,
-    ) -> Result<ApplyPlan, ForceSyncError> {
-        let Some(subject) = subject else {
-            return self.plan_subject(None, &ParentLinks::new(), batch_size);
+    ) -> Result<(ApplyPlan, Option<ApplySubject>), ForceSyncError> {
+        let Some(first) = subject else {
+            let plan = self.plan_subject(None, &ParentLinks::new(), batch_size)?;
+            return Ok((plan, None));
         };
-        let key = subject.envelope.sync_key();
+        let key = first.envelope.sync_key();
         if self
             .store
             .graph_claim_blocks(task_id, key.tenant(), key.object_name(), key.external_id())
             .await?
         {
-            return Ok(ApplyPlan::Defer {
+            let plan = ApplyPlan::Defer {
                 reason: CLAIMED_BY_GRAPH.to_owned(),
-            });
+            };
+            return Ok((plan, Some(first)));
         }
+        let Some(subject) = self.load_apply_subject(task_id).await? else {
+            let plan = self.plan_subject(None, &ParentLinks::new(), batch_size)?;
+            return Ok((plan, None));
+        };
+        let plan = self.plan_unblocked(task_id, &subject, batch_size).await?;
+        Ok((plan, Some(subject)))
+    }
+
+    /// Plans a task whose record no graph claims.
+    async fn plan_unblocked(
+        &self,
+        task_id: i64,
+        subject: &ApplySubject,
+        batch_size: usize,
+    ) -> Result<ApplyPlan, ForceSyncError> {
+        let key = subject.envelope.sync_key();
         if self.already_applied(subject).await? {
             return Ok(ApplyPlan::Noop);
         }
@@ -422,32 +445,17 @@ impl<A: Authenticator> SyncEngine<A> {
         Ok(links)
     }
 
-    /// Whether the record's link already applied this Postgres change.
+    /// Whether a Composite Graph already wrote this Postgres change.
     ///
-    /// A Composite Graph writes a parent's pending changes together and
-    /// moves the parent's link to the latest one. The parent's own tasks for
-    /// those changes must not apply again: an older delete would remove the
-    /// parent the graph just wrote.
+    /// A graph folds a parent's pending changes into one write. The parent's
+    /// own tasks for those rows must not apply again: an older delete would
+    /// remove the parent the graph just wrote. Only rows the graph recorded
+    /// are skipped, so a change that an ordinary apply postponed still runs.
     async fn already_applied(&self, subject: &ApplySubject) -> Result<bool, ForceSyncError> {
         if subject.envelope.source() != SourceSystem::Postgres {
             return Ok(false);
         }
-        let Some(cursor) = subject
-            .existing_link
-            .as_ref()
-            .filter(|link| {
-                link.last_source.as_deref() == Some(SourceSystem::Postgres.as_db_value())
-            })
-            .and_then(|link| link.last_source_cursor.as_deref())
-        else {
-            return Ok(false);
-        };
-        let key = subject.envelope.sync_key();
-        let applied = self
-            .store
-            .postgres_journal_id(key.tenant(), key.object_name(), key.external_id(), cursor)
-            .await?;
-        Ok(applied.is_some_and(|applied| applied >= subject.journal_id))
+        self.store.graph_folded(subject.journal_id).await
     }
 
     /// Finds the external ID of the `parent_object` record that a Salesforce
@@ -540,7 +548,7 @@ impl<A: Authenticator> SyncEngine<A> {
         external_id: &str,
         link: Option<&SyncLink>,
         name: &str,
-    ) -> Result<Result<(Value, JournalChange), String>, ForceSyncError> {
+    ) -> Result<Result<(Value, JournalChange, Vec<i64>), String>, ForceSyncError> {
         let parent_object = parent.object_name();
         let after_cursor = link
             .filter(|link| {
@@ -584,9 +592,14 @@ impl<A: Authenticator> SyncEngine<A> {
                 }
             }
         }
+        let folded = changes
+            .iter()
+            .chain(std::iter::once(&change))
+            .map(|pending| pending.journal_id)
+            .collect();
         // The last change is an upsert, so the fold ends with a payload.
         Ok(payload
-            .map(|payload| (payload, change))
+            .map(|payload| (payload, change, folded))
             .ok_or_else(|| format!("{name} is deleted")))
     }
 
@@ -628,7 +641,7 @@ impl<A: Authenticator> SyncEngine<A> {
                 "{name}: object {parent_object} has no external ID field"
             )));
         };
-        let (payload, change) = match self
+        let (payload, change, folded) = match self
             .fold_pending_parent(parent, tenant, external_id, link.as_ref(), &name)
             .await?
         {
@@ -677,6 +690,7 @@ impl<A: Authenticator> SyncEngine<A> {
                 references,
             },
             fields: Vec::new(),
+            folded_journal_ids: folded,
             source_cursor: change.source_cursor,
             payload_hash: change.payload_hash,
         }))
@@ -915,6 +929,9 @@ impl<A: Authenticator> SyncEngine<A> {
     ) -> Result<(), ForceSyncError> {
         for (index, parent) in parents.iter().enumerate() {
             let node = &parent.node;
+            self.store
+                .record_graph_folded(&parent.folded_journal_ids)
+                .await?;
             let existing = self
                 .store
                 .get_link(tenant, &node.object_name, &node.external_id)

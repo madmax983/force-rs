@@ -118,6 +118,9 @@ pub(crate) struct GraphParent {
     pub(crate) source_cursor: String,
     /// The hash of the parent's journal payload.
     pub(crate) payload_hash: Vec<u8>,
+    /// Every Postgres journal row the graph folds into this parent's payload.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) folded_journal_ids: Vec<i64>,
 }
 
 /// The one Salesforce call that a remote plan makes.
@@ -730,6 +733,7 @@ mod tests {
                 references: BTreeMap::from([("AccountId".to_owned(), SF_ID.to_owned())]),
             },
             fields: Vec::new(),
+            folded_journal_ids: Vec::new(),
             source_cursor: "postgres-lsn:1".to_owned(),
             payload_hash: vec![7; 32],
         }

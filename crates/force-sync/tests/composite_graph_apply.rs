@@ -785,3 +785,145 @@ async fn parent_tasks_a_graph_covered_do_not_apply_again() -> Result<(), ForceSy
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_postponed_change_still_applies_after_a_later_one() -> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(ResponseTemplate::new(409))
+        .up_to_n_times(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(
+        &pool,
+        "Opportunity",
+        "opp-1",
+        "lsn-1",
+        &json!({"Name": "Deal", "Description": "Big"}),
+    )
+    .await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 1);
+    assert_eq!(engine.run_apply_once().await?, 0, "the first call fails");
+    insert_outbox_row(
+        &pool,
+        "Opportunity",
+        "opp-1",
+        "lsn-2",
+        &json!({"Name": "Deal", "StageName": "Prospecting"}),
+    )
+    .await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 1);
+    assert_eq!(
+        engine.run_apply_once().await?,
+        1,
+        "the later change applies"
+    );
+
+    // The postponed change comes due after the later change moved the link.
+    pool.get()
+        .await?
+        .execute(
+            "update sync_task set next_attempt_at = now() where status = 'ready'",
+            &[],
+        )
+        .await?;
+    engine.run_apply_once().await?;
+    let tasks = tasks(&pool).await?;
+    assert!(
+        tasks.iter().all(|(_, status, _)| status == "done"),
+        "{tasks:?}"
+    );
+    let patches = request_bodies(&mock_server, OPP_PATH).await;
+    assert_eq!(
+        patches.len(),
+        3,
+        "the postponed change is retried, not skipped: {patches:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
+async fn a_salesforce_projection_does_not_replay_folded_parent_changes()
+-> Result<(), ForceSyncError> {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(GRAPH_PATH))
+        .and(body_json(graph_request()))
+        .respond_with(graph_success())
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(OPP_PATH))
+        .respond_with(upserted(OPP_ID))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+
+    let (engine, pool) = engine(&mock_server).await?;
+    insert_outbox_row(&pool, "OpportunityLineItem", "oli-1", "lsn-1", &line_item()).await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-2", &opportunity()).await?;
+    pool.get()
+        .await?
+        .execute(
+            "insert into force_sync_outbox
+                (tenant, object_name, external_id, source_cursor, op, tombstone, payload)
+             values ('tenant', 'Opportunity', 'opp-1', 'lsn-3', 'delete', true, '{}'::jsonb)",
+            &[],
+        )
+        .await?;
+    insert_outbox_row(&pool, "Opportunity", "opp-1", "lsn-4", &opportunity()).await?;
+    assert_eq!(engine.run_capture_postgres_once().await?, 4);
+    assert_eq!(engine.run_apply_once().await?, 1, "the graph writes both");
+
+    // A Salesforce change with a field the graph did not write projects onto
+    // the parent's link before the parent's own tasks run.
+    pool.get()
+        .await?
+        .execute(
+            "update sync_task set next_attempt_at = now() + interval '1 hour'
+             where status = 'ready'",
+            &[],
+        )
+        .await?;
+    salesforce_change(
+        &pool,
+        "Opportunity",
+        "opp-1",
+        7,
+        json!({"Id": OPP_ID, "Name": "Deal", "StageName": "Prospecting", "Amount": 10}),
+    )
+    .await?;
+    engine.run_apply_once().await?;
+    pool.get()
+        .await?
+        .execute(
+            "update sync_task set next_attempt_at = now() where status = 'ready'",
+            &[],
+        )
+        .await?;
+    for _ in 0..3 {
+        assert_eq!(engine.run_apply_once().await?, 0, "a folded parent task");
+    }
+    let tasks = tasks(&pool).await?;
+    assert!(
+        tasks.iter().all(|(_, status, _)| status == "done"),
+        "{tasks:?}"
+    );
+    Ok(())
+}

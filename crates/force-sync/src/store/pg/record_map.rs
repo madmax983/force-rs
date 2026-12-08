@@ -45,6 +45,8 @@ impl PgStore {
 /// The latest Postgres change of one record, from the journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JournalChange {
+    /// The journal row's ID.
+    pub(crate) journal_id: i64,
     /// Whether the change upserts or deletes the record.
     pub(crate) operation: ChangeOperation,
     /// The journal payload.
@@ -82,32 +84,6 @@ impl PgStore {
             .map_err(ForceSyncError::from)
     }
 
-    /// Finds the journal row of a record's Postgres change by its cursor.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database read fails.
-    pub(crate) async fn postgres_journal_id(
-        &self,
-        tenant: &str,
-        object_name: &str,
-        external_id: &str,
-        source_cursor: &str,
-    ) -> Result<Option<i64>, ForceSyncError> {
-        let row = self
-            .pool()
-            .get()
-            .await?
-            .query_opt(
-                "select journal_id from sync_journal
-                 where tenant = $1 and object_name = $2 and external_id = $3
-                   and source = 'postgres' and source_cursor = $4",
-                &[&tenant, &object_name, &external_id, &source_cursor],
-            )
-            .await?;
-        Ok(row.map(|row| row.get(0)))
-    }
-
     /// Reads the Postgres changes journaled for a record after `after_cursor`.
     ///
     /// `after_cursor` is the stored Postgres cursor of the last change the
@@ -130,7 +106,7 @@ impl PgStore {
             .get()
             .await?
             .query(
-                "select operation, payload::text, source_cursor, payload_hash
+                "select operation, payload::text, source_cursor, payload_hash, journal_id
                  from sync_journal
                  where tenant = $1 and object_name = $2 and external_id = $3
                    and source = 'postgres'
@@ -163,6 +139,7 @@ fn journal_change(row: &tokio_postgres::Row) -> Result<JournalChange, ForceSyncE
         }
     };
     Ok(JournalChange {
+        journal_id: row.get(4),
         operation,
         payload: serde_json::from_str(row.get::<_, &str>(1))?,
         source_cursor: row.get(2),

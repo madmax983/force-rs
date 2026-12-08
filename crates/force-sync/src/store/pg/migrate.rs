@@ -22,6 +22,10 @@ const MIGRATIONS: &[(i32, &str)] = &[
         5,
         include_str!("../../../migrations/0005_sync_graph_claim.sql"),
     ),
+    (
+        6,
+        include_str!("../../../migrations/0006_sync_graph_folded.sql"),
+    ),
 ];
 
 /// Applies the force-sync schema migrations in version order.

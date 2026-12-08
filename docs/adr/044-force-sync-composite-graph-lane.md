@@ -73,9 +73,16 @@ own task is untouched and applies on its own.
 
 On success, finalize writes the child's link and state, then each parent's link (new
 Salesforce ID, the parent journal row's cursor and payload hash) and its merged state.
-A Postgres task whose journal row is at or before its link's Postgres cursor is a
-no-op. So the parent's own tasks for the changes the graph folded make no call, and an
-older delete among them cannot remove the parent the graph just wrote.
+It also records every Postgres journal row it folded in `sync_graph_folded` (migration
+6). A Postgres task whose journal row is recorded there is a no-op. So the parent's own
+tasks for the changes the graph folded make no call, and an older delete among them
+cannot remove the parent the graph just wrote. The skip does not compare against the
+link's cursor: an ordinary apply of a later change, or a Salesforce projection, moves
+that cursor without applying the rows before it, and those rows must still run.
+
+A task reads its record again once no claim blocks it. A graph that finalized after the
+first read has written the record by then, and while the task is leased no new graph
+can claim it, so the plan sees the graph's state.
 
 ### Claims keep parent applies out of the way
 

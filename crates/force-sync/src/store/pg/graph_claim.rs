@@ -138,4 +138,47 @@ impl PgStore {
             )
             .await?)
     }
+
+    /// Records the Postgres journal rows that a graph wrote for a parent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database write fails.
+    pub(crate) async fn record_graph_folded(
+        &self,
+        journal_ids: &[i64],
+    ) -> Result<(), ForceSyncError> {
+        if journal_ids.is_empty() {
+            return Ok(());
+        }
+        self.pool()
+            .get()
+            .await?
+            .execute(
+                "insert into sync_graph_folded (journal_id)
+                 select unnest($1::bigint[])
+                 on conflict (journal_id) do nothing",
+                &[&journal_ids],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Whether a graph already wrote this Postgres journal row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database read fails.
+    pub(crate) async fn graph_folded(&self, journal_id: i64) -> Result<bool, ForceSyncError> {
+        let row = self
+            .pool()
+            .get()
+            .await?
+            .query_opt(
+                "select 1 from sync_graph_folded where journal_id = $1",
+                &[&journal_id],
+            )
+            .await?;
+        Ok(row.is_some())
+    }
 }
