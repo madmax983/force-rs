@@ -859,6 +859,98 @@ mod tests {
     }
 
     #[test]
+    fn accessors_and_json_kinds() {
+        let tree = SObjectTree::new("Account", "a1");
+        assert_eq!(tree.sobject(), "Account");
+        assert_eq!(tree.reference_id(), "a1");
+        assert_eq!(tree.depth(), 1);
+        let kinds: Vec<_> = [
+            json!(null),
+            json!(true),
+            json!(1),
+            json!("s"),
+            json!([]),
+            json!({}),
+        ]
+        .iter()
+        .map(json_kind)
+        .collect();
+        assert_eq!(
+            kinds,
+            [
+                "null",
+                "a boolean",
+                "a number",
+                "a string",
+                "an array",
+                "an object"
+            ]
+        );
+        let err = SObjectTree::new("Account", "a")
+            .fields(&"text")
+            .err()
+            .must()
+            .to_string();
+        assert!(err.contains("got a string"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn validate_rejects_bad_child_names() {
+        let bad_relationship = offline_request("Account").await.record(
+            SObjectTree::new("Account", "a").child("Bad Rel", SObjectTree::new("Contact", "c")),
+        );
+        assert!(bad_relationship.validate().is_err());
+        let bad_child_type = offline_request("Account").await.record(
+            SObjectTree::new("Account", "a").child("Contacts", SObjectTree::new("Bad Type", "c")),
+        );
+        assert!(bad_child_type.validate().is_err());
+        let reserved_relationship = offline_request("Account").await.record(
+            SObjectTree::new("Account", "a").child("attributes", SObjectTree::new("Contact", "c")),
+        );
+        assert!(reserved_relationship.validate().is_err());
+    }
+
+    async fn execute_against(body: ResponseTemplate) -> Result<TreeResponse> {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/services/data/v68.0/composite/tree/Account"))
+            .respond_with(body)
+            .mount(&server)
+            .await;
+        client_for(&server)
+            .await
+            .composite()
+            .tree("Account")
+            .records([SObjectTree::new("Account", "a")])
+            .execute()
+            .await
+    }
+
+    #[tokio::test]
+    async fn execute_400_empty_body_is_http_error() {
+        let err = execute_against(ResponseTemplate::new(400))
+            .await
+            .err()
+            .must()
+            .to_string();
+        assert!(err.contains("400"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn execute_400_tree_shape_without_errors_is_http_error() {
+        let body =
+            ResponseTemplate::new(400).set_body_json(json!({"hasErrors": false, "results": []}));
+        assert!(execute_against(body).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn execute_success_with_malformed_body_is_serialization_error() {
+        let body = ResponseTemplate::new(201).set_body_string("not json");
+        let err = execute_against(body).await.err().must();
+        assert!(matches!(err, ForceError::Serialization(_)), "{err:?}");
+    }
+
+    #[test]
     fn into_ids_without_error_detail_still_fails() {
         let response = TreeResponse {
             has_errors: true,
