@@ -8,6 +8,7 @@ caches the token, refreshes it 60 s before expiry, and refreshes once on a 401.
 | Server-to-server | `ClientCredentials` | none |
 | Backend with an X.509 cert, acts as a user | `JwtBearerFlow` | `jwt` |
 | Enterprise IdP signs SAML assertions | `SamlBearerFlow` | `saml_bearer` |
+| Headless CLI or device, user signs in elsewhere | `DeviceFlow` | `device_flow` |
 | Human in a browser, CLI or desktop app | `AuthorizationCode` + PKCE | `auth_code` |
 | Legacy org only (retired 2027-02-20) | `UsernamePassword` | `username_password` |
 | Data Cloud SQL | `.with_data_cloud(..)` on top of any flow | `data_cloud` |
@@ -40,6 +41,25 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 
 `new*` parses the PEM at once and returns `Result`. The user must be
 pre-authorized on the app.
+
+## Device flow (`device_flow`)
+
+```rust
+use force::auth::DeviceFlow;
+use force::client::ForceClientBuilder;
+
+// Connected App: "Enable for Device Flow". Add refresh_token scope to stay signed in.
+let auth = DeviceFlow::new_production("consumer-key")
+    .scope("api refresh_token")
+    .on_prompt(|a| println!("Open {} and enter {}", a.verification_uri(), a.user_code()));
+let client = ForceClientBuilder::new().authenticate(auth).build().await?; // blocks until approved
+```
+
+Polls at the server interval, backs off on `slow_down`, fails with
+`TokenRequestFailed("device flow: ...")` on denial or expiry (10 min). The stored
+refresh token is tried first on every request: persist it with `refresh_token()` /
+`set_refresh_token()`. Manual control: `start()`, `poll(&mut a)` ->
+`DevicePoll::{Token, Pending, SlowDown}`, `wait_for_token(&mut a)`.
 
 ## SAML bearer (`saml_bearer`)
 

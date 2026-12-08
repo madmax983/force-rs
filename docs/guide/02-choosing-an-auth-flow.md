@@ -6,7 +6,7 @@ builder with `.authenticate(auth)`. Every flow except client credentials needs a
 feature:
 
 ```toml
-force = { version = "...", features = ["jwt"] }   # or auth_code, saml_bearer, username_password, data_cloud
+force = { version = "...", features = ["jwt"] }   # or auth_code, saml_bearer, device_flow, username_password, data_cloud
 ```
 
 ## Decision guide
@@ -17,6 +17,7 @@ force = { version = "...", features = ["jwt"] }   # or auth_code, saml_bearer, u
 | Backend/daemon with a Connected App X.509 cert | JWT Bearer | `jwt` | No — re-auth |
 | Enterprise IdP that signs SAML assertions (no secret in the app) | SAML Bearer Assertion | `saml_bearer` | No — new assertion |
 | Interactive / browser / CLI / native app | Authorization Code + PKCE | `auth_code` | Yes (request `refresh_token` scope) |
+| Headless CLI, SSH session or device with no browser | Device Flow | `device_flow` | Yes (request `refresh_token` scope) |
 | Legacy password integration (org still requires it) | Username-Password | `username_password` | Yes (if org returns one) |
 | Data Cloud (CDP) SQL / query | Data Cloud token exchange | `data_cloud` | No — re-exchange |
 | Marketing Cloud Engagement REST | Installed Package (client credentials) | `force-marketingcloud` crate | No — re-auth |
@@ -140,6 +141,50 @@ assertion. `SamlAssertion::xml(..)` base64url-encodes XML;
   expired, wrong audience or recipient, or a certificate the Connected App does
   not trust).
 - Assertions over 1 MiB are refused before any request.
+
+---
+
+## Device Flow (feature: `device_flow`)
+
+**When to use:** a CLI over SSH, a container or a device with no browser. The
+app shows a short code; the user enters it at a Salesforce URL on any other
+device. No redirect URI, no secret in the app.
+
+**Feature gate:** `device_flow`.
+
+**Connected App:** check **Enable for Device Flow**. Add the `refresh_token`
+scope to stay signed in.
+
+<!-- onramp-fragment: device_flow -->
+```rust
+use force::auth::DeviceFlow;
+use force::client::ForceClientBuilder;
+
+let auth = DeviceFlow::new_production(client_id)
+    .scope("api refresh_token")
+    .on_prompt(|a| println!("Open {} and enter {}", a.verification_uri(), a.user_code()));
+// Prompts, then polls until the user approves, denies, or the code expires.
+let client = ForceClientBuilder::new().authenticate(auth).build().await?;
+```
+
+Constructors: `new(client_id, token_url)`, `new_production`, `new_sandbox`.
+Options: `scope`, `with_client_secret` (only if the app requires one),
+`on_prompt` (default: one line on stderr), `with_dpop`.
+
+To drive it yourself: `start()` returns a `DeviceAuthorization` (`user_code`,
+`verification_uri`, `interval`, `expires_at`); `poll(&mut a)` returns
+`DevicePoll::Token`, `Pending` or `SlowDown`; `wait_for_token(&mut a)` loops.
+After `wait_for_token`, pass the flow to the builder: it reuses that token
+instead of prompting again.
+
+**Gotchas:**
+- `authenticate` blocks until the user acts, up to the 10-minute code lifetime.
+- Polls wait `interval` (default 5 s, max 60 s); `slow_down` adds 5 s.
+- Denial and expiry are `AuthenticationError::TokenRequestFailed` starting with
+  `device flow:`. Call `start()` again for a new code.
+- Every token request tries the stored refresh token first. Persist it with
+  `refresh_token()` and restore it with `set_refresh_token()` to skip the prompt
+  on the next run. A rejected refresh token is dropped and the user is asked again.
 
 ---
 
@@ -379,7 +424,7 @@ API call must carry a fresh proof signed with it (RFC 9449). A call without a
 proof revokes the token.
 
 **How:** create a `Dpop` from an ES256 (P-256) `DpopKey` and pass it to the
-authenticator's `with_dpop`. Supported on client credentials, JWT bearer, SAML bearer and
+authenticator's `with_dpop`. Supported on client credentials, JWT bearer, SAML bearer, Device Flow and
 Authorization Code + PKCE (send `dpop_jkt` in the authorize URL too).
 
 <!-- onramp-fragment: dpop -->

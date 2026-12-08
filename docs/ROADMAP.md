@@ -13,7 +13,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Area | What shipped | Design |
 |------|--------------|--------|
 | Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md) |
-| Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), username-password (`username_password`), refresh-token rotation, DPoP proofs with nonce retry (`dpop`) | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md), [042](adr/042-dpop-support.md) |
+| Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), Device Flow (`device_flow`), username-password (`username_password`), refresh-token rotation, DPoP proofs with nonce retry (`dpop`) | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md), [042](adr/042-dpop-support.md), [049](adr/049-device-flow.md) |
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
 | Bulk API 2.0 | Ingest and streaming query, `refresh` and `consentImport` operations, PK chunking blocker check (`chunking_blockers`) | [008](adr/008-bulk-api-design.md), [046](adr/046-bulk-pk-chunking.md) |
@@ -32,7 +32,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | SOAP Partner | Untyped CRUD, query, search, describe, serde-typed layer, `INVALID_SESSION_ID` retry, relationships, `merge`, `convertLead`, set/reset password, `LimitInfoHeader` | [032](adr/032-soap-api-design.md) |
 | Metadata API | Deploy, validate, quick-deploy, cancel and retrieve zips with status polling and structured deploy failures (`metadata`) | [041](adr/041-metadata-api-design.md) |
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
-| Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
+| Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
 
 ### Sibling crates

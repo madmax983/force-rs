@@ -600,7 +600,7 @@ mod tests {
         // the timeout.
         let policy = SqlQueryPolicy {
             timeout: Duration::from_millis(50),
-            poll_interval: Duration::from_secs(60),
+            poll_interval: Duration::from_mins(1),
             ..fast_policy()
         };
         let started = std::time::Instant::now();

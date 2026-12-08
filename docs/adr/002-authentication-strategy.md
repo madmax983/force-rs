@@ -13,6 +13,7 @@ Salesforce supports multiple OAuth 2.0 authentication flows, each suited for dif
 - **SAML Bearer** - SSO scenarios (shipped as `saml_bearer`, see [ADR-040](040-saml-bearer-flow.md))
 - **Username/Password** - Legacy/testing (deprecated)
 - **Web Server** - Interactive user login
+- **Device Flow** - Headless CLIs and devices (shipped as `device_flow`, see [ADR-049](049-device-flow.md))
 - **Refresh Token** - Long-lived sessions
 
 We need an authentication architecture that:

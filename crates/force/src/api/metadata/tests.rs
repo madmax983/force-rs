@@ -276,8 +276,8 @@ mod integration {
         let c = client(&server).await;
         let id = AsyncProcessId::new(ID).must();
         let policy = MetadataPollPolicy {
-            initial_interval: Duration::from_secs(60),
-            max_interval: Duration::from_secs(60),
+            initial_interval: Duration::from_mins(1),
+            max_interval: Duration::from_mins(1),
             timeout: Duration::from_millis(50),
         };
         let err = c.metadata().poll_deploy(&id, policy).await.err().must();

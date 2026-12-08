@@ -73,6 +73,8 @@ jwt = ["dep:jsonwebtoken"]
 username_password = []
 # OAuth 2.0 SAML Bearer Assertion flow (RFC 7522)
 saml_bearer = []
+# OAuth 2.0 Device Flow (headless CLIs and devices)
+device_flow = []
 # OAuth 2.0 Authorization Code + PKCE flow
 auth_code = ["dep:sha2", "dep:getrandom"]
 # DPoP (RFC 9449) proofs for token and API requests
@@ -133,7 +135,7 @@ api_catalog = []
 bench-internals = ["soap"]
 
 # Meta features
-full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog", "dpop", "prompt_templates", "agent_testing", "invocable_actions", "streaming"]
+full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code", "saml_bearer", "device_flow", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models", "agent_api", "account_engagement", "analytics", "soap", "api_catalog", "dpop", "prompt_templates", "agent_testing", "invocable_actions", "streaming"]
 all = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 
 [[example]]

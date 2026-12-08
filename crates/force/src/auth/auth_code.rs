@@ -590,7 +590,9 @@ impl AuthorizationCode {
 
     /// Revokes and clears the stored refresh token, if present.
     ///
-    /// A no-op returning `Ok(())` when no refresh token is stored.
+    /// A no-op returning `Ok(())` when no refresh token is stored. The slot is
+    /// cleared only if it still holds the token that was revoked, so a newer
+    /// refresh token stored while the revoke call was in flight is kept.
     ///
     /// # Errors
     ///
@@ -600,7 +602,12 @@ impl AuthorizationCode {
         if let Some(rt) = stored {
             self.revoke(rt.expose_secret()).await?;
             let mut guard = self.refresh_token.write().await;
-            *guard = None;
+            if guard
+                .as_ref()
+                .is_some_and(|current| current.expose_secret() == rt.expose_secret())
+            {
+                *guard = None;
+            }
         }
         Ok(())
     }
@@ -1255,6 +1262,46 @@ mod tests {
         auth.set_refresh_token("to_revoke").await;
         assert!(auth.revoke_stored_refresh_token().await.is_ok());
         assert_eq!(auth.refresh_token().await, None);
+    }
+
+    /// Regression for #1513: a refresh token stored while the revoke call is in
+    /// flight must survive; only the revoked token may be cleared.
+    #[tokio::test]
+    async fn test_revoke_stored_refresh_token_keeps_newer_token() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/services/oauth2/revoke"))
+            .respond_with(
+                ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(300)),
+            )
+            .mount(&server)
+            .await;
+
+        let auth = AuthorizationCode::new(
+            "cid",
+            None,
+            "cb",
+            "code",
+            "verifier",
+            format!("{}/services/oauth2/token", server.uri()),
+        );
+        auth.set_refresh_token("old_token").await;
+
+        let revoker = auth.clone();
+        let revoke = tokio::spawn(async move { revoker.revoke_stored_refresh_token().await });
+
+        // Wait until the revoke request is in flight, then store a newer token.
+        for _ in 0..100 {
+            if !server.received_requests().await.must().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        auth.set_refresh_token("new_token").await;
+
+        assert!(revoke.await.must().is_ok());
+        assert_eq!(auth.refresh_token().await.as_deref(), Some("new_token"));
     }
 
     #[tokio::test]
