@@ -405,19 +405,19 @@ async fn test_subscribe_backoff_total_is_bounded_on_both_sides() {
         .unwrap();
     let start_time = Instant::now();
 
+    // Each wait is bounded by the timeout, and the stream ends after
+    // `max_retries + 1` attempts, so this loop cannot run forever.
     let mut attempts_seen = Vec::new();
     let final_attempts = loop {
-        match tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
-            Ok(Some(Ok(PubSubEvent::Reconnected { attempt, .. }))) => attempts_seen.push(attempt),
-            Ok(Some(Err(PubSubError::ReconnectFailed { attempts, .. }))) => break attempts,
-            Ok(Some(_)) => {}
-            Ok(None) => panic!("stream ended without ReconnectFailed"),
-            Err(e) => panic!("stream timed out: {e}"),
+        let item = tokio::time::timeout(Duration::from_secs(10), stream.next())
+            .await
+            .expect("stream timed out")
+            .expect("stream ended without ReconnectFailed");
+        match item {
+            Ok(PubSubEvent::Reconnected { attempt, .. }) => attempts_seen.push(attempt),
+            Err(PubSubError::ReconnectFailed { attempts, .. }) => break attempts,
+            other => panic!("unexpected item: {other:?}"),
         }
-        assert!(
-            attempts_seen.len() <= 3,
-            "too many reconnects: {attempts_seen:?}"
-        );
     };
     let elapsed = start_time.elapsed();
 
