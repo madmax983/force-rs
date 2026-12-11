@@ -117,19 +117,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Write JWT private key to file
-        if: ${{ env.SF_JWT_CLIENT_ID != '' }}
-        env:
-          SF_JWT_PRIVATE_KEY: ${{ secrets.SF_JWT_PRIVATE_KEY }}
-        run: |
-          if [ -z "$SF_JWT_PRIVATE_KEY" ]; then
-            echo "SF_JWT_PRIVATE_KEY secret is required when SF_JWT_CLIENT_ID is set" >&2
-            exit 1
-          fi
-          printf '%b' "$SF_JWT_PRIVATE_KEY" > /tmp/jwt_live_key.pem
-          chmod 600 /tmp/jwt_live_key.pem
-          echo "SF_JWT_PRIVATE_KEY_PATH=/tmp/jwt_live_key.pem" >> "$GITHUB_ENV"
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -137,46 +124,56 @@ jobs:
         id: setup
         uses: Swatinem/rust-cache@v2
 
+      # Writes the key to /tmp/jwt_live_key.pem (mode 600, `printf '%b'`
+      # escapes expanded) and exports SF_JWT_PRIVATE_KEY_PATH.
+      - name: Write JWT private key to file
+        id: jwt
+        if: ${{ env.SF_JWT_CLIENT_ID != '' }}
+        env:
+          SF_JWT_PRIVATE_KEY: ${{ secrets.SF_JWT_PRIVATE_KEY }}
+        run: cargo xtask live write-jwt-key
+
       # Each tier runs even when an earlier tier failed, so one broken tier
       # cannot hide the others. The job still fails if any tier fails. A tier
-      # is skipped only when the run is cancelled or setup did not finish.
+      # is skipped only when the run is cancelled or setup (toolchain, cache,
+      # JWT key) did not finish.
 
       - name: Run force live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force --all-features --test live_salesforce -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test salesforce
 
       - name: Run force core-tier live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force --all-features --test live_core -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test core
 
       - name: Run force special-surface live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force --all-features --test live_special -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test special
 
       - name: Run force SOAP live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force --all-features --test live_soap -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test soap
 
       - name: Run force Account Engagement live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force --all-features --test live_account_engagement -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test account-engagement
 
       - name: Run Marketing Cloud live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force-marketingcloud --test live_marketingcloud -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test marketingcloud
 
       - name: Run Pub/Sub live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force-pubsub --test live_salesforce_pubsub -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test pubsub
 
       - name: Run force-sync CDC live tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: cargo test -p force-sync --features durable --test live_cdc -- --ignored --test-threads=1
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test sync-cdc
 
       - name: Run read-only examples (crates/force/examples)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/onramp/run_live_examples.sh
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.jwt.outcome != 'failure' }}
+        run: cargo xtask live test examples
 
       - name: Cleanup private key
         if: always()
-        run: rm -f /tmp/jwt_live_key.pem
+        run: cargo xtask live remove-jwt-key

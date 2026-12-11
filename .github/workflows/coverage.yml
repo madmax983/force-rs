@@ -49,37 +49,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-tarpaulin
-        run: cargo install cargo-tarpaulin --locked
+        run: cargo xtask install tarpaulin
 
       # The second harvest shard for the multi-shard durable sync test.
       - name: Create the second harvest shard database
-        run: PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database force_sync_test_shard1"
+        run: cargo xtask create-shard-db
 
       - name: Generate coverage report
-        run: |
-          cargo tarpaulin \
-            --workspace \
-            --all-features \
-            --timeout 600 \
-            --exclude-files 'vendor/*' \
-            --out Xml \
-            --out Html \
-            --output-dir ./coverage \
-            -- --test-threads 1
+        run: cargo xtask coverage unit
 
       # The ptrace engine segfaults on the harvest worker threads, so this
       # run uses the LLVM engine. Codecov merges both uploads.
       - name: Generate force-sync Postgres coverage report
-        run: |
-          cargo tarpaulin \
-            --engine llvm \
-            -p force-sync \
-            --features durable \
-            --timeout 600 \
-            --exclude-files 'vendor/*' \
-            --out Xml \
-            --output-dir ./coverage-postgres \
-            -- --ignored --test-threads 1
+        run: cargo xtask coverage postgres
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
@@ -101,43 +83,12 @@ jobs:
             coverage-postgres/
           retention-days: 30
 
-      - name: Extract coverage percentage
+      # Sets `percentage` for the PR comment and writes the job summary
+      # (informational thresholds: 85% target, 70% floor).
+      - name: Coverage percentage and summary
         id: coverage
-        run: |
-          # Extract coverage percentage from XML
-          COVERAGE=$(grep -oP 'line-rate="\K[0-9.]+' coverage/cobertura.xml | head -1 || echo "0")
-          COVERAGE_PCT=$(echo "$COVERAGE * 100" | bc)
-          echo "percentage=$COVERAGE_PCT" >> $GITHUB_OUTPUT
-          echo "Coverage: $COVERAGE_PCT%"
-
-      - name: Generate summary
         if: always()
-        run: |
-          echo "## Code Coverage Report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [ -f coverage/cobertura.xml ]; then
-            COVERAGE=$(grep -oP 'line-rate="\K[0-9.]+' coverage/cobertura.xml | head -1 || echo "0")
-            COVERAGE_PCT=$(printf "%.2f" $(echo "$COVERAGE * 100" | bc))
-
-            echo "**Overall Coverage:** ${COVERAGE_PCT}%" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-
-            if (( $(echo "$COVERAGE_PCT >= 85" | bc -l) )); then
-              echo "✅ Coverage meets or exceeds 85% target" >> $GITHUB_STEP_SUMMARY
-            elif (( $(echo "$COVERAGE_PCT >= 70" | bc -l) )); then
-              echo "⚠️ Coverage is below 85% target but above 70%" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "❌ Coverage is below 70% - consider adding more tests" >> $GITHUB_STEP_SUMMARY
-            fi
-
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Note: Coverage thresholds are informational only for now." >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Full HTML report available in artifacts." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "Coverage report generation failed" >> $GITHUB_STEP_SUMMARY
-          fi
+        run: cargo xtask coverage report
 
       - name: Comment on PR
         if: github.event_name == 'pull_request' && always()

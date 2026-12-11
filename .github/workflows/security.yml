@@ -32,21 +32,19 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo xtask install audit
 
       - name: Run cargo audit
-        run: cargo audit --json > audit-results.json
+        run: cargo xtask audit json
         continue-on-error: true
 
       - name: Check for vulnerabilities
         id: check
-        run: |
-          if cargo audit --deny warnings; then
-            echo "status=passed" >> $GITHUB_OUTPUT
-          else
-            echo "status=failed" >> $GITHUB_OUTPUT
-          fi
+        run: cargo xtask audit check
 
       - name: Upload audit results
         uses: actions/upload-artifact@v4
@@ -58,19 +56,7 @@ jobs:
 
       - name: Generate summary
         if: always()
-        run: |
-          echo "## Security Audit Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [ "${{ steps.check.outputs.status }}" == "passed" ]; then
-            echo "✅ No known vulnerabilities found" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "⚠️ Vulnerabilities detected - see details below" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-            cargo audit 2>&1 | head -n 50 >> $GITHUB_STEP_SUMMARY || true
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          fi
+        run: cargo xtask audit summary --status "${{ steps.check.outputs.status }}"
 
       - name: Comment on PR (if vulnerabilities found)
         if: github.event_name == 'pull_request' && steps.check.outputs.status == 'failed'
@@ -94,9 +80,7 @@ jobs:
         # The steps above record the result without failing so the report,
         # summary and PR comment still run; this step makes the job gate.
         if: steps.check.outputs.status != 'passed'
-        run: |
-          echo "::error::cargo audit found unignored advisories (see job summary)"
-          exit 1
+        run: cargo xtask audit gate --status "${{ steps.check.outputs.status }}"
 
   cargo-deny:
     name: License and Dependency Check
@@ -108,50 +92,14 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked
+        run: cargo xtask install deny
 
+      # deny.toml at the workspace root holds the license, advisory, ban and
+      # source policy. The task writes the job summary whether or not the
+      # check passes.
       - name: Check licenses and advisories
-        run: |
-          # Create basic deny.toml if it doesn't exist
-          if [ ! -f deny.toml ]; then
-            cat > deny.toml << 'EOF'
-          [advisories]
-          db-path = "~/.cargo/advisory-db"
-          db-urls = ["https://github.com/rustsec/advisory-db"]
-          vulnerability = "deny"
-          unmaintained = "warn"
-          yanked = "warn"
-          notice = "warn"
-
-          [licenses]
-          unlicensed = "deny"
-          allow = [
-              "MIT",
-              "Apache-2.0",
-              "Apache-2.0 WITH LLVM-exception",
-              "BSD-2-Clause",
-              "BSD-3-Clause",
-              "ISC",
-              "Unicode-DFS-2016",
-          ]
-          copyleft = "warn"
-
-          [bans]
-          multiple-versions = "warn"
-          wildcards = "warn"
-
-          [sources]
-          unknown-registry = "deny"
-          unknown-git = "deny"
-          EOF
-          fi
-
-          cargo deny check
-
-      - name: Generate summary
-        if: always()
-        run: |
-          echo "## License and Dependency Check" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Checked licenses, advisories, and dependency sources." >> $GITHUB_STEP_SUMMARY
+        run: cargo xtask deny

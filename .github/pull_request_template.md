@@ -5,9 +5,8 @@
 
 ## Validation
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --workspace --all-features --all-targets -- -D warnings`
-- [ ] `cargo test --workspace --all-features -- --test-threads=1`
+- [ ] `cargo xtask ci` (fmt check, clippy, unit tests, rustdoc fences, doc tests)
+- [ ] `cargo xtask onramp all` and `cargo xtask folio all` if docs changed
 
 ## Governance Checklist
 

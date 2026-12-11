@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "CI and maintenance tasks for the force-rs workspace (`cargo xtask <task>`)"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Scripting: `sh` runs commands, `fs`/`env` cover files and env vars,
+# `cli` brings clap's derives, `json` reads cargo-mutants' report.
+smop = { version = "0.4", default-features = false, features = ["sh", "fs", "env", "cli", "json"] }

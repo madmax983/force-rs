@@ -25,11 +25,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-mutants
-        run: cargo install cargo-mutants --locked
+        run: cargo xtask install mutants
 
       - name: Run mutation tests
-        run: |
-          cargo mutants --no-shuffle -j 2 --workspace --all-features -- --all-targets
+        run: cargo xtask mutants run
         continue-on-error: true
 
       - name: Archive mutants output
@@ -44,21 +43,7 @@ jobs:
 
       - name: Generate summary
         if: always()
-        run: |
-          if [ -f mutants.out.json ]; then
-            echo "## Mutation Testing Results" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Full report available in artifacts." >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-
-            # Extract key metrics if available
-            if command -v jq &> /dev/null; then
-              echo "### Summary" >> $GITHUB_STEP_SUMMARY
-              jq -r '.summary | to_entries | .[] | "- \(.key): \(.value)"' mutants.out.json >> $GITHUB_STEP_SUMMARY || true
-            fi
-          else
-            echo "Mutation testing output not found" >> $GITHUB_STEP_SUMMARY
-          fi
+        run: cargo xtask mutants summary
 
       - name: Comment on PR (if applicable)
         if: github.event_name == 'pull_request' && always()
