@@ -45,9 +45,43 @@ const fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
 
-/// Publishes [`PUBLISH_ORDER`]. A dry run packages and verifies every crate.
-/// A real run skips versions already on crates.io and waits for the index
-/// after each upload that a later crate depends on.
+/// One step of a publish run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Upload (or, in a dry run, package and verify) a crate.
+    Publish(Step),
+    /// The version is already on crates.io.
+    Skip(&'static str),
+    /// Wait for the crates.io index before the next crate.
+    WaitForIndex,
+}
+
+/// What a publish run does, in order. A dry run packages and verifies every
+/// crate. A real run skips versions already on crates.io and waits for the
+/// index after each upload that a later crate depends on.
+///
+/// # Errors
+///
+/// `is_published` fails.
+pub fn publish_plan(
+    dry_run: bool,
+    mut is_published: impl FnMut(&str) -> Result<bool>,
+) -> Result<Vec<Action>> {
+    let mut plan = Vec::new();
+    for (index, krate) in PUBLISH_ORDER.iter().enumerate() {
+        if !dry_run && is_published(krate)? {
+            plan.push(Action::Skip(krate));
+            continue;
+        }
+        plan.push(Action::Publish(publish_step(krate, dry_run)));
+        if !dry_run && index + 1 < PUBLISH_ORDER.len() {
+            plan.push(Action::WaitForIndex);
+        }
+    }
+    Ok(plan)
+}
+
+/// Publishes [`PUBLISH_ORDER`] as [`publish_plan`] lays out.
 ///
 /// # Errors
 ///
@@ -59,15 +93,17 @@ pub fn publish(root: &Path, dry_run: bool) -> Result<()> {
         "Running in {} mode for {version}",
         if dry_run { "DRY RUN" } else { "PUBLISH" }
     );
-    for (index, krate) in PUBLISH_ORDER.iter().enumerate() {
-        if !dry_run && is_published(root, krate, &version)? {
-            println!("{krate} {version} is already published; skipping upload.");
-            continue;
-        }
-        publish_step(krate, dry_run).run(root)?;
-        if !dry_run && index + 1 < PUBLISH_ORDER.len() {
-            println!("Waiting {}s for the crates.io index", INDEX_WAIT.as_secs());
-            std::thread::sleep(INDEX_WAIT);
+    let plan = publish_plan(dry_run, |krate| is_published(root, krate, &version))?;
+    for action in plan {
+        match action {
+            Action::Publish(step) => step.run(root)?,
+            Action::Skip(krate) => {
+                println!("{krate} {version} is already published; skipping upload.");
+            }
+            Action::WaitForIndex => {
+                println!("Waiting {}s for the crates.io index", INDEX_WAIT.as_secs());
+                std::thread::sleep(INDEX_WAIT);
+            }
         }
     }
     Ok(())
@@ -129,6 +165,70 @@ mod tests {
             "cargo publish -p force-sync"
         );
         assert_eq!(PUBLISH_ORDER, ["force", "force-pubsub", "force-sync"]);
+    }
+
+    fn publishes(plan: &[Action]) -> Vec<String> {
+        plan.iter()
+            .map(|action| match action {
+                Action::Publish(step) => step.to_string(),
+                Action::Skip(krate) => format!("skip {krate}"),
+                Action::WaitForIndex => "wait".to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn dry_run_packages_every_crate_without_checking_or_waiting() -> Result<()> {
+        let plan = publish_plan(true, |_| bail!("a dry run must not query crates.io"))?;
+        assert_eq!(
+            publishes(&plan),
+            [
+                "cargo publish -p force --dry-run",
+                "cargo publish -p force-pubsub --dry-run",
+                "cargo publish -p force-sync --dry-run",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn real_run_waits_between_uploads() -> Result<()> {
+        let plan = publish_plan(false, |_| Ok(false))?;
+        assert_eq!(
+            publishes(&plan),
+            [
+                "cargo publish -p force",
+                "wait",
+                "cargo publish -p force-pubsub",
+                "wait",
+                "cargo publish -p force-sync",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn real_run_skips_published_crates() -> Result<()> {
+        let plan = publish_plan(false, |krate| Ok(krate != "force-sync"))?;
+        assert_eq!(
+            publishes(&plan),
+            [
+                "skip force",
+                "skip force-pubsub",
+                "cargo publish -p force-sync"
+            ]
+        );
+        assert!(publish_plan(false, |_| bail!("offline")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn is_published_fails_closed_for_an_unknown_version() -> Result<()> {
+        // curl -f exits non-zero for a 404 or no network; both read as
+        // "not published", which makes a real run try the upload.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(!is_published(root, "force", "0.0.0-no-such-version")?);
+        Ok(())
     }
 
     #[test]

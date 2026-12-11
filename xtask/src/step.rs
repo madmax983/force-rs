@@ -124,6 +124,19 @@ impl Step {
     }
 }
 
+impl Step {
+    /// Runs the command and returns stdout and stderr together, whatever its
+    /// exit code (as `cmd 2>&1`).
+    ///
+    /// # Errors
+    ///
+    /// The command does not start.
+    pub fn combined_output(&self, root: &Path) -> Result<String> {
+        let output = self.command(root).stderr_to_stdout().output_raw()?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let program = match self.program {
@@ -185,6 +198,19 @@ mod tests {
         let bad = Step::cargo(["definitely-not-a-cargo-subcommand"]);
         assert!(bad.run(&root).is_err());
         assert!(!bad.passes(&root)?);
+        Ok(())
+    }
+
+    #[test]
+    fn combined_output_keeps_stderr_and_ignores_the_exit_code() -> Result<()> {
+        let root = std::env::temp_dir();
+        let out = Step::cargo(["definitely-not-a-cargo-subcommand"]).combined_output(&root)?;
+        assert!(out.contains("no such command"));
+        assert!(
+            Step::cargo(["--version"])
+                .combined_output(&root)?
+                .starts_with("cargo ")
+        );
         Ok(())
     }
 

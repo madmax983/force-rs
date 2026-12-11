@@ -339,6 +339,11 @@ pub fn audit_json() -> Step {
     Step::cargo(["audit", "--json"]).stdout_file("audit-results.json")
 }
 
+/// `cargo audit` (plain report, for the job summary).
+pub fn audit_report() -> Step {
+    Step::cargo(["audit"])
+}
+
 /// `cargo audit --deny warnings`.
 pub fn audit_deny() -> Step {
     Step::cargo(["audit", "--deny", "warnings"])
@@ -576,6 +581,7 @@ mod tests {
             "cargo audit --json > audit-results.json"
         );
         assert_eq!(line(&audit_deny()), "cargo audit --deny warnings");
+        assert_eq!(line(&audit_report()), "cargo audit");
         assert_eq!(
             line(&cleanroom()),
             "bash scripts/onramp/cleanroom_quickstart.sh"

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use smop::prelude::*;
 
-use crate::step::run_all;
+use crate::step::{Step, run_all};
 use crate::tasks::{Folio, Onramp, Suite, Tier, Tool};
 
 /// force-rs CI and maintenance tasks.
@@ -189,82 +189,85 @@ fn workspace_root() -> PathBuf {
     xtask.parent().unwrap_or(xtask).to_path_buf()
 }
 
+/// The commands a task runs, for tasks that are only commands. `None` for
+/// tasks that do more (summaries, files, publishing).
+fn commands(task: &Task) -> Result<Option<Vec<Step>>> {
+    let test = |suite, exclude: &[String]| tasks::test(suite, exclude).map_err(|e| anyhow!(e));
+    let steps = match task {
+        Task::Ci => vec![
+            tasks::fmt(true),
+            tasks::clippy(),
+            test(Suite::Unit, &[])?,
+            tasks::rustdoc_fences(),
+            test(Suite::Doc, &[])?,
+        ],
+        Task::Fmt { check } => vec![tasks::fmt(*check)],
+        Task::Clippy => vec![tasks::clippy()],
+        Task::Test { suite, exclude } => vec![test(*suite, exclude)?],
+        Task::Build { exclude } => vec![tasks::build(exclude)],
+        Task::RustdocFences => vec![tasks::rustdoc_fences()],
+        Task::Onramp { check } => tasks::onramp(*check),
+        Task::Folio { check } => tasks::folio(*check),
+        Task::Cleanroom => vec![tasks::cleanroom()],
+        Task::CreateShardDb => vec![tasks::create_shard_db()],
+        Task::Install { tool } => vec![tasks::install(*tool)],
+        Task::Coverage(Coverage::Unit) => vec![tasks::coverage_unit()],
+        Task::Coverage(Coverage::Postgres) => vec![tasks::coverage_postgres()],
+        Task::Mutants(Mutants::Run) => vec![tasks::mutants()],
+        Task::Audit(Audit::Json) => vec![tasks::audit_json()],
+        Task::Live(Live::Test { tier }) => vec![tasks::live(*tier)],
+        Task::Coverage(Coverage::Report)
+        | Task::Mutants(Mutants::Summary)
+        | Task::Audit(_)
+        | Task::Deny
+        | Task::Live(_)
+        | Task::Release(_) => return Ok(None),
+    };
+    Ok(Some(steps))
+}
+
 fn run(task: Task, root: &Path) -> Result<()> {
+    if let Some(steps) = commands(&task)? {
+        return run_all(&steps, root);
+    }
     match task {
-        Task::Ci => run_all(
-            &[
-                tasks::fmt(true),
-                tasks::clippy(),
-                tasks::test(Suite::Unit, &[]).map_err(|e| anyhow!(e))?,
-                tasks::rustdoc_fences(),
-                tasks::test(Suite::Doc, &[]).map_err(|e| anyhow!(e))?,
-            ],
-            root,
-        ),
-        Task::Fmt { check } => tasks::fmt(check).run(root),
-        Task::Clippy => tasks::clippy().run(root),
-        Task::Test { suite, exclude } => tasks::test(suite, &exclude)
-            .map_err(|e| anyhow!(e))?
-            .run(root),
-        Task::Build { exclude } => tasks::build(&exclude).run(root),
-        Task::RustdocFences => tasks::rustdoc_fences().run(root),
-        Task::Onramp { check } => run_all(&tasks::onramp(check), root),
-        Task::Folio { check } => run_all(&tasks::folio(check), root),
-        Task::Cleanroom => tasks::cleanroom().run(root),
-        Task::CreateShardDb => tasks::create_shard_db().run(root),
-        Task::Install { tool } => tasks::install(tool).run(root),
-        Task::Coverage(cmd) => coverage(cmd, root),
-        Task::Mutants(cmd) => mutants(cmd, root),
+        Task::Coverage(_) => coverage_report(root),
+        Task::Mutants(_) => mutants_summary(root),
         Task::Audit(cmd) => audit(cmd, root),
         Task::Deny => {
             let result = tasks::deny().run(root);
             gha::summary(report::DENY_SUMMARY)?;
             result
         }
-        Task::Live(cmd) => match cmd {
-            Live::Test { tier } => tasks::live(tier).run(root),
-            Live::WriteJwtKey => live::write_key(Path::new(live::KEY_PATH)),
-            Live::RemoveJwtKey => live::remove_key(Path::new(live::KEY_PATH)),
-        },
-        Task::Release(cmd) => match cmd {
-            Release::Publish { dry_run } => release::publish(root, dry_run),
-            Release::Notes { tag, out } => release_notes(root, tag, &out),
-        },
+        Task::Live(Live::WriteJwtKey) => live::write_key(Path::new(live::KEY_PATH)),
+        Task::Live(_) => live::remove_key(Path::new(live::KEY_PATH)),
+        Task::Release(Release::Publish { dry_run }) => release::publish(root, dry_run),
+        Task::Release(Release::Notes { tag, out }) => release_notes(root, tag, &out),
+        _ => bail!("task has no runner"),
     }
 }
 
-fn coverage(cmd: Coverage, root: &Path) -> Result<()> {
-    match cmd {
-        Coverage::Unit => tasks::coverage_unit().run(root),
-        Coverage::Postgres => tasks::coverage_postgres().run(root),
-        Coverage::Report => {
-            let report = root.join("coverage/cobertura.xml");
-            let rate = if report.exists() {
-                report::line_rate(&fs::read_string(&report)?)
-            } else {
-                None
-            };
-            let pct = report::percentage(rate);
-            println!("Coverage: {pct}%");
-            gha::set_output("percentage", &pct)?;
-            gha::summary(&report::coverage_summary(rate))
-        }
-    }
+fn coverage_report(root: &Path) -> Result<()> {
+    let report = root.join("coverage/cobertura.xml");
+    let rate = if report.exists() {
+        report::line_rate(&fs::read_string(&report)?)
+    } else {
+        None
+    };
+    let pct = report::percentage(rate);
+    println!("Coverage: {pct}%");
+    gha::set_output("percentage", &pct)?;
+    gha::summary(&report::coverage_summary(rate))
 }
 
-fn mutants(cmd: Mutants, root: &Path) -> Result<()> {
-    match cmd {
-        Mutants::Run => tasks::mutants().run(root),
-        Mutants::Summary => {
-            let report = ["mutants.out/outcomes.json", "mutants.out.json"]
-                .into_iter()
-                .map(|name| root.join(name))
-                .find(|path| path.exists())
-                .map(fs::read_string)
-                .transpose()?;
-            gha::summary(&report::mutants_summary(report.as_deref()))
-        }
-    }
+fn mutants_summary(root: &Path) -> Result<()> {
+    let report = ["mutants.out/outcomes.json", "mutants.out.json"]
+        .into_iter()
+        .map(|name| root.join(name))
+        .find(|path| path.exists())
+        .map(fs::read_string)
+        .transpose()?;
+    gha::summary(&report::mutants_summary(report.as_deref()))
 }
 
 fn audit(cmd: Audit, root: &Path) -> Result<()> {
@@ -279,12 +282,7 @@ fn audit(cmd: Audit, root: &Path) -> Result<()> {
             let details = if passed {
                 String::new()
             } else {
-                let captured = sh::cargo()
-                    .arg("audit")
-                    .dir(root)
-                    .stderr_to_stdout()
-                    .output_raw()?;
-                String::from_utf8_lossy(&captured.stdout).into_owned()
+                tasks::audit_report().combined_output(root)?
             };
             gha::summary(&report::audit_summary(passed, &details))
         }
@@ -341,6 +339,83 @@ mod tests {
         }
         ensure!(Cli::try_parse_from(["xtask", "test", "nope"]).is_err());
         Ok(())
+    }
+
+    fn parse(line: &str) -> Result<Task> {
+        Ok(Cli::try_parse_from(line.split(' '))?.task)
+    }
+
+    fn command_lines(line: &str) -> Result<Option<Vec<String>>> {
+        Ok(commands(&parse(line)?)?.map(|steps| steps.iter().map(ToString::to_string).collect()))
+    }
+
+    #[test]
+    fn command_tasks_map_to_their_steps() -> Result<()> {
+        let one = |line: &str| -> Result<String> {
+            let lines = command_lines(line)?.context("not a command task")?;
+            ensure!(lines.len() == 1, "{line}: {lines:?}");
+            Ok(lines[0].clone())
+        };
+        ensure!(command_lines("xtask ci")?.map(|l| l.len()) == Some(5));
+        ensure!(one("xtask fmt --check")? == "cargo fmt --all -- --check");
+        ensure!(one("xtask clippy")?.starts_with("cargo clippy --workspace"));
+        ensure!(
+            one("xtask test default --exclude force-sync")?
+                == "cargo test --workspace --exclude force-sync"
+        );
+        ensure!(commands(&parse("xtask test sync-durable --exclude x")?).is_err());
+        ensure!(one("xtask build --exclude force-fuzz")?.contains("--exclude force-fuzz"));
+        ensure!(one("xtask rustdoc-fences")?.ends_with("check_rustdoc_fences.py"));
+        ensure!(command_lines("xtask onramp all")?.map(|l| l.len()) == Some(12));
+        ensure!(command_lines("xtask folio all")?.map(|l| l.len()) == Some(3));
+        ensure!(one("xtask cleanroom")?.ends_with("cleanroom_quickstart.sh"));
+        ensure!(one("xtask create-shard-db")?.starts_with("psql"));
+        ensure!(one("xtask install deny")? == "cargo install cargo-deny --locked");
+        ensure!(one("xtask coverage unit")?.contains("./coverage "));
+        ensure!(one("xtask coverage postgres")?.contains("--engine llvm"));
+        ensure!(one("xtask mutants run")?.starts_with("cargo mutants"));
+        ensure!(one("xtask audit json")? == "cargo audit --json > audit-results.json");
+        ensure!(one("xtask live test pubsub")?.contains("live_salesforce_pubsub"));
+        for line in [
+            "xtask coverage report",
+            "xtask mutants summary",
+            "xtask audit check",
+            "xtask audit summary --status passed",
+            "xtask audit gate --status passed",
+            "xtask deny",
+            "xtask live write-jwt-key",
+            "xtask live remove-jwt-key",
+            "xtask release publish",
+            "xtask release notes",
+        ] {
+            ensure!(
+                command_lines(line)?.is_none(),
+                "{line} should not be a plain command"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reports_read_files_under_the_root() -> Result<()> {
+        let dir = fs::temp_dir()?;
+        let root = dir.path();
+        coverage_report(root)?;
+        fs::write_with_parents(
+            root.join("coverage/cobertura.xml"),
+            r#"<coverage line-rate="0.9">"#,
+        )?;
+        coverage_report(root)?;
+        mutants_summary(root)?;
+        fs::write_with_parents(root.join("mutants.out/outcomes.json"), r#"{"caught": 1}"#)?;
+        mutants_summary(root)?;
+        run(parse("xtask coverage report")?, root)?;
+        run(parse("xtask mutants summary")?, root)
+    }
+
+    #[test]
+    fn command_tasks_run_their_steps() -> Result<()> {
+        run(parse("xtask rustdoc-fences")?, &workspace_root())
     }
 
     #[test]
