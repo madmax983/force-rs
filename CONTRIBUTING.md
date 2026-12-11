@@ -46,8 +46,7 @@ cargo fmt
 6. Check:
    ```bash
    cargo fmt
-   cargo clippy -- -D warnings
-   cargo test
+   cargo xtask ci   # what CI's Fast Gates job runs: fmt check, clippy, tests, doc tests
    ```
 7. Commit with a clear message that references the issue, and open a PR that says what changed and why.
 
@@ -57,7 +56,7 @@ cargo fmt
 - A bug-fix PR includes a test that reproduces the bug.
 - CI must pass and a maintainer must approve before merge.
 
-CI runs in three lanes: format, clippy and unit tests on every PR; the full feature matrix and cross-platform tests on push; live-contract tests nightly against a real org.
+CI runs in three lanes: format, clippy and unit tests on every PR; the full feature matrix and cross-platform tests on push; live-contract tests nightly against a real org. Every CI step calls `cargo xtask <task>` (see [xtask/README.md](xtask/README.md)), so you can run any step locally with the same command.
 
 Every PR also compiles every doc example:
 

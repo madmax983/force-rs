@@ -11,6 +11,9 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+# Every step that does work runs `cargo xtask <task>` (xtask/, ADR-051), so CI
+# and a laptop run the same commands. `cargo xtask --help` lists the tasks.
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -32,20 +35,20 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo xtask fmt --check
 
       - name: Clippy (deny warnings)
-        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+        run: cargo xtask clippy
 
       - name: Unit-focused tests (all features)
-        run: cargo test --workspace --all-features --lib --tests -- --test-threads=1
+        run: cargo xtask test unit
 
       # Every rustdoc example compiles (`no_run`) or runs; none are `ignore`d.
       - name: Refuse ignored rustdoc examples
-        run: python3 scripts/onramp/check_rustdoc_fences.py
+        run: cargo xtask rustdoc-fences
 
       - name: Doc tests (all features)
-        run: cargo test --workspace --all-features --doc
+        run: cargo xtask test doc
 
   onramp-docs-snippets:
     name: Onramp (README snippet CI)
@@ -61,40 +64,40 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Check README/docs `force` version pins match the workspace version
-        run: bash scripts/onramp/check_version_pins.sh
+        run: cargo xtask onramp version-pins
 
       - name: Compile every runnable README code sample against the workspace crate
-        run: bash scripts/onramp/compile_readme_snippets.sh
+        run: cargo xtask onramp readme-snippets
 
       - name: Compile every README "More Examples" row with its documented single feature flag
-        run: python3 scripts/onramp/check_examples_table.py
+        run: cargo xtask onramp examples-table
 
       - name: Check getting-started feature-flag matrix against Cargo.toml
-        run: python3 scripts/onramp/check_feature_matrix.py
+        run: cargo xtask onramp feature-matrix
 
       - name: Compile every auth-flow-guide fragment against the workspace crate
-        run: bash scripts/onramp/compile_auth_flow_fragments.sh
+        run: cargo xtask onramp auth-fragments
 
       - name: Compile every upgrade-guide "after" fragment against the workspace crate
-        run: bash scripts/onramp/compile_upgrade_fragments.sh
+        run: cargo xtask onramp upgrade-fragments
 
       - name: Compile every operations-guide fragment against the workspace crate
-        run: bash scripts/onramp/compile_operations_fragments.sh
+        run: cargo xtask onramp operations-fragments
 
       - name: Resolve every `use force::` import in the guides against the workspace crate
-        run: python3 scripts/onramp/check_guide_imports.py
+        run: cargo xtask onramp guide-imports
 
       - name: Compile every surface-guide rust fence against the workspace crate
-        run: python3 scripts/onramp/compile_surface_fragments.py
+        run: cargo xtask onramp surface-fragments
 
       - name: Check the agent skill (skills/force-rs) compiles and covers every surface
-        run: python3 scripts/onramp/check_skill.py
+        run: cargo xtask onramp skill
 
       - name: Check every Markdown rust fence has a harness (or a documented exemption)
-        run: python3 scripts/onramp/compile_doc_fences.py audit
+        run: cargo xtask onramp doc-fences-audit
 
       - name: Compile every crate-README / examples-README / guide rust fence
-        run: python3 scripts/onramp/compile_doc_fences.py compile
+        run: cargo xtask onramp doc-fences-compile
 
   folio-docs-drift:
     name: Folio (surfaces table drift scan)
@@ -103,14 +106,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
       - name: Check docs/guide/surfaces/README.md against shipped client accessors
-        run: python3 scripts/folio/surfaces_drift_scan.py
+        run: cargo xtask folio surfaces
 
       - name: Check docs/vantage/ backlog specs against shipped surfaces
-        run: python3 scripts/folio/vantage_backlog_drift_scan.py
+        run: cargo xtask folio vantage
 
       - name: Check corpus internal links and root-reachability of every docs page
-        run: python3 scripts/folio/link_orphan_scan.py
+        run: cargo xtask folio links
 
   force-sync-postgres:
     name: force-sync Postgres Integration
@@ -144,15 +153,15 @@ jobs:
 
       # The second harvest shard for the multi-shard durable sync test.
       - name: Create the second harvest shard database
-        run: PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database force_sync_test_shard1"
+        run: cargo xtask create-shard-db
 
       - name: Run force-sync ignored Postgres tests
-        run: cargo test -p force-sync -- --ignored --test-threads=1
+        run: cargo xtask test sync-postgres
 
-      # `--lib --tests` skips doctests: autumn-harvest 0.7 macros emit an
-      # `ignore` doc fence on every `*_info()` fn that `--ignored` would run.
+      # Runs `--lib --tests` only: autumn-harvest macros emit an `ignore`
+      # doc fence on every `*_info()` fn that `--ignored` would run.
       - name: Run force-sync durable (autumn-harvest) Postgres tests
-        run: cargo test -p force-sync --features durable --lib --tests -- --ignored --test-threads=1
+        run: cargo xtask test sync-durable
 
   full-matrix:
     name: Full Matrix (${{ matrix.rust }})
@@ -188,16 +197,16 @@ jobs:
           key: ${{ matrix.rust }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run tests (no features)
-        run: cargo test --workspace ${{ matrix.exclude_args }} --no-default-features
+        run: cargo xtask test no-default ${{ matrix.exclude_args }}
 
       - name: Run tests (default features)
-        run: cargo test --workspace ${{ matrix.exclude_args }}
+        run: cargo xtask test default ${{ matrix.exclude_args }}
 
       - name: Run tests (all features)
-        run: cargo test --workspace ${{ matrix.exclude_args }} --all-features -- --test-threads=1
+        run: cargo xtask test all-features ${{ matrix.exclude_args }}
 
       - name: Run doc tests
-        run: cargo test --workspace ${{ matrix.exclude_args }} --doc --all-features
+        run: cargo xtask test doc ${{ matrix.exclude_args }}
 
   cross-platform:
     name: Cross-Platform Build (${{ matrix.os }})
@@ -208,11 +217,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            build_args: "--workspace --all-features"
+            exclude_args: ""
           - os: windows-latest
-            build_args: "--workspace --exclude force-fuzz --all-features"
+            exclude_args: "--exclude force-fuzz"
           - os: macos-latest
-            build_args: "--workspace --exclude force-fuzz --all-features"
+            exclude_args: "--exclude force-fuzz"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -226,7 +235,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build workspace
-        run: cargo build ${{ matrix.build_args }}
+        run: cargo xtask build ${{ matrix.exclude_args }}
 
       - name: Run smoke tests
-        run: cargo test --workspace --all-features --lib
+        run: cargo xtask test smoke

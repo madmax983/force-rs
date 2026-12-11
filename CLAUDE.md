@@ -405,6 +405,13 @@ cargo test --features jwt
 cargo test --features bulk
 ```
 
+### CI tasks (`cargo xtask`)
+Every CI step runs `cargo xtask <task>` (the `xtask/` crate, scripted with `smop`; see
+[ADR-051](docs/adr/051-ci-on-xtask-smop.md) and [xtask/README.md](xtask/README.md)).
+`cargo xtask ci` runs the Fast Gates job locally; `cargo xtask --help` lists the rest.
+When a workflow needs a new command, add it as a task with a test pinning its command
+line, then call it from the YAML.
+
 ### Code Quality
 ```bash
 # Format (required before commit)
@@ -699,6 +706,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-048](docs/adr/048-marketing-cloud-soap.md) - Marketing Cloud SOAP API in force-marketingcloud
 - [ADR-049](docs/adr/049-device-flow.md) - OAuth 2.0 Device Flow
 - [ADR-050](docs/adr/050-sobject-tree-api.md) - sObject Tree API in the `composite` feature
+- [ADR-051](docs/adr/051-ci-on-xtask-smop.md) - CI tasks run through `cargo xtask`, scripted with smop
 
 ## Contributing
 

@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 #### Docs and CI
+- CI runs on `cargo xtask`: every workflow step calls a task in the new `xtask` crate (scripted with `smop`), so `cargo xtask ci` reproduces the Fast Gates job locally. Command lines are unchanged and pinned by tests ([ADR-051](docs/adr/051-ci-on-xtask-smop.md)).
 - Every rustdoc example is compiled: the 104 `ignore` fences are now `no_run` doctests (one on a crate-private function became `text`), and doc tests run on every PR. Fixing them corrected examples that called methods that do not exist (`BulkHandler::wait_for_query_job`, `JwtBearerFlow::builder`) or used private module paths.
 - Every Rust block in the Markdown docs is compiled or has a written exemption (`scripts/onramp/compile_doc_fences.py`). This fixed stale examples in `crates/force/examples/README.md` and the `force-pubsub` and `force-sync` READMEs.
 - The nightly live-contract run also runs the read-only examples in `crates/force/examples/`.

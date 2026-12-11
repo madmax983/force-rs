@@ -1,0 +1,6 @@
+[alias]
+# `cargo xtask <task>` runs the workspace's CI and maintenance tasks (see
+# xtask/README.md and ADR-051). The separate target dir keeps the running
+# xtask binary out of the way of the cargo builds it starts, which matters on
+# Windows, where a running executable cannot be overwritten.
+xtask = "run --quiet --package xtask --target-dir target/xtask --"

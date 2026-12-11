@@ -40,13 +40,13 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo xtask fmt --check
 
       - name: Run clippy
-        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+        run: cargo xtask clippy
 
       - name: Run tests
-        run: cargo test --workspace --all-features --lib --tests -- --test-threads=1
+        run: cargo xtask test unit
 
   # ── Publish crates to crates.io in dependency order ─────────────────
   publish:
@@ -64,64 +64,12 @@ jobs:
       - name: Cache cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Determine if dry run
-        id: dry-run
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then
-            echo "flag=--dry-run" >> "$GITHUB_OUTPUT"
-            echo "Running in DRY RUN mode"
-          else
-            echo "flag=" >> "$GITHUB_OUTPUT"
-            echo "Running in PUBLISH mode"
-          fi
-
-      - name: Check published crate versions
-        id: published
-        shell: bash
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-          check_published() {
-            local crate="$1"
-            local output_name="$2"
-            if curl -fsSL -A "force-rs-release-check" "https://crates.io/api/v1/crates/${crate}/${version}" >/dev/null; then
-              echo "${output_name}=true" >> "$GITHUB_OUTPUT"
-              echo "${crate} ${version} is already published; skipping upload."
-            else
-              echo "${output_name}=false" >> "$GITHUB_OUTPUT"
-              echo "${crate} ${version} is not published yet; upload required."
-            fi
-          }
-
-          check_published force force
-          check_published force-pubsub force_pubsub
-          check_published force-sync force_sync
-
-      # Publish in dependency order: force -> force-pubsub -> force-sync
-      - name: Publish force
-        if: steps.dry-run.outputs.flag != '' || steps.published.outputs.force != 'true'
-        run: cargo publish -p force ${{ steps.dry-run.outputs.flag }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-
-      - name: Wait for crates.io index
-        if: steps.dry-run.outputs.flag == '' && steps.published.outputs.force != 'true'
-        run: sleep 30
-
-      - name: Publish force-pubsub
-        if: steps.dry-run.outputs.flag != '' || steps.published.outputs.force_pubsub != 'true'
-        run: cargo publish -p force-pubsub ${{ steps.dry-run.outputs.flag }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-
-      - name: Wait for crates.io index
-        if: steps.dry-run.outputs.flag == '' && steps.published.outputs.force_pubsub != 'true'
-        run: sleep 30
-
-      - name: Publish force-sync
-        if: steps.dry-run.outputs.flag != '' || steps.published.outputs.force_sync != 'true'
-        run: cargo publish -p force-sync ${{ steps.dry-run.outputs.flag }}
+      # Publishes force -> force-pubsub -> force-sync in dependency order.
+      # A manual run with dry_run=true packages and verifies each crate
+      # (`cargo publish --dry-run`). A real run skips versions already on
+      # crates.io and waits 30s for the index after each upload.
+      - name: Publish crates
+        run: cargo xtask release publish ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true') && '--dry-run' || '' }}
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
@@ -139,23 +87,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract version from tag
-        id: version
-        run: echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      # Writes this tag's CHANGELOG.md section to /tmp/release_notes.md
+      # ("Release <tag>" when there is none) and sets the `version` output.
       - name: Extract changelog for this version
-        id: changelog
-        run: |
-          version="${{ steps.version.outputs.version }}"
-          # Strip leading 'v' for changelog lookup
-          semver="${version#v}"
-          # Extract the section for this version from CHANGELOG.md
-          changelog=$(awk "/^## \\[${semver}\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md)
-          if [ -z "$changelog" ]; then
-            changelog="Release ${version}"
-          fi
-          # Write to file to preserve multiline
-          echo "$changelog" > /tmp/release_notes.md
+        id: version
+        run: cargo xtask release notes --out /tmp/release_notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
