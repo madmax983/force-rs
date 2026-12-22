@@ -20,7 +20,7 @@ use force::api::RestOperation;
 | [Bulk](bulk.md) | `client.bulk()` | `bulk` | Bulk API 2.0 high-volume ingest & streaming query |
 | [Composite](composite.md) | `client.composite()` | `composite` | Batch (25), sObject Tree (200 nested inserts) & graph (500) requests in one round-trip |
 | [UI](ui.md) | `client.ui()` | `ui` | Layout-aware records, object info, list views, lookups, favorites |
-| [GraphQL](graphql.md) | `client.graphql()` | `graphql` | Field-precise queries & relationships via a single POST |
+| [GraphQL](graphql.md) | `client.graphql()` | `graphql` | Field-precise queries & relationships in one request; label language, GET queries |
 | [Data Cloud](data-cloud.md) | `client.data_cloud()` | `data_cloud` | Data Cloud REST Connect SQL queries (two-step token exchange) |
 | [Apex REST](apex-rest.md) | `client.apex_rest()` | `apex_rest` | Generic access to custom `/services/apexrest/` endpoints |
 | [CPQ](cpq.md) | `client.cpq()` | `cpq` | Salesforce CPQ quote lifecycle, config, documents, amendments |
