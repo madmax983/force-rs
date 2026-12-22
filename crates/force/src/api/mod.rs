@@ -67,12 +67,16 @@ pub mod metadata;
 
 pub(crate) mod query_stream;
 pub(crate) mod rest_operation;
+pub(crate) mod sobject;
 pub(crate) mod soql;
+pub(crate) mod soql_bind;
 
 pub use rest_operation::RestOperation;
+pub use sobject::SObject;
 pub use soql::{
     ComparisonOperator, FormulaLiteral, FormulaOperator, SoqlQueryBuilder, escape_soql,
 };
+pub use soql_bind::{Soql, SoqlList, ToSoql};
 
 pub(crate) mod builder_unwrap;
 pub(crate) mod path_utils;

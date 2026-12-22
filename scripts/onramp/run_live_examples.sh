@@ -32,6 +32,7 @@ EXAMPLES=(
     org_limits
     describe
     soql_query
+    typed_query
     dynamic_query
     search
     query_plan

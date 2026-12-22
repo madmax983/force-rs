@@ -227,6 +227,29 @@ let describe = client.rest().describe("Account").await?;
 let rust_src = force::schema::generate_rust_struct(&describe);
 ```
 
+## Macros (`macros`)
+
+```rust
+use force::api::RestOperation;
+use force::{SObject, soql};
+
+#[derive(serde::Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    id: String,
+    #[serde(rename = "Tier__c")]
+    tier: Option<String>,
+}
+
+let min = 50_000;
+let query = Account::select()
+    .where_soql(soql!("AnnualRevenue > {min} OR Name = {user_input}")?)
+    .build();
+let page = client.rest().query::<Account>(&query).await?;
+```
+
+`force::schema::generate_sobject_struct(&describe)` writes such a struct from an org.
+
 ## Data utility (`data_utility`)
 
 ```rust

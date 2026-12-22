@@ -230,6 +230,7 @@ Runnable programs in [`examples/`](crates/force/examples):
 |---------|---------|-------------|
 | [`basic_crud.rs`](crates/force/examples/basic_crud.rs) | `rest` | Complete CRUD lifecycle (create, read, update, delete) |
 | [`soql_query.rs`](crates/force/examples/soql_query.rs) | `rest` | Typed queries with pagination and relationships |
+| [`typed_query.rs`](crates/force/examples/typed_query.rs) | `macros` | Field list from a struct (`#[derive(SObject)]`) and safe value binding (`soql!`) |
 | [`dynamic_query.rs`](crates/force/examples/dynamic_query.rs) | `rest` | Dynamic queries without predefined types |
 | [`search.rs`](crates/force/examples/search.rs) | `rest` | SOSL full-text search with builder pattern |
 | [`describe.rs`](crates/force/examples/describe.rs) | `rest` | Object and field metadata introspection |
