@@ -442,6 +442,22 @@ mod tests {
     }
 
     #[test]
+    fn test_portability_request_id_round_trips() {
+        let id = PortabilityRequestId::new("req_001-A").must();
+        assert_eq!(id.to_string(), "req_001-A");
+        assert_eq!(serde_json::to_value(&id).must(), "req_001-A");
+        assert_eq!(String::from(id), "req_001-A");
+    }
+
+    #[test]
+    fn test_portability_request_id_error_names_the_input() {
+        let Err(error) = PortabilityRequestId::new("a/b") else {
+            panic!("a slash must be rejected");
+        };
+        assert!(error.to_string().contains("\"a/b\""), "{error}");
+    }
+
+    #[test]
     fn test_portability_response_complete() {
         let json = serde_json::json!({
             "requestId": "req-001",

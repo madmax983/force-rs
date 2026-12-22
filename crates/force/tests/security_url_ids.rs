@@ -153,6 +153,60 @@ async fn typed_ids_reach_only_their_own_endpoints() {
     );
 }
 
+/// Every Account Engagement call that takes an ID puts it last in its own path.
+#[tokio::test]
+async fn account_engagement_ids_reach_only_their_own_endpoints() {
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": 7})))
+        .mount(&server)
+        .await;
+    let client = client(&server, ApiVersion::V68.into()).await;
+    let ae = client
+        .account_engagement("0Uv000000000001AAA")
+        .with_host(server.uri());
+    let id = AccountEngagementId::new(7);
+
+    let list = ae.get_list(id, "id").await.unwrap();
+    assert_eq!(list.id.map(AccountEngagementId::get), Some(7));
+    ae.update_list(id, &list).await.unwrap();
+    ae.delete_list(id).await.unwrap();
+    let membership = ae.get_list_membership(id, "id").await.unwrap();
+    ae.update_list_membership(id, &membership).await.unwrap();
+    ae.get_campaign(id, "id").await.unwrap();
+    let field = ae.get_custom_field(id, "id").await.unwrap();
+    ae.update_custom_field(id, &field).await.unwrap();
+    ae.delete_custom_field(id).await.unwrap();
+    ae.get_email(id, "id").await.unwrap();
+    ae.get_form(id, "id").await.unwrap();
+    ae.delete_form(id).await.unwrap();
+
+    let seen: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| format!("{} {}", r.method, r.url.path()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            "GET /api/v5/objects/lists/7",
+            "PATCH /api/v5/objects/lists/7",
+            "DELETE /api/v5/objects/lists/7",
+            "GET /api/v5/objects/list-memberships/7",
+            "PATCH /api/v5/objects/list-memberships/7",
+            "GET /api/v5/objects/campaigns/7",
+            "GET /api/v5/objects/custom-fields/7",
+            "PATCH /api/v5/objects/custom-fields/7",
+            "DELETE /api/v5/objects/custom-fields/7",
+            "GET /api/v5/objects/emails/7",
+            "GET /api/v5/objects/forms/7",
+            "DELETE /api/v5/objects/forms/7",
+        ]
+    );
+}
+
 /// A job ID from a response is used to build later URLs, so it is checked too.
 #[tokio::test]
 async fn a_hostile_id_in_a_response_is_an_error() {
