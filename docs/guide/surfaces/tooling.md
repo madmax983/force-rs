@@ -70,6 +70,12 @@ let request = SymbolsRequest::new(SymbolCategory::Builtin)
     .name("ApexPages");
 let symbols = tooling.symbols(&request).await?;
 
+// sObjects, with the API versions that have each field.
+let request = SymbolsRequest::new(SymbolCategory::SObject).name("Account");
+for field in tooling.symbols(&request).await?.type_stubs.iter().flat_map(|t| &t.fields) {
+    println!("{}: {:?} to {:?}", field.name, field.min_api_version, field.max_api_version);
+}
+
 // Test Discovery. `test_level` needs v68.0+; `show_all_methods` is v67.0 and earlier.
 let request = TestDiscoveryRequest {
     test_level: Some(DiscoveryTestLevel::RunLocalTests),
@@ -81,6 +87,10 @@ while let Some(next) = page.next_records_url.clone() {
     page = tooling.discover_tests_next(&next).await?;
 }
 ```
+
+`min_api_version` / `max_api_version` are API versions. `min_version` /
+`max_version` are installed managed package versions, such as `1.0`. All four
+are `None` when there is no limit or the type is not packaged.
 
 ## See also
 

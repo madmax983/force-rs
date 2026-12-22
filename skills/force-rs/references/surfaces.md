@@ -19,6 +19,11 @@ let tooling = client.tooling();
 let classes = tooling.query::<serde_json::Value>("SELECT Id, Name FROM ApexClass").await?;
 let exec = tooling.execute_anonymous("System.debug('hi');").await?;
 if !exec.is_success() { /* is_compile_error() or is_runtime_error() */ }
+
+// Symbols (Beta): Builtin, Database, Dynamic or SObject. One request per org at a time.
+use force::api::tooling::{SymbolCategory, SymbolsRequest};
+let request = SymbolsRequest::new(SymbolCategory::SObject).name("Account");
+let account = tooling.symbols(&request).await?.type_stubs;
 ```
 
 ## Bulk 2.0 (`bulk`)
