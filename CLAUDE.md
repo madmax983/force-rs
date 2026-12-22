@@ -100,6 +100,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `composite_graph` - Composite Graph API (depends on `composite`)
 - `data_utility` - Data utility helpers (depends on `composite`)
 - `schema` - Iceberg schema generation (`generate_iceberg_schema`, depends on `rest`)
+- `macros` - `#[derive(SObject)]` (SOQL field list from a struct) and `soql!` (safe value binding), from the `force-macros` crate
 - `ui` - UI API (layout-aware records, metadata, list views, favorites)
 - `graphql` - GraphQL API (queries, mutations, variables)
 - `data_cloud` - Data Cloud REST Connect API (Query Connect SQL with status and row paging, two-step token exchange)
@@ -125,7 +126,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `dpop` - DPoP (RFC 9449) ES256 proofs on token requests and REST-family calls, with nonce retry (`with_dpop` on client credentials, JWT bearer, auth code, SAML bearer, device flow)
 - `username_password` - Username-password flow (deprecated by Salesforce, feature-gated as speed bump)
 - `mock` - Testing utilities (wiremock-backed test doubles)
-- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + device_flow + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions + streaming)
+- `full` - All common features (rest + files + tooling + bulk + composite + jwt + auth_code + saml_bearer + device_flow + dpop + ui + graphql + data_cloud + apex_rest + consent + models + agent_api + account_engagement + analytics + soap + api_catalog + prompt_templates + agent_testing + invocable_actions + streaming + macros)
 - `all` - Everything: `full` plus specialized APIs (schema + data_utility + composite_graph + cpq + metadata)
 
 > **Note:** Pub/Sub is **not** a `force` feature. The gRPC Pub/Sub API lives in the separate `force-pubsub` sibling crate (see [ADR-018](docs/adr/018-force-pubsub-crate.md)).
@@ -643,6 +644,7 @@ async fn main() -> anyhow::Result<()> {
 ## Related Projects
 
 Sibling crates in this workspace:
+- **force-macros** - Proc macros behind the `macros` feature of `force`; never a direct dependency (see [ADR-053](docs/adr/053-force-macros-crate.md))
 - **force-pubsub** - Salesforce Pub/Sub API (gRPC) client (see [ADR-018](docs/adr/018-force-pubsub-crate.md))
 - **force-sync** - Correctness-first bidirectional Salesforce ↔ Postgres sync engine (see [ADR-026](docs/adr/026-force-sync-crate.md)). Feature `durable` runs it as autumn-harvest workflows (see [ADR-036](docs/adr/036-durable-sync-on-autumn-harvest.md))
 - **force-lake** - One-way Salesforce → S3 Tables / Apache Iceberg analytics sink: snapshots (see [ADR-030](docs/adr/030-force-lake-crate.md)) and, with feature `cdc`, change events merged in with Athena `MERGE` (see [ADR-043](docs/adr/043-force-lake-cdc.md))
@@ -708,6 +710,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-050](docs/adr/050-sobject-tree-api.md) - sObject Tree API in the `composite` feature
 - [ADR-051](docs/adr/051-ci-on-xtask-smop.md) - CI tasks run through `cargo xtask`, scripted with smop
 - [ADR-052](docs/adr/052-typed-ids-and-api-version.md) - Typed IDs in URLs, a typed API version, and typed force-sync row IDs
+- [ADR-053](docs/adr/053-force-macros-crate.md) - A `force-macros` crate for `#[derive(SObject)]` and `soql!`
 
 ## Contributing
 

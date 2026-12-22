@@ -92,7 +92,7 @@ pub use soql_field_list::{
 };
 pub use sql_exporter::{generate_ddl, write_ddl};
 pub use sql_seed_generator::generate_sql_inserts;
-pub use type_generator::generate_rust_struct;
+pub use type_generator::{generate_rust_struct, generate_sobject_struct};
 pub use typescript_generator::{generate_typescript_interface, write_typescript_interface};
 pub use zod_generator::{generate_zod_schema, write_zod_schema};
 

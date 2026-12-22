@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### `force`, `force-macros`
+- Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
+- `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data.
+
 #### `force`
 - `SalesforceId` implements `FromStr` and `TryFrom<&str>`. `SalesforceIdError` and `ApiVersionError` are exported from `force::types`.
 - sObject Tree API under the `composite` feature, see [ADR-050](docs/adr/050-sobject-tree-api.md). `client.composite().tree("Account")` inserts up to 200 parent and child records atomically. `SObjectTree` builds records with `attributes.type`/`referenceId` and child relationships; limits (200 records, 5 levels, 5 types, root type, reference-id format and uniqueness) are checked before sending. `TreeResponse` maps reference ids to new `SalesforceId`s, decodes HTTP 400 per-record errors as `has_errors`, and `into_ids()` turns them into `ForceError::Api`.

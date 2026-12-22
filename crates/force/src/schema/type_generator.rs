@@ -15,15 +15,50 @@ pub fn generate_rust_struct(describe: &SObjectDescribe) -> String {
     out
 }
 
+/// Generates a Rust struct that derives `force::SObject`, so `Type::select()` queries
+/// every field in it.
+///
+/// Same output as [`generate_rust_struct`] plus the derive and the object name, minus
+/// fields a query cannot read into a `String`: compound address and location fields
+/// (their parts are separate fields), and deprecated, hidden fields. The generated code
+/// needs the `macros` feature of `force`.
+#[must_use]
+pub fn generate_sobject_struct(describe: &SObjectDescribe) -> String {
+    let mut out = String::with_capacity(describe.fields.len() * 128);
+    write_struct(&mut out, describe, true);
+    out
+}
+
 /// Writes a Rust struct definition from an SObject describe result directly to a string buffer.
 pub fn write_rust_struct(out: &mut String, describe: &SObjectDescribe) {
+    write_struct(out, describe, false);
+}
+
+fn write_struct(out: &mut String, describe: &SObjectDescribe, derive_sobject: bool) {
     let _ = writeln!(out, "/// {}", describe.label);
-    out.push_str("#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]\n");
+    out.push_str("#[derive(Debug, Clone, serde::Deserialize, serde::Serialize");
+    if derive_sobject {
+        let _ = write!(
+            out,
+            ", force::SObject)]\n#[force(object = \"{}\")]\n",
+            describe.name
+        );
+    } else {
+        out.push_str(")]\n");
+    }
     out.push_str("pub struct ");
     write_pascal_case(out, &describe.name);
     out.push_str(" {\n");
 
-    let mut fields: Vec<&_> = describe.fields.iter().collect();
+    let mut fields: Vec<&_> = describe
+        .fields
+        .iter()
+        .filter(|field| {
+            !derive_sobject
+                || !(field.deprecated_and_hidden
+                    || matches!(field.type_, FieldType::Address | FieldType::Location))
+        })
+        .collect();
     fields.sort_by(|a, b| {
         if a.name == "Id" {
             std::cmp::Ordering::Less
@@ -225,5 +260,36 @@ pub struct Account {
 "#;
 
         assert_eq!(result, expected);
+    }
+
+    /// `tests/macros.rs` compiles and queries the same fixture.
+    #[test]
+    fn test_generate_sobject_struct() {
+        use crate::test_utils::mock_describe::{
+            MockFieldDescribeBuilder, MockSObjectDescribeBuilder,
+        };
+
+        let mut hidden = MockFieldDescribeBuilder::new("Old__c", FieldType::String).build();
+        hidden.deprecated_and_hidden = true;
+        let describe = MockSObjectDescribeBuilder::new("Store__c")
+            .field(
+                MockFieldDescribeBuilder::new("Id", FieldType::Id)
+                    .nillable(false)
+                    .build(),
+            )
+            .field(
+                MockFieldDescribeBuilder::new("Revenue__c", FieldType::Currency)
+                    .nillable(true)
+                    .build(),
+            )
+            .field(MockFieldDescribeBuilder::new("Address__c", FieldType::Address).build())
+            .field(MockFieldDescribeBuilder::new("Place__c", FieldType::Location).build())
+            .field(hidden)
+            .build();
+
+        assert_eq!(
+            generate_sobject_struct(&describe),
+            include_str!("../../tests/fixtures/generated_sobject.rs")
+        );
     }
 }

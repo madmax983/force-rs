@@ -78,6 +78,7 @@ force-rs/
 │   │   │   └── error.rs       # Error hierarchy
 │   │   ├── tests/             # Integration and live-contract tests
 │   │   └── examples/          # Runnable examples
+│   ├── force-macros/          # Proc macros behind force's `macros` feature
 │   ├── force-pubsub/          # Pub/Sub API (gRPC)
 │   ├── force-sync/            # Salesforce <-> Postgres sync
 │   ├── force-lake/            # Salesforce -> Iceberg snapshots
