@@ -1,9 +1,10 @@
-//! API Catalog handler: MCP server registry (Winter '27, v68.0+).
+//! API Catalog handler (`/services/data/vXX.X/api-catalog/`).
 //!
-//! The API Catalog (`/services/data/vXX.X/api-catalog/`) registers external
-//! MCP servers in the org. Agentforce can then use their tools, prompts, and
-//! resources. This handler manages server records and their assets. It is not
-//! an MCP client.
+//! - **MCP servers** (Winter '27, v68.0+): register external MCP servers, so
+//!   that Agentforce can use their tools, prompts, and resources. The handler
+//!   manages server records and their assets. It is not an MCP client.
+//! - **REST APIs** (Spring '27, v69.0+): list, inspect, and delete the REST
+//!   APIs in the org, their versions, and their MuleSoft connections.
 //!
 //! # Feature Flag
 //!
@@ -25,8 +26,16 @@
 //! # }
 //! ```
 
+mod rest_apis;
+pub(crate) mod rest_types;
 pub(crate) mod types;
 
+pub use rest_types::{
+    RestApi, RestApiCollection, RestApiConnection, RestApiConnectionCollection,
+    RestApiConnectionId, RestApiConnectionStatus, RestApiConnectionUpdateInput, RestApiId,
+    RestApiOperation, RestApiOperationCollection, RestApiSource, RestApiVersion,
+    RestApiVersionCollection, RestApiVersionId,
+};
 pub use types::{
     ListMcpServersOptions, McpAssetKind, McpAuthType, McpFetchedAsset, McpServer, McpServerAsset,
     McpServerAssetCollection, McpServerAssetReplaceInput, McpServerAssetReplaceItem,
@@ -90,6 +99,16 @@ impl<A: crate::auth::Authenticator> ApiCatalogHandler<A> {
     ) -> Result<T> {
         let request = request.build().map_err(HttpError::from)?;
         self.inner.send_request_and_decode(request, error_msg).await
+    }
+
+    /// Sends a `DELETE` to `path`, relative to the version root.
+    async fn delete_path(&self, path: &str, error_msg: &str) -> Result<()> {
+        let url = self.inner.resolve_url(path).await?;
+        let request = self.inner.delete(&url).build().map_err(HttpError::from)?;
+        self.inner
+            .execute_and_check_success(request, error_msg)
+            .await?;
+        Ok(())
     }
 
     /// Lists MCP servers.
@@ -170,12 +189,11 @@ impl<A: crate::auth::Authenticator> ApiCatalogHandler<A> {
     /// Returns an error if `id` is not valid or the request fails.
     pub async fn delete_mcp_server(&self, id: &str) -> Result<()> {
         validate_id(id)?;
-        let url = self.url(id).await?;
-        let request = self.inner.delete(&url).build().map_err(HttpError::from)?;
-        self.inner
-            .execute_and_check_success(request, "Delete MCP server failed")
-            .await?;
-        Ok(())
+        self.delete_path(
+            &format!("api-catalog/mcp-servers/{id}"),
+            "Delete MCP server failed",
+        )
+        .await
     }
 
     /// Connects to the MCP server and gets its current assets.

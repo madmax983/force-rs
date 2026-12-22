@@ -55,7 +55,7 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `account_engagement` | — | Account Engagement (Pardot) API v5 on `pi.pardot.com`. |
 | `analytics` | — | Reports & Dashboards REST API. |
 | `soap` | `dep:quick-xml` | Classic SOAP Partner API: CRUD, query/search, describe (see [ADR-032](../adr/032-soap-api-design.md)). |
-| `api_catalog` | — | API Catalog MCP server registry (v68.0+, see [ADR-035](../adr/035-winter-27-v68-adoption.md)). |
+| `api_catalog` | — | API Catalog: MCP server registry (v68.0+, see [ADR-035](../adr/035-winter-27-v68-adoption.md)) and REST APIs (v69.0+). |
 | `metadata` | `soap`, `dep:zip` | Metadata API: deploy and retrieve zips with status polling (see [ADR-041](../adr/041-metadata-api-design.md)). |
 | `full` | see below | Common set of surfaces + auth flows. |
 | `all` | `full` + extras | Everything, including specialized/heavier surfaces. |

@@ -127,7 +127,7 @@ soap = ["dep:quick-xml"]
 # Metadata API (deploy/retrieve over SOAP, zip helpers)
 metadata = ["soap", "dep:zip"]
 
-# API Catalog surface (MCP server registry, v68.0+)
+# API Catalog surface (MCP server registry v68.0+, REST APIs v69.0+)
 api_catalog = []
 
 # Internal-only: exposes crate-private hot-path functions to benchmarks.
