@@ -106,6 +106,24 @@ Marketing Cloud Engagement REST API, decoupled from the `force` path crate.
    the workspace lints (no `unsafe`, `missing_docs`, clippy pedantic/nursery,
    no `unwrap`/`expect` in production code).
 
+### Amendment (2026-12-22): Automations and Package Manager
+
+Spring '27 adds `automations()` and `packages()` handlers.
+
+- **`AutomationRef::{Key, Id}`** names an automation in one argument, so each call exists
+  once, not once per kind of name. It percent-encodes the value, so a key such as `../x`
+  cannot reach another endpoint.
+- **Calls that change an automation return `()`.** Salesforce does not document the update
+  and delete responses, and a body that does not parse must not make a started run look
+  like a failure.
+- **Unpublished routes.** Get, update and delete by CustomerKey roll out from January 19,
+  2027 and were not in the API reference in December 2026. The crate uses the `key:{key}`
+  form of the published `runallonce` and `filetrigger` routes. Update and delete by id are
+  not in the reference either. `live_mc_automation_by_key` checks the get route when
+  `MC_AUTOMATION_KEY` is set.
+- **`download` returns raw JSON.** The file goes back into Package Manager whole, so
+  dropping a field that the crate does not know would corrupt it.
+
 ## Architecture Sketch
 
 ```mermaid
@@ -166,6 +184,8 @@ This decision is successful when:
 
 ## References
 
+- [Automation Studio API](https://developer.salesforce.com/docs/marketing/marketing-cloud/references/mc_rest_automation_studio_automations?meta=Summary)
+- [Package Manager API](https://developer.salesforce.com/docs/marketing/marketing-cloud/references/mce_rest_packaging?meta=Summary)
 - [Marketing Cloud server-to-server access tokens](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/access-token-s2s.html)
 - [Transactional Messaging API](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/transactional-messaging-api.html)
 - [Marketing Cloud REST error handling](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/error-handling.html)

@@ -135,8 +135,9 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
 `force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`
 keeps them current from change events with Athena `MERGE`),
-`force-marketingcloud` (Marketing Cloud Engagement; feature `soap` adds `client.soap()` for
-SOAP-only objects).
+`force-marketingcloud` (Marketing Cloud Engagement; `client.automations()` takes a
+CustomerKey or id, `client.packages()` builds Package Manager packages; feature `soap` adds
+`client.soap()` for SOAP-only objects).
 
 ## 5. Errors
 

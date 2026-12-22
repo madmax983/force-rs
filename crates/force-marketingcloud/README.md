@@ -16,6 +16,10 @@ refresh token**, and business-unit (MID) tenancy. See
 - **Contacts** — create, delete by contact key.
 - **Data Extensions** — sync rowset upsert, async row insert, and row queries.
 - **Journeys (Interaction)** — list journeys and fire entry events.
+- **Automations** — get, update, delete and run once, by CustomerKey or id, and
+  switch a file trigger on or off.
+- **Packages** — build a Package Manager package in the background, list and poll jobs,
+  and download the result. Deploying a package is UI only.
 - **Raw calls** — `raw_get` / `raw_post` / `raw_request` for any other endpoint,
   relative to the token's `rest_instance_url`.
 
@@ -53,6 +57,36 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 ```
+
+## Automations and packages
+
+```rust
+use force_marketingcloud::{AutomationRef, MarketingCloudClient, PackagingJobRequest};
+
+async fn release(client: &MarketingCloudClient) -> force_marketingcloud::Result<()> {
+    // Start one run by CustomerKey: no lookup of the object id first.
+    let nightly = AutomationRef::key("nightly-import");
+    client.automations().run_once(&nightly).await?;
+
+    // Package a journey and an asset. The customer key makes a retry safe.
+    let request = PackagingJobRequest::new("Spring content")
+        .select("journeys", ["9b3b12d3-6a5a-454a-ac42-ace975eeba9d"])
+        .select("assets", ["12345"])
+        .customer_key("spring-content-1");
+    let job = client.packages().create_job(&request).await?.job;
+
+    // Poll until `is_terminal()`, then download within 24 hours.
+    if client.packages().get_job(job.id).await?.status.is_terminal() {
+        let package = client.packages().download(job.id).await?;
+        println!("{package}");
+    }
+    Ok(())
+}
+```
+
+Salesforce rolls out get, update and delete by CustomerKey from January 19, 2027, and had
+not published those routes in December 2026. They follow the `key:{key}` form of the
+published routes and are not confirmed against a live tenant.
 
 ## SOAP
 

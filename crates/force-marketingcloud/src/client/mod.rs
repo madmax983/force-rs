@@ -5,9 +5,11 @@ pub(crate) mod builder;
 pub use builder::MarketingCloudClientBuilder;
 
 use crate::api::assets::AssetsHandler;
+use crate::api::automations::AutomationsHandler;
 use crate::api::contacts::ContactsHandler;
 use crate::api::data_extensions::DataExtensionsHandler;
 use crate::api::journeys::JourneysHandler;
+use crate::api::packages::PackagesHandler;
 use crate::api::transactional::TransactionalHandler;
 use crate::auth::TokenManager;
 use crate::error::{MarketingCloudError, Result};
@@ -61,6 +63,12 @@ impl MarketingCloudClient {
         AssetsHandler::new(self)
     }
 
+    /// Returns a handler for the Automation Studio API.
+    #[must_use]
+    pub fn automations(&self) -> AutomationsHandler<'_> {
+        AutomationsHandler::new(self)
+    }
+
     /// Returns a handler for the Contacts API.
     #[must_use]
     pub fn contacts(&self) -> ContactsHandler<'_> {
@@ -77,6 +85,12 @@ impl MarketingCloudClient {
     #[must_use]
     pub fn journeys(&self) -> JourneysHandler<'_> {
         JourneysHandler::new(self)
+    }
+
+    /// Returns a handler for the Package Manager API.
+    #[must_use]
+    pub fn packages(&self) -> PackagesHandler<'_> {
+        PackagesHandler::new(self)
     }
 
     /// Returns a handler for the SOAP API (`Service.asmx`): retrieve, create,
@@ -163,6 +177,21 @@ impl MarketingCloudClient {
         account_id: Option<&str>,
         body: Option<&Value>,
     ) -> Result<Value> {
+        let bytes = self.request_bytes(method, path, account_id, body).await?;
+        if bytes.is_empty() {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// Sends a request and returns the success body unparsed.
+    pub(crate) async fn request_bytes(
+        &self,
+        method: Method,
+        path: &str,
+        account_id: Option<&str>,
+        body: Option<&Value>,
+    ) -> Result<Vec<u8>> {
         let token = self.token_manager.token(account_id).await?;
         let url = join_url(token.rest_instance_url(), path);
 
@@ -185,11 +214,7 @@ impl MarketingCloudClient {
             let text = String::from_utf8_lossy(&bytes);
             return Err(MarketingCloudError::from_error_body(status.as_u16(), &text));
         }
-
-        if bytes.is_empty() {
-            return Ok(Value::Null);
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok(bytes.into())
     }
 
     /// Sends a request and deserializes the response into `R`.

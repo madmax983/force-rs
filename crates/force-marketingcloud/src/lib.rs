@@ -38,7 +38,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// API surface handlers (transactional, assets, contacts, data extensions, journeys).
+/// API surface handlers (transactional, assets, automations, contacts, data extensions, journeys, packages).
 pub(crate) mod api;
 /// Authentication: Installed-Package credentials, tokens, and the token manager.
 pub(crate) mod auth;
@@ -56,9 +56,16 @@ pub const fn version() -> &'static str {
 }
 
 pub use api::assets::{Asset, AssetType, AssetsHandler};
+pub use api::automations::{
+    Automation, AutomationActivity, AutomationRef, AutomationStep, AutomationsHandler,
+};
 pub use api::contacts::{Contact, ContactsHandler};
 pub use api::data_extensions::{AsyncRowsResponse, DataExtensionsHandler, Row};
 pub use api::journeys::{FireEventResponse, InteractionEvent, Journey, JourneysHandler};
+pub use api::packages::{
+    CreatePackagingJobResponse, PackagesHandler, PackagingJob, PackagingJobQuery,
+    PackagingJobRequest, PackagingJobStatus, PackagingWarning,
+};
 #[cfg(feature = "soap")]
 pub use api::soap::{
     Filter, LogicalOperator, MAX_RETRIEVE_PAGES, ObjectDefinition, ObjectResult,

@@ -113,8 +113,9 @@ REST client for **Marketing Cloud Engagement** (formerly ExactTarget). It does *
 on `force`, because Marketing Cloud auth is different: per-tenant auth subdomain,
 Installed-Package JSON client credentials, ~20-minute tokens with **no refresh token**, and
 business-unit (MID) tenancy. Covers Transactional Messaging (email/SMS + status), Content
-Builder Assets, Contacts, Data Extensions and Journeys (Interaction), plus raw calls
-(`raw_get` / `raw_post` / `raw_request`). Feature `soap` adds `client.soap()`: untyped
+Builder Assets, Contacts, Data Extensions, Journeys (Interaction), Automations by
+CustomerKey or id, and Package Manager jobs, plus raw calls (`raw_get` / `raw_post` /
+`raw_request`). Feature `soap` adds `client.soap()`: untyped
 SOAP retrieve with filters and paging, create, update, upsert, delete, perform and
 describe ([ADR-048](../../adr/048-marketing-cloud-soap.md)).
 
@@ -137,6 +138,12 @@ let request = SendEmailRequest::new(
     Recipient::new("contact-001", "jane@example.com"),
 );
 let response = client.transactional().send_email("MSG-KEY-123", &request).await?;
+
+// start an automation by CustomerKey
+client
+    .automations()
+    .run_once(&force_marketingcloud::AutomationRef::key("nightly-import"))
+    .await?;
 
 // feature "soap": SOAP-only objects such as subscribers
 let subscribers = client
