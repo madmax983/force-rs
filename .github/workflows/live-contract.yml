@@ -113,6 +113,8 @@ jobs:
       MC_ACCOUNT_ID: ${{ vars.MC_ACCOUNT_ID || secrets.MC_ACCOUNT_ID }}
       MC_SCOPE: ${{ vars.MC_SCOPE }}
       MC_AUTH_URL: ${{ vars.MC_AUTH_URL }}
+      MC_AUTOMATION_KEY: ${{ vars.MC_AUTOMATION_KEY }}
+      MC_PACKAGING: ${{ vars.MC_PACKAGING }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -8,6 +8,7 @@
 //!
 //! Required: `MC_TENANT_SUBDOMAIN`, `MC_CLIENT_ID`, `MC_CLIENT_SECRET`.
 //! Optional: `MC_ACCOUNT_ID` (MID), `MC_SCOPE`, `MC_AUTH_URL`.
+//! `MC_AUTOMATION_KEY` and `MC_PACKAGING=1` turn on the Spring '27 checks.
 
 use force_marketingcloud::MarketingCloudClient;
 
@@ -55,6 +56,43 @@ async fn live_mc_assets_list() -> anyhow::Result<()> {
         return Ok(());
     };
     let _ = client.assets().list().await?;
+    Ok(())
+}
+
+/// Reads the automation named by `MC_AUTOMATION_KEY`. Checks the by-key route.
+#[tokio::test]
+#[ignore = "requires live Marketing Cloud Engagement credentials"]
+async fn live_mc_automation_by_key() -> anyhow::Result<()> {
+    let Some(key) = env_string("MC_AUTOMATION_KEY") else {
+        eprintln!("SKIP live_mc_automation_by_key: set MC_AUTOMATION_KEY");
+        return Ok(());
+    };
+    let Some(client) = live_client("live_mc_automation_by_key")? else {
+        return Ok(());
+    };
+    let target = force_marketingcloud::AutomationRef::key(&key);
+    let automation = client.automations().get(&target).await?;
+    anyhow::ensure!(
+        automation.key.as_deref() == Some(key.as_str()),
+        "the automation should have the requested key"
+    );
+    Ok(())
+}
+
+/// Lists packaging jobs when `MC_PACKAGING` is set. Read-only; prints counts only.
+#[tokio::test]
+#[ignore = "requires live Marketing Cloud Engagement credentials"]
+async fn live_mc_packaging_jobs_list() -> anyhow::Result<()> {
+    if env_string("MC_PACKAGING").is_none() {
+        eprintln!("SKIP live_mc_packaging_jobs_list: set MC_PACKAGING=1");
+        return Ok(());
+    }
+    let Some(client) = live_client("live_mc_packaging_jobs_list")? else {
+        return Ok(());
+    };
+    let query = force_marketingcloud::PackagingJobQuery::new().page_size(1);
+    let page = client.packages().list_jobs(&query).await?;
+    eprintln!("listed {} packaging jobs", page.items.len());
     Ok(())
 }
 

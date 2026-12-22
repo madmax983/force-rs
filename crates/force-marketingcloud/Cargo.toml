@@ -23,6 +23,7 @@ secrecy = { workspace = true }
 tracing = { workspace = true }
 jiff = { workspace = true }
 url = { workspace = true }
+percent-encoding = { workspace = true }
 async-trait = { workspace = true }
 quick-xml = { workspace = true, optional = true }
 
@@ -32,6 +33,7 @@ soap = ["dep:quick-xml"]
 
 [dev-dependencies]
 wiremock = { workspace = true }
+proptest = "1.7"
 anyhow = { workspace = true }
 tokio = { workspace = true }
 
