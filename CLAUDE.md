@@ -310,6 +310,8 @@ crates/force/src/
     │   └── dashboards.rs  # list/describe/get_results/refresh/status
     ├── api_catalog/       # Feature: api_catalog (MCP server registry v68.0+, REST APIs v69.0+)
     │   ├── mod.rs         # ApiCatalogHandler: list/create/get/update/delete/fetch + assets
+    │   ├── rest_apis.rs   # REST APIs, versions, operations, connections (v69.0+)
+    │   ├── rest_types.rs  # RestApi, RestApiVersion, RestApiConnection, typed ids
     │   └── types.rs       # McpServer, McpFetchedAsset, inputs (secret-safe OAuth input)
     ├── prompt_templates/  # Feature: prompt_templates (Prompt Builder generations, Connect REST)
     │   ├── mod.rs         # PromptTemplatesHandler: generate, generate_version
