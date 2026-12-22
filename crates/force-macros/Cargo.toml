@@ -1,0 +1,24 @@
+[package]
+name = "force-macros"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Derive and SOQL macros for the force Salesforce client (use them through force's `macros` feature)"
+keywords = ["salesforce", "soql", "derive", "macro"]
+categories = ["api-bindings"]
+documentation = "https://docs.rs/force-macros"
+readme = "README.md"
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
+
+[dependencies]
+proc-macro2 = { workspace = true }
+quote = { workspace = true }
+syn = { workspace = true }

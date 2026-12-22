@@ -47,6 +47,87 @@ pub mod session;
 pub(crate) mod test_utils;
 pub mod types;
 
+pub use api::{SObject, Soql, SoqlList, ToSoql};
+
+/// Derives [`SObject`](trait@SObject): the object name and the SOQL field list.
+/// The attributes are listed on the trait.
+#[cfg(feature = "macros")]
+pub use force_macros::SObject;
+
+/// Parts of the `soql!` expansion. Not public API.
+#[cfg(feature = "macros")]
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::api::soql_bind::{Part, soql};
+    pub use force_macros::soql_impl;
+}
+
+/// Builds a [`Soql`] query or condition with values bound in safely.
+///
+/// `{name}` binds a variable, and `name = expr` after the template binds an
+/// expression. Each value becomes one SOQL literal, quoted and escaped as its type
+/// needs ([`ToSoql`]). After `IN`, `INCLUDES` and `EXCLUDES` the value is a list
+/// ([`SoqlList`]).
+///
+/// ```
+/// use force::soql;
+///
+/// let name = "O'Brien";
+/// let industries = ["Energy", "Media"];
+/// let query = soql!(
+///     "SELECT Id FROM Account
+///      WHERE (Name LIKE {pattern} OR AnnualRevenue > {min}) AND Industry IN {industries}",
+///     pattern = format!("{name}%"),
+///     min = 1_000_000,
+/// )?;
+/// assert_eq!(
+///     query.as_str(),
+///     r"SELECT Id FROM Account
+///      WHERE (Name LIKE 'O\'Brien%' OR AnnualRevenue > 1000000) AND Industry IN ('Energy', 'Media')"
+/// );
+/// # Ok::<(), force::error::ForceError>(())
+/// ```
+///
+/// Pass `&query` to any method that takes a query string. For a condition on top of a
+/// derived field list, use
+/// [`SoqlQueryBuilder::where_soql`](api::SoqlQueryBuilder::where_soql).
+///
+/// # Compile-time checks
+///
+/// The template must be a string literal with closed quotes and balanced parentheses.
+/// Placeholders go only where SOQL takes a value: after an operator, `LIKE`, `IN`,
+/// `LIMIT`, `OFFSET` or the `:` of a date literal, or inside a value list. Object and
+/// field names cannot be bound. Write `{{` and `}}` for literal braces.
+///
+/// The macro does not parse the whole SOQL grammar, and `%` and `_` in a `LIKE` value
+/// stay wildcards.
+///
+/// A list does not fit where one value goes:
+///
+/// ```compile_fail,E0277
+/// let names = vec!["Acme"];
+/// force::soql!("SELECT Id FROM Account WHERE Name = {names}");
+/// ```
+///
+/// One value does not fit where a list goes:
+///
+/// ```compile_fail,E0277
+/// let name = "Acme";
+/// force::soql!("SELECT Id FROM Account WHERE Name IN {name}");
+/// ```
+///
+/// # Errors
+///
+/// Returns [`ForceError::InvalidInput`](error::ForceError::InvalidInput) for a value
+/// with no SOQL literal: an empty list, or a float that is not finite.
+#[cfg(feature = "macros")]
+#[macro_export]
+macro_rules! soql {
+    ($($input:tt)*) => {
+        $crate::__private::soql_impl!($crate; $($input)*)
+    };
+}
+
 /// Re-export of [`jiff`], the date/time library used in this crate's public API
 /// (for example token expiry timestamps), so callers don't need to keep a
 /// matching `jiff` version in their own manifest.

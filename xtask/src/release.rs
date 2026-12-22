@@ -8,7 +8,7 @@ use smop::prelude::*;
 use crate::step::Step;
 
 /// Crates published by the release workflow, in dependency order.
-pub const PUBLISH_ORDER: [&str; 3] = ["force", "force-pubsub", "force-sync"];
+pub const PUBLISH_ORDER: [&str; 4] = ["force-macros", "force", "force-pubsub", "force-sync"];
 
 /// How long to wait for the crates.io index after an upload.
 const INDEX_WAIT: Duration = Duration::from_secs(30);
@@ -24,13 +24,15 @@ pub fn workspace_version(cargo_toml: &str) -> Option<String> {
 }
 
 /// The `cargo publish` command for `krate`.
-pub fn publish_step(krate: &str, dry_run: bool) -> Step {
-    let step = Step::cargo(["publish", "-p", krate]);
-    if dry_run {
-        step.args(["--dry-run"])
-    } else {
-        step
-    }
+pub fn publish_step(krate: &str) -> Step {
+    Step::cargo(["publish", "-p", krate])
+}
+
+/// Packages and verifies every crate without uploading. It is one command
+/// because cargo then resolves the crates against each other: alone, a crate
+/// whose sibling is not on crates.io at this version yet does not resolve.
+pub fn dry_run_step() -> Step {
+    Step::cargo(["publish", "--dry-run"]).args(PUBLISH_ORDER.iter().flat_map(|krate| ["-p", krate]))
 }
 
 /// Whether `krate` `version` is already on crates.io.
@@ -67,14 +69,17 @@ pub fn publish_plan(
     dry_run: bool,
     mut is_published: impl FnMut(&str) -> Result<bool>,
 ) -> Result<Vec<Action>> {
+    if dry_run {
+        return Ok(vec![Action::Publish(dry_run_step())]);
+    }
     let mut plan = Vec::new();
     for (index, krate) in PUBLISH_ORDER.iter().enumerate() {
-        if !dry_run && is_published(krate)? {
+        if is_published(krate)? {
             plan.push(Action::Skip(krate));
             continue;
         }
-        plan.push(Action::Publish(publish_step(krate, dry_run)));
-        if !dry_run && index + 1 < PUBLISH_ORDER.len() {
+        plan.push(Action::Publish(publish_step(krate)));
+        if index + 1 < PUBLISH_ORDER.len() {
             plan.push(Action::WaitForIndex);
         }
     }
@@ -157,14 +162,17 @@ mod tests {
     #[test]
     fn publish_steps() {
         assert_eq!(
-            publish_step("force", true).to_string(),
-            "cargo publish -p force --dry-run"
+            dry_run_step().to_string(),
+            "cargo publish --dry-run -p force-macros -p force -p force-pubsub -p force-sync"
         );
         assert_eq!(
-            publish_step("force-sync", false).to_string(),
+            publish_step("force-sync").to_string(),
             "cargo publish -p force-sync"
         );
-        assert_eq!(PUBLISH_ORDER, ["force", "force-pubsub", "force-sync"]);
+        assert_eq!(
+            PUBLISH_ORDER,
+            ["force-macros", "force", "force-pubsub", "force-sync"]
+        );
     }
 
     fn publishes(plan: &[Action]) -> Vec<String> {
@@ -182,11 +190,7 @@ mod tests {
         let plan = publish_plan(true, |_| bail!("a dry run must not query crates.io"))?;
         assert_eq!(
             publishes(&plan),
-            [
-                "cargo publish -p force --dry-run",
-                "cargo publish -p force-pubsub --dry-run",
-                "cargo publish -p force-sync --dry-run",
-            ]
+            ["cargo publish --dry-run -p force-macros -p force -p force-pubsub -p force-sync"]
         );
         Ok(())
     }
@@ -197,6 +201,8 @@ mod tests {
         assert_eq!(
             publishes(&plan),
             [
+                "cargo publish -p force-macros",
+                "wait",
                 "cargo publish -p force",
                 "wait",
                 "cargo publish -p force-pubsub",
@@ -213,6 +219,7 @@ mod tests {
         assert_eq!(
             publishes(&plan),
             [
+                "skip force-macros",
                 "skip force",
                 "skip force-pubsub",
                 "cargo publish -p force-sync"

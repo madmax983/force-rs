@@ -15,7 +15,8 @@ Crates in the workspace:
 
 | Crate | Depends on (siblings) | Standalone |
 | --- | --- | --- |
-| `force` | — | base crate |
+| `force-macros` | — | no (proc macros, used through `force`) |
+| `force` | `force-macros` (feature `macros`) | base crate |
 | `force-pubsub` | `force` | no |
 | `force-sync` | `force`, `force-pubsub` | no |
 | `force-lake` | `force` (`rest`, `bulk`, `schema`) | no |
@@ -26,13 +27,14 @@ Crates in the workspace:
 Publish in dependency order, so each crate's siblings are already on crates.io:
 
 ```
-force → force-pubsub → force-sync → force-lake
+force-macros → force → force-pubsub → force-sync → force-lake
 force-marketingcloud   (independent)
 ```
 
 Why, from the `Cargo.toml` edges:
 
-- **`force`** has no sibling dependencies. `force-pubsub`, `force-sync` and
+- **`force`** depends only on
+  `force-macros = { path = "../force-macros", version = "0.6.0" }`. `force-pubsub`, `force-sync` and
   `force-lake` all declare `force = { path = "../force", version = "0.6.0" }`.
 - **`force-pubsub`** depends only on `force`.
 - **`force-sync`** depends on `force` **and**

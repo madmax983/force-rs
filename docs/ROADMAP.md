@@ -33,6 +33,7 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 | Metadata API | Deploy, validate, quick-deploy, cancel and retrieve zips with status polling and structured deploy failures (`metadata`) | [041](adr/041-metadata-api-design.md) |
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
 | Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
+| Macros | `#[derive(SObject)]` field lists and `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
 
 ### Sibling crates

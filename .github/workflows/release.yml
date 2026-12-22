@@ -64,8 +64,8 @@ jobs:
       - name: Cache cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      # Publishes force -> force-pubsub -> force-sync in dependency order.
-      # A manual run with dry_run=true packages and verifies each crate
+      # Publishes force-macros -> force -> force-pubsub -> force-sync in dependency order.
+      # A manual run with dry_run=true packages and verifies every crate
       # (`cargo publish --dry-run`). A real run skips versions already on
       # crates.io and waits 30s for the index after each upload.
       - name: Publish crates

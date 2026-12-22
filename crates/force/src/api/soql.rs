@@ -4,6 +4,7 @@
 //! safely, preventing injection vulnerabilities.
 
 use crate::api::builder_unwrap::BuilderUnwrapExt;
+use crate::api::soql_bind::Soql;
 use crate::error::ForceError;
 use crate::types::validator::{validate_field_name, validate_sobject_name};
 use std::borrow::Cow;
@@ -297,6 +298,42 @@ impl SoqlQueryBuilder {
     #[must_use]
     pub fn where_condition_unchecked(mut self, condition: impl Into<String>) -> Self {
         self.where_clauses.push(condition.into());
+        self
+    }
+
+    /// Adds a condition built with `soql!`, in parentheses.
+    ///
+    /// Use it for what the other `where_*` methods cannot say: `OR`, numbers, dates
+    /// and comparisons.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "macros")] {
+    /// use force::api::SoqlQueryBuilder;
+    /// use force::soql;
+    ///
+    /// let min = 50_000;
+    /// let query = SoqlQueryBuilder::new()
+    ///     .select(&["Id"])
+    ///     .from("Account")
+    ///     .where_eq("Industry", "Energy")
+    ///     .where_soql(soql!("AnnualRevenue > {min} OR Rating = 'Hot'")?)
+    ///     .build();
+    /// assert_eq!(
+    ///     query,
+    ///     "SELECT Id FROM Account WHERE Industry = 'Energy' \
+    ///      AND (AnnualRevenue > 50000 OR Rating = 'Hot')"
+    /// );
+    /// # }
+    /// # Ok::<(), force::error::ForceError>(())
+    /// ```
+    #[must_use]
+    pub fn where_soql(mut self, condition: Soql) -> Self {
+        let mut clause = condition.into_string();
+        clause.insert(0, '(');
+        clause.push(')');
+        self.where_clauses.push(clause);
         self
     }
 

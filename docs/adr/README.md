@@ -61,6 +61,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [049](049-device-flow.md) | OAuth 2.0 Device Flow | Accepted | 2026-12-08 |
 | [050](050-sobject-tree-api.md) | sObject Tree API in the `composite` feature | Accepted | 2026-12-08 |
 | [051](051-ci-on-xtask-smop.md) | CI tasks run through `cargo xtask`, scripted with smop | Accepted | 2026-12-11 |
+| [053](053-force-macros-crate.md) | A `force-macros` crate for `#[derive(SObject)]` and `soql!` | Accepted | 2026-12-22 |
 
 ## Relationships Between ADRs
 
