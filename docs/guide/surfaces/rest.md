@@ -75,7 +75,7 @@ let alias = versions.iter().find(|v| v.is_latest_alias());
 let newest = client.rest().highest_version().await?; // Option<ApiVersion>
 ```
 
-`ClientConfig.api_version = ApiVersion::LATEST_ALIAS` sends every request to
+`ClientConfig.api_version = ApiVersionSetting::Latest` sends every request to
 `/services/data/latest/`. Use it only in scripts; pin a version in production. SOAP
 returns `InvalidInput` for the alias.
 

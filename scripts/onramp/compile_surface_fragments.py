@@ -46,7 +46,7 @@ struct MyResponse {}
 # fences on the same page define (`let ui = client.ui();`).
 PREAMBLES: dict[str, str] = {
     "apex-rest": "let request_body = json!({}); let body = json!({});",
-    "files": "let file_bytes: Vec<u8> = vec![]; let content_document_id = \"069000000000001AAA\"; let account_id = \"001000000000001AAA\";",
+    "files": "let file_bytes: Vec<u8> = vec![]; let content_document_id = force::types::SalesforceId::new(\"069000000000001AAA\")?; let account_id = force::types::SalesforceId::new(\"001000000000001AAA\")?;",
     "graphql": "let request = force::api::graphql::GraphqlRequest::new(\"{ uiapi { query { Account { edges { node { Id } } } } } }\");",
     "ui": "let ui = client.ui();",
     "bulk": "let records: Vec<Account> = vec![];",

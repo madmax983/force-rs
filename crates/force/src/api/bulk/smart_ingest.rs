@@ -9,6 +9,7 @@ use crate::api::bulk::types::{
     CreateJobRequest, JobInfo, JobOperation, JobState, UpdateJobRequest,
 };
 use crate::error::Result;
+use crate::types::SalesforceId;
 use futures::{Stream, StreamExt};
 use serde::Serialize;
 
@@ -177,7 +178,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         self.process_stream(stream).await
     }
 
-    async fn create_job_internal(&self) -> Result<String> {
+    async fn create_job_internal(&self) -> Result<SalesforceId> {
         let create_request = CreateJobRequest {
             object: self.object.clone(),
             operation: self.operation,
@@ -221,7 +222,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
                     )
                     .await
                 {
-                    if let Some(job_id) = current_job_id.as_deref() {
+                    if let Some(job_id) = current_job_id.as_ref() {
                         self.abort_job_best_effort(job_id).await;
                     }
                     return Err(error);
@@ -241,7 +242,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
                 )
                 .await
             {
-                if let Some(job_id) = current_job_id.as_deref() {
+                if let Some(job_id) = current_job_id.as_ref() {
                     self.abort_job_best_effort(job_id).await;
                 }
                 return Err(error);
@@ -261,7 +262,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
     async fn append_records<T>(
         &self,
         records: &[T],
-        current_job_id: &mut Option<String>,
+        current_job_id: &mut Option<SalesforceId>,
         csv_data: &mut Vec<u8>,
         jobs: &mut Vec<JobInfo>,
         cached_header: &mut Option<Vec<u8>>,
@@ -330,7 +331,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok(())
     }
 
-    async fn close_job_internal(&self, job_id: &str) -> Result<()> {
+    async fn close_job_internal(&self, job_id: &SalesforceId) -> Result<()> {
         let update_request = UpdateJobRequest {
             state: JobState::UploadComplete,
         };
@@ -338,7 +339,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok(())
     }
 
-    async fn poll_for_completion(&self, job_id: &str) -> Result<JobInfo> {
+    async fn poll_for_completion(&self, job_id: &SalesforceId) -> Result<JobInfo> {
         let poll_policy = crate::api::bulk::BulkPollPolicy::default();
         let mut attempt = 0;
 
@@ -399,7 +400,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok((bytes, row))
     }
 
-    async fn finish_job(&self, job_id: String, csv_data: Vec<u8>) -> Result<JobInfo> {
+    async fn finish_job(&self, job_id: SalesforceId, csv_data: Vec<u8>) -> Result<JobInfo> {
         if !csv_data.is_empty()
             && let Err(error) = self.upload_csv(&job_id, csv_data).await
         {
@@ -411,14 +412,14 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         self.poll_for_completion(&job_id).await
     }
 
-    async fn abort_job_best_effort(&self, job_id: &str) {
+    async fn abort_job_best_effort(&self, job_id: &SalesforceId) {
         let abort_req = UpdateJobRequest {
             state: JobState::Aborted,
         };
         let _ = self.handler.update_job(job_id, abort_req).await;
     }
 
-    async fn upload_csv(&self, job_id: &str, csv_data: Vec<u8>) -> Result<()> {
+    async fn upload_csv(&self, job_id: &SalesforceId, csv_data: Vec<u8>) -> Result<()> {
         let url = self
             .handler
             .inner
@@ -530,7 +531,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -543,7 +544,9 @@ mod tests {
 
         // Mock: Upload Batch (Expecting Headers)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .and(header("content-type", "text/csv"))
             .and(body_string("id,name\n001,Test\n"))
             .respond_with(ResponseTemplate::new(201))
@@ -553,9 +556,9 @@ mod tests {
 
         // Mock: Close Job
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -568,9 +571,9 @@ mod tests {
 
         // Mock: Poll (Complete)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "JobComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -599,7 +602,7 @@ mod tests {
         assert!(result.is_ok());
         let result = result.must();
         let info = &result.jobs[0];
-        assert_eq!(info.id, "JOB_ID");
+        assert_eq!(info.id.as_str(), "750000000000001");
         assert_eq!(info.state, JobState::JobComplete);
         assert_eq!(info.number_records_processed, Some(1));
         assert_eq!(result.job_count(), 1);
@@ -637,7 +640,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -652,7 +655,9 @@ mod tests {
         // batch size only controls local buffering; it must not create
         // multiple PUTs against the same job.
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .and(body_string("id,name\n001,Test1\n002,Test2\n"))
             .respond_with(ResponseTemplate::new(201))
             .expect(1)
@@ -661,9 +666,9 @@ mod tests {
 
         // Mock: Close Job
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -676,9 +681,9 @@ mod tests {
 
         // Mock: Poll (Complete)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "JobComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -726,9 +731,9 @@ mod tests {
                 let call_index = create_job_call_count_for_mock
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let id = match call_index {
-                    0 => "JOB_ID_1",
-                    1 => "JOB_ID_2",
-                    _ => "UNEXPECTED_JOB_ID",
+                    0 => "750000000000001",
+                    1 => "750000000000002",
+                    _ => "UNEXPECTED_750000000000001",
                 };
 
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -744,8 +749,10 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        mount_completed_ingest_job(&mock_server, "JOB_ID_1", "id,name\n001,First\n", 1).await;
-        mount_completed_ingest_job(&mock_server, "JOB_ID_2", "id,name\n002,Second\n", 1).await;
+        mount_completed_ingest_job(&mock_server, "750000000000001", "id,name\n001,First\n", 1)
+            .await;
+        mount_completed_ingest_job(&mock_server, "750000000000002", "id,name\n002,Second\n", 1)
+            .await;
 
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
@@ -769,8 +776,8 @@ mod tests {
             .must();
 
         assert_eq!(result.jobs.len(), 2);
-        assert_eq!(result.jobs[0].id, "JOB_ID_1");
-        assert_eq!(result.jobs[1].id, "JOB_ID_2");
+        assert_eq!(result.jobs[0].id.as_str(), "750000000000001");
+        assert_eq!(result.jobs[1].id.as_str(), "750000000000002");
         assert_eq!(result.total_records_processed(), 2);
         assert_eq!(result.total_records_failed(), 0);
     }
@@ -802,9 +809,9 @@ mod tests {
                 let call_index = create_job_call_count_for_mock
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let id = match call_index {
-                    0 => "JOB_ID_1",
-                    1 => "JOB_ID_2",
-                    _ => "UNEXPECTED_JOB_ID",
+                    0 => "750000000000001",
+                    1 => "750000000000002",
+                    _ => "UNEXPECTED_750000000000001",
                 };
 
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -823,14 +830,15 @@ mod tests {
         // job 1: header includes `phone` (record 1 has Some(..)).
         mount_completed_ingest_job(
             &mock_server,
-            "JOB_ID_1",
+            "750000000000001",
             "id,phone,name\n001,5550100,First\n",
             1,
         )
         .await;
         // job 2: header must NOT include `phone` -- record 2 has None, so
         // skip_serializing_if drops the column entirely for this record.
-        mount_completed_ingest_job(&mock_server, "JOB_ID_2", "id,name\n002,Second\n", 1).await;
+        mount_completed_ingest_job(&mock_server, "750000000000002", "id,name\n002,Second\n", 1)
+            .await;
 
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
@@ -859,8 +867,8 @@ mod tests {
             .must();
 
         assert_eq!(result.jobs.len(), 2);
-        assert_eq!(result.jobs[0].id, "JOB_ID_1");
-        assert_eq!(result.jobs[1].id, "JOB_ID_2");
+        assert_eq!(result.jobs[0].id.as_str(), "750000000000001");
+        assert_eq!(result.jobs[1].id.as_str(), "750000000000002");
     }
 
     #[tokio::test]
@@ -870,7 +878,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -882,10 +890,10 @@ mod tests {
             .await;
 
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .and(body_string(r#"{"state":"Aborted"}"#))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Aborted",
                 "operation": "insert",
                 "object": "Account",
@@ -975,7 +983,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -988,7 +996,9 @@ mod tests {
 
         // Mock: Upload Batch (Failure)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .respond_with(
                 ResponseTemplate::new(500).set_body_json(serde_json::json!([{
                     "errorCode": "SERVER_ERROR",
@@ -1001,10 +1011,10 @@ mod tests {
 
         // Mock: Abort Job (Critical Check)
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .and(body_string(r#"{"state":"Aborted"}"#))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Aborted"
             })))
             .expect(1)
@@ -1047,7 +1057,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -1060,7 +1070,9 @@ mod tests {
 
         // Mock: Upload Batch (Success)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .respond_with(ResponseTemplate::new(201))
             .expect(1)
             .mount(&mock_server)
@@ -1068,7 +1080,7 @@ mod tests {
 
         // Mock: Close Job (Failure)
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(
                 ResponseTemplate::new(500).set_body_json(serde_json::json!([{
                     "errorCode": "SERVER_ERROR",
@@ -1115,7 +1127,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -1128,7 +1140,9 @@ mod tests {
 
         // Mock: Upload Batch (Success)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .respond_with(ResponseTemplate::new(201))
             .expect(1)
             .mount(&mock_server)
@@ -1136,9 +1150,9 @@ mod tests {
 
         // Mock: Close Job (Success)
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -1151,9 +1165,9 @@ mod tests {
 
         // Mock: Poll (Failed)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Failed",
                 "errorMessage": "Something went wrong",
                 "operation": "insert",
@@ -1192,7 +1206,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -1205,7 +1219,9 @@ mod tests {
 
         // Mock: Upload Batch (Success)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .respond_with(ResponseTemplate::new(201))
             .expect(1)
             .mount(&mock_server)
@@ -1213,9 +1229,9 @@ mod tests {
 
         // Mock: Close Job (Success)
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -1228,9 +1244,9 @@ mod tests {
 
         // Mock: Poll (Aborted)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Aborted",
                 "operation": "insert",
                 "object": "Account",
@@ -1268,7 +1284,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -1281,7 +1297,9 @@ mod tests {
 
         // Mock: Upload Batch (Should NOT be called for empty stream)
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001/batches",
+            ))
             .respond_with(ResponseTemplate::new(200)) // Needed for type system even if expected 0
             .expect(0) // Should NOT be called
             .mount(&mock_server)
@@ -1289,9 +1307,9 @@ mod tests {
 
         // Mock: Close Job
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -1304,9 +1322,9 @@ mod tests {
 
         // Mock: Poll (Complete)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001",
                 "state": "JobComplete",
                 "operation": "insert",
                 "object": "Account",

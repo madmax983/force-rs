@@ -52,8 +52,9 @@ let client = ForceClientBuilder::new().authenticate(auth).build().await?;
 ```rust
 use force::client::ForceClientBuilder;
 use force::config::ClientConfig;
+use force::types::ApiVersion;
 
-let config = ClientConfig { api_version: "v68.0".to_string(), max_retries: 3, ..Default::default() };
+let config = ClientConfig { api_version: ApiVersion::V68.into(), max_retries: 3, ..Default::default() };
 let client = ForceClientBuilder::new().config(config).authenticate(auth).build().await?;
 ```
 
@@ -173,14 +174,16 @@ example: [references/testing.md](references/testing.md).
 
 - Missing `use force::api::RestOperation;` gives "no method named `query`".
 - Calling a surface with its feature off gives "no method named `bulk`". Add the feature.
-- `get`, `update` and `delete` take `&SalesforceId`. Use `SalesforceId::new(s)?`.
+- `get`, `update`, `delete` and every method that puts a record, job, report or file ID in
+  the URL take `&SalesforceId`. Use `SalesforceId::new(s)?`. Account Engagement IDs are
+  integers: `42.into()`.
 - An upsert that updates a record returns 204 with no body. Query again for the id.
 - Do not `unwrap()` in library code. Use `?`. Errors are `thiserror` types.
 - Do not hard-code instanced hosts (`na139.salesforce.com`). Use the My Domain URL.
 - Username-password is deprecated and is retired on 2027-02-20. Use client credentials or JWT.
 - "Require DPoP" on the app needs feature `dpop` and `.with_dpop(..)` on the
   authenticator. Without it force-rs stops before it sends a request.
-- Pin `api_version` in production. `"latest"` is for scripts only.
+- Pin `api_version` in production. `ApiVersionSetting::Latest` is for scripts only.
 
 Repo docs: `docs/guide/` (auth, operations, troubleshooting) and
 `docs/guide/surfaces/` (one page for each surface).

@@ -1,5 +1,6 @@
 //! Unit tests for durable sync. They need no database.
 
+use crate::identity::TaskId;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ fn rest_call() -> RemoteCall {
 
 fn apply_input() -> Value {
     serde_json::to_value(ApplyInput {
-        task_id: 42,
+        task_id: TaskId::new(42),
         batch_size: 3,
         lease_owner: "owner-1".to_owned(),
         remote_retry: RetryPolicy::fixed(4, Duration::from_secs(1)),
@@ -260,9 +261,15 @@ fn schedule_shape_follows_the_config() {
 
 #[test]
 fn apply_workflow_id_is_stable_per_task() {
-    assert_eq!(apply_workflow_id(7), "force-sync-apply-7");
-    assert_eq!(apply_workflow_id(7), apply_workflow_id(7));
-    assert_ne!(apply_workflow_id(7), apply_workflow_id(8));
+    assert_eq!(apply_workflow_id(TaskId::new(7)), "force-sync-apply-7");
+    assert_eq!(
+        apply_workflow_id(TaskId::new(7)),
+        apply_workflow_id(TaskId::new(7))
+    );
+    assert_ne!(
+        apply_workflow_id(TaskId::new(7)),
+        apply_workflow_id(TaskId::new(8))
+    );
 }
 
 #[test]
@@ -347,7 +354,7 @@ async fn remote_plan_runs_prepare_execute_finalize_in_order() {
     assert_eq!(
         report(&outcome),
         ApplyReport {
-            task_id: 42,
+            task_id: TaskId::new(42),
             applied: true
         }
     );
@@ -1053,6 +1060,7 @@ mod with_cdc {
 mod shards {
     use std::collections::BTreeMap;
 
+    use crate::identity::TaskId;
     use autumn_harvest::shard::{ShardRouter, ShardedDbPool};
     use autumn_harvest::types::ShardId;
 
@@ -1080,7 +1088,7 @@ mod shards {
     #[test]
     fn a_single_pool_places_every_workflow_on_shard_zero() {
         let single = HarvestShards::single(lazy_pool());
-        for task_id in 1..50 {
+        for task_id in (1..50).map(TaskId::new) {
             let (shard, exec_id) = single.place(APPLY_WORKFLOW, &apply_workflow_id(task_id));
             assert_eq!(shard, ShardId::new(0));
             assert_eq!(exec_id.shard(), ShardId::new(0));
@@ -1090,7 +1098,7 @@ mod shards {
     #[test]
     fn placement_is_stable_and_encoded_in_the_execution_id() {
         let shards = two_shards();
-        for task_id in 1..50 {
+        for task_id in (1..50).map(TaskId::new) {
             let workflow_id = apply_workflow_id(task_id);
             let (first, exec_id) = shards.place(APPLY_WORKFLOW, &workflow_id);
             let (again, _) = shards.place(APPLY_WORKFLOW, &workflow_id);
@@ -1107,7 +1115,11 @@ mod shards {
     fn placement_spreads_workflows_across_writable_shards() {
         let shards = two_shards();
         let picked: std::collections::BTreeSet<ShardId> = (1..200)
-            .map(|task_id| shards.place(APPLY_WORKFLOW, &apply_workflow_id(task_id)).0)
+            .map(|task_id| {
+                shards
+                    .place(APPLY_WORKFLOW, &apply_workflow_id(TaskId::new(task_id)))
+                    .0
+            })
             .collect();
         assert_eq!(picked.len(), 2, "both shards must take work: {picked:?}");
     }
@@ -1124,7 +1136,7 @@ mod shards {
         ));
         let picked: std::collections::BTreeSet<ShardId> = (1..100)
             .map(|task_id| {
-                let workflow_id = apply_workflow_id(task_id);
+                let workflow_id = apply_workflow_id(TaskId::new(task_id));
                 let key = apply_placement_key(&workflow_id, Some(&record));
                 shards.place(APPLY_WORKFLOW, key).0
             })
@@ -1153,7 +1165,7 @@ mod shards {
             .collect();
         assert_eq!(picked.len(), 2, "records must spread: {picked:?}");
 
-        let workflow_id = apply_workflow_id(7);
+        let workflow_id = apply_workflow_id(TaskId::new(7));
         assert_eq!(apply_placement_key(&workflow_id, None), workflow_id);
     }
 

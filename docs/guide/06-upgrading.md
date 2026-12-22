@@ -3,6 +3,54 @@
 What breaks in each `force` release, with a before/after fix. The full change list is
 in [CHANGELOG.md](../../CHANGELOG.md).
 
+## 0.6 → next release (typed IDs and API version)
+
+See [ADR-052](../adr/052-typed-ids-and-api-version.md) and the CHANGELOG `Breaking` list,
+which also covers new enum variants and struct fields.
+
+### 1. IDs in URLs and `ClientConfig::api_version` are typed
+
+Before (0.6):
+
+```rust,ignore
+let config = ClientConfig { api_version: "v68.0".to_string(), ..Default::default() };
+let job = client.bulk().get_job("750000000000001AAA").await?;
+let prospect = client.account_engagement(bu).get_prospect("42", "id,email").await?;
+```
+
+After:
+
+<!-- onramp-fragment: upgrade_typed_ids -->
+```rust
+use force::config::ClientConfig;
+use force::types::{ApiVersion, SalesforceId};
+
+let config = ClientConfig { api_version: ApiVersion::V68.into(), ..Default::default() };
+let job = client.bulk().get_job(&SalesforceId::new("750000000000001AAA")?).await?;
+let prospect = client
+    .account_engagement("0Uv000000000001AAA")
+    .get_prospect(42.into(), "id,email")
+    .await?;
+println!("{config:?} {:?} {:?}", job.state, prospect.email);
+```
+
+- `"latest"` becomes `ApiVersionSetting::Latest`. Parse other strings with
+  `s.parse::<ApiVersionSetting>()?`.
+- IDs in responses (`JobInfo::id`, `ReportInstance::id`, `FavoriteRepresentation::id`, ...)
+  have the same types, so `get_job(&job.id)` needs no change. Use `id.as_str()` for a `&str`.
+- IDs in your mock responses must be well formed: 15 or 18 letters and digits, with a valid
+  checksum at 18.
+
+### 2. force-sync task and journal IDs are typed
+
+`PgStore` methods, `LeasedTask::task_id`, `DeadLetter::task_id`, `DriftItem::journal_id` and
+`AppendResult::Inserted` use `TaskId` and `JournalId`, not `i64`. Wrap a stored integer with
+`TaskId::new(n)` and read it with `id.get()`. The database schema does not change.
+
+### 3. `QueryLocator` is removed
+
+Nothing in the crate used it. Pass `QueryResult::next_records_url` to `query_more`.
+
 ## 0.5 → 0.6 (jiff, durable sync)
 
 See [ADR-038](../adr/038-jiff-date-time.md) and the CHANGELOG `Breaking` list.

@@ -5,6 +5,7 @@
 use super::AnalyticsHandler;
 use super::types::{DashboardListItem, DashboardResults, DashboardStatus};
 use crate::error::Result;
+use crate::types::SalesforceId;
 
 impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Lists the dashboards visible to the running user.
@@ -25,7 +26,10 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn describe_dashboard(&self, dashboard_id: &str) -> Result<serde_json::Value> {
+    pub async fn describe_dashboard(
+        &self,
+        dashboard_id: &SalesforceId,
+    ) -> Result<serde_json::Value> {
         self.get(
             &format!("dashboards/{dashboard_id}/describe"),
             None,
@@ -39,7 +43,10 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn get_dashboard_results(&self, dashboard_id: &str) -> Result<DashboardResults> {
+    pub async fn get_dashboard_results(
+        &self,
+        dashboard_id: &SalesforceId,
+    ) -> Result<DashboardResults> {
         self.get(
             &format!("dashboards/{dashboard_id}"),
             None,
@@ -56,7 +63,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn refresh_dashboard(&self, dashboard_id: &str) -> Result<DashboardStatus> {
+    pub async fn refresh_dashboard(&self, dashboard_id: &SalesforceId) -> Result<DashboardStatus> {
         self.put_empty(
             &format!("dashboards/{dashboard_id}"),
             "Analytics refresh_dashboard failed",
@@ -69,7 +76,10 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn get_dashboard_status(&self, dashboard_id: &str) -> Result<DashboardStatus> {
+    pub async fn get_dashboard_status(
+        &self,
+        dashboard_id: &SalesforceId,
+    ) -> Result<DashboardStatus> {
         self.get(
             &format!("dashboards/{dashboard_id}/status"),
             None,
@@ -84,6 +94,7 @@ mod tests {
     use crate::client::{ForceClient, builder};
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::Must;
+    use crate::test_utils::sf_id;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -113,7 +124,7 @@ mod tests {
 
         let dashboards = client.analytics().list_dashboards().await.must();
         assert_eq!(dashboards.len(), 1);
-        assert_eq!(dashboards[0].id.as_deref(), Some("01Z3000000ABCDE"));
+        assert_eq!(dashboards[0].id, Some(sf_id("01Z3000000ABCDE")));
         assert_eq!(dashboards[0].name.as_deref(), Some("Sales Overview"));
         assert_eq!(dashboards[0].dashboard_type.as_deref(), Some("Dashboard"));
     }
@@ -124,21 +135,25 @@ mod tests {
 
         Mock::given(method("GET"))
             .and(path(
-                "/services/data/v68.0/analytics/dashboards/01Z/describe",
+                "/services/data/v68.0/analytics/dashboards/01Z000000000001/describe",
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "01Z",
+                "id": "01Z000000000001",
                 "name": "Sales Overview",
                 "developerName": "Sales_Overview",
                 "components": [
-                    { "id": "01a", "reportId": "00O", "title": "Pipeline", "componentType": "Bar" }
+                    { "id": "01a", "reportId": "00O000000000001", "title": "Pipeline", "componentType": "Bar" }
                 ]
             })))
             .mount(&server)
             .await;
 
-        let describe = client.analytics().describe_dashboard("01Z").await.must();
-        assert_eq!(describe["id"], "01Z");
+        let describe = client
+            .analytics()
+            .describe_dashboard(&sf_id("01Z000000000001"))
+            .await
+            .must();
+        assert_eq!(describe["id"], "01Z000000000001");
         assert_eq!(describe["components"][0]["componentType"], "Bar");
     }
 
@@ -147,10 +162,12 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/dashboards/01Z"))
+            .and(path(
+                "/services/data/v68.0/analytics/dashboards/01Z000000000001",
+            ))
             .and(header("Authorization", "Bearer test_token"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "01Z",
+                "id": "01Z000000000001",
                 "name": "Sales Overview",
                 "componentData": [
                     {
@@ -163,8 +180,12 @@ mod tests {
             .mount(&server)
             .await;
 
-        let results = client.analytics().get_dashboard_results("01Z").await.must();
-        assert_eq!(results.id.as_deref(), Some("01Z"));
+        let results = client
+            .analytics()
+            .get_dashboard_results(&sf_id("01Z000000000001"))
+            .await
+            .must();
+        assert_eq!(results.id.as_deref(), Some("01Z000000000001"));
         assert_eq!(results.component_data.len(), 1);
         assert_eq!(results.component_data[0]["componentId"], "01a");
     }
@@ -174,9 +195,11 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/analytics/dashboards/01Z"))
+            .and(path(
+                "/services/data/v68.0/analytics/dashboards/01Z000000000001",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "dashboardId": "01Z",
+                "dashboardId": "01Z000000000001",
                 "requestDate": "2026-07-12T18:00:05Z",
                 "componentStatus": [
                     { "componentId": "01a", "status": "Running", "errorMessage": null }
@@ -186,8 +209,12 @@ mod tests {
             .mount(&server)
             .await;
 
-        let status = client.analytics().refresh_dashboard("01Z").await.must();
-        assert_eq!(status.dashboard_id.as_deref(), Some("01Z"));
+        let status = client
+            .analytics()
+            .refresh_dashboard(&sf_id("01Z000000000001"))
+            .await
+            .must();
+        assert_eq!(status.dashboard_id.as_deref(), Some("01Z000000000001"));
         assert_eq!(status.component_status.len(), 1);
         assert_eq!(
             status.component_status[0].status.as_deref(),
@@ -200,9 +227,11 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/dashboards/01Z/status"))
+            .and(path(
+                "/services/data/v68.0/analytics/dashboards/01Z000000000001/status",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "dashboardId": "01Z",
+                "dashboardId": "01Z000000000001",
                 "requestDate": "2026-07-12T18:00:05Z",
                 "componentStatus": [
                     { "componentId": "01a", "status": "Success", "errorMessage": null }
@@ -211,8 +240,12 @@ mod tests {
             .mount(&server)
             .await;
 
-        let status = client.analytics().get_dashboard_status("01Z").await.must();
-        assert_eq!(status.dashboard_id.as_deref(), Some("01Z"));
+        let status = client
+            .analytics()
+            .get_dashboard_status(&sf_id("01Z000000000001"))
+            .await
+            .must();
+        assert_eq!(status.dashboard_id.as_deref(), Some("01Z000000000001"));
         assert_eq!(
             status.component_status[0].status.as_deref(),
             Some("Success")
@@ -224,12 +257,17 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/dashboards/01Zbad"))
+            .and(path(
+                "/services/data/v68.0/analytics/dashboards/01Z000000000bad",
+            ))
             .respond_with(ResponseTemplate::new(500))
             .mount(&server)
             .await;
 
-        let result = client.analytics().get_dashboard_results("01Zbad").await;
+        let result = client
+            .analytics()
+            .get_dashboard_results(&sf_id("01Z000000000bad"))
+            .await;
         assert!(result.is_err());
     }
 }

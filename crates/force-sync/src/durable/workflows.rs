@@ -5,6 +5,7 @@
 //! reach the sync engine through the [`DurableSyncState`] that the harvest
 //! builder holds as shared state.
 
+use crate::identity::TaskId;
 use std::time::Duration;
 
 use autumn_harvest::execution::{StartWorkflowParams, start_or_load_workflow_execution};
@@ -32,7 +33,7 @@ pub(crate) const APPLY_WORKFLOW: &str = "force_sync_apply";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ApplyInput {
     /// The `sync_task` row to apply.
-    pub task_id: i64,
+    pub task_id: TaskId,
     /// The number of tasks dispatched together, for lane selection.
     pub batch_size: usize,
     /// The lease owner that acknowledges the task.
@@ -48,7 +49,7 @@ pub(crate) struct ApplyInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ApplyReport {
     /// The task that was settled.
-    pub task_id: i64,
+    pub task_id: TaskId,
     /// Whether the task applied a change.
     pub applied: bool,
 }
@@ -57,7 +58,7 @@ pub(crate) struct ApplyReport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PrepareInput {
     /// The task to plan.
-    pub task_id: i64,
+    pub task_id: TaskId,
     /// The number of tasks dispatched together.
     pub batch_size: usize,
 }
@@ -66,7 +67,7 @@ pub(crate) struct PrepareInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FinalizeInput {
     /// The task to settle.
-    pub task_id: i64,
+    pub task_id: TaskId,
     /// The lease owner that acknowledges the task.
     pub lease_owner: String,
     /// What to settle.
@@ -377,7 +378,7 @@ pub(crate) async fn force_sync_dispatch(ctx: &ActivityContext, input: ()) -> Res
         if let Err(error) = started_run {
             // Return the tasks that did not start, so the retry of this
             // activity leases them again without waiting for the lease.
-            let unstarted: Vec<i64> = leased[index..].iter().map(|(id, _)| *id).collect();
+            let unstarted: Vec<TaskId> = leased[index..].iter().map(|(id, _)| *id).collect();
             state
                 .ops
                 .release_tasks(&config.lease_owner, &unstarted, &error)
@@ -406,7 +407,7 @@ pub(crate) fn apply_placement_key<'a>(
 }
 
 /// The workflow ID of the apply workflow for `task_id`.
-pub(crate) fn apply_workflow_id(task_id: i64) -> String {
+pub(crate) fn apply_workflow_id(task_id: TaskId) -> String {
     format!("force-sync-apply-{task_id}")
 }
 

@@ -127,7 +127,7 @@ mod tests {
         let mock_server = MockServer::start().await;
         let auth = MockAuthenticator::new("test_token", &mock_server.uri());
         let config = ClientConfig {
-            api_version: "v59.0".into(),
+            api_version: crate::types::ApiVersion::V59.into(),
             ..Default::default()
         };
         let client = builder()

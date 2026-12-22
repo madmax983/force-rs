@@ -438,7 +438,11 @@ mod tests {
 
     fn record(fields: &Value) -> DynamicSObject {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let mut rec = DynamicSObject::new(Attributes::new("Account", &id, "v68.0"));
+        let mut rec = DynamicSObject::new(Attributes::new(
+            "Account",
+            &id,
+            crate::types::ApiVersion::V68,
+        ));
         if let Value::Object(map) = fields {
             rec.fields = map.clone();
         }

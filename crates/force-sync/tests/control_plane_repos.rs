@@ -4,7 +4,7 @@ mod support;
 
 use serde_json::{Value, json};
 
-use force_sync::{DeadLetter, ForceSyncError, SyncConflict, SyncLink};
+use force_sync::{DeadLetter, ForceSyncError, SyncConflict, SyncLink, TaskId};
 
 #[tokio::test]
 #[ignore = "requires FORCE_SYNC_TEST_DATABASE_URL"]
@@ -150,7 +150,7 @@ async fn insert_dead_letter_writes_a_row() -> Result<(), ForceSyncError> {
 
     let store = force_sync::PgStore::new(pool.clone());
     let dead_letter = DeadLetter {
-        task_id: Some(42),
+        task_id: Some(TaskId::new(42)),
         tenant: Some("tenant".to_string()),
         object_name: Some("Account".to_string()),
         external_id: Some("external-1".to_string()),

@@ -6,9 +6,10 @@
 use std::time::Duration;
 use force::client::ForceClientBuilder;
 use force::config::{ClientConfig, Environment};
+use force::types::ApiVersion;
 
 let config = ClientConfig {
-    api_version: "v68.0".to_string(),
+    api_version: ApiVersion::V68.into(),
     environment: Environment::Production,
     timeout: Duration::from_secs(30), // for each attempt, not the whole call
     max_retries: 3,
@@ -58,9 +59,10 @@ Defaults: `v68.0`, `Production`, 30 s, 3 retries. No `ClientConfig::builder()`.
 
 ```rust
 use force::config::ClientConfig;
-use force::types::ApiVersion;
+use force::types::{ApiVersion, ApiVersionSetting};
 
-let pinned = ClientConfig { api_version: "v66.0".to_string(), ..Default::default() };
+let pinned = ClientConfig { api_version: ApiVersion::V66.into(), ..Default::default() };
+let from_env: ApiVersionSetting = "v66.0".parse()?; // or "latest"; "66.0" is an error
 let v: ApiVersion = "v66.0".parse()?;
 assert!(v.is_tested()); // tested range: V55..=V68
 ```

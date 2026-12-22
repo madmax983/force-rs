@@ -15,6 +15,7 @@
 //! the Salesforce call does not repeat the call on recovery. Both types are
 //! serializable for that reason.
 
+use crate::identity::JournalId;
 use std::collections::BTreeMap;
 
 use force::api::composite::{Graph, GraphResult, GraphSubResponse};
@@ -120,7 +121,7 @@ pub(crate) struct GraphParent {
     pub(crate) payload_hash: Vec<u8>,
     /// Every Postgres journal row the graph folds into this parent's payload.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) folded_journal_ids: Vec<i64>,
+    pub(crate) folded_journal_ids: Vec<JournalId>,
 }
 
 /// The one Salesforce call that a remote plan makes.

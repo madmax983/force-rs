@@ -20,16 +20,18 @@
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! # use force::client::builder;
 //! # let auth = force::auth::ClientCredentials::new_production("client-id", "client-secret");
+//! use force::types::SalesforceId;
+//!
 //! let client = builder().authenticate(auth).build().await?;
 //! let analytics = client.analytics();
 //!
 //! // Run a report synchronously with detail rows.
-//! let results = analytics.run_report("00O3000000B5Yn2", true).await?;
+//! let results = analytics.run_report(&SalesforceId::new("00O3000000B5Yn2")?, true).await?;
 //! let grand_total = &results.fact_map["T!T"].aggregates[0];
 //! println!("total = {}", grand_total.label);
 //!
 //! // Read dashboard results.
-//! let dash = analytics.get_dashboard_results("01Z3000000ABCDE").await?;
+//! let dash = analytics.get_dashboard_results(&SalesforceId::new("01Z3000000ABCDE")?).await?;
 //! # Ok(())
 //! # }
 //! ```

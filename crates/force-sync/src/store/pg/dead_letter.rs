@@ -1,5 +1,6 @@
 //! Dead-letter repository helpers for the `PostgreSQL` sync store.
 
+use crate::identity::TaskId;
 use serde_json::Value;
 use tokio_postgres::GenericClient;
 
@@ -12,7 +13,7 @@ use super::PgStore;
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeadLetter {
     /// Optional task identifier.
-    pub task_id: Option<i64>,
+    pub task_id: Option<TaskId>,
     /// Optional tenant identifier.
     pub tenant: Option<String>,
     /// Optional Salesforce object name.

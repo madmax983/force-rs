@@ -427,7 +427,7 @@ mod integration {
         let auth = MockAuthenticator::new("tok", &server.uri());
         let c = builder()
             .config(crate::config::ClientConfig {
-                api_version: "latest".into(),
+                api_version: crate::types::ApiVersionSetting::Latest,
                 ..Default::default()
             })
             .authenticate(auth)

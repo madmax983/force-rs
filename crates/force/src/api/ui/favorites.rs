@@ -5,6 +5,7 @@
 
 #![allow(clippy::doc_markdown)]
 
+use crate::types::SalesforceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -31,7 +32,7 @@ pub struct FavoritesRepresentation {
 #[serde(rename_all = "camelCase")]
 pub struct FavoriteRepresentation {
     /// The server-assigned ID for this favorite.
-    pub id: String,
+    pub id: SalesforceId,
     /// Human-readable label shown in the UI.
     pub label: String,
     /// Optional name (may be different from label).
@@ -105,7 +106,7 @@ impl<A: crate::auth::Authenticator> crate::api::ui::UiHandler<A> {
     /// Returns an error if the favorite is not found or the request fails.
     pub async fn update_favorite(
         &self,
-        id: &str,
+        id: &SalesforceId,
         input: &FavoriteInput,
     ) -> crate::error::Result<FavoriteRepresentation> {
         let path = format!("favorites/{id}");
@@ -121,7 +122,7 @@ impl<A: crate::auth::Authenticator> crate::api::ui::UiHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the favorite is not found or deletion fails.
-    pub async fn delete_favorite(&self, id: &str) -> crate::error::Result<()> {
+    pub async fn delete_favorite(&self, id: &SalesforceId) -> crate::error::Result<()> {
         let path = format!("favorites/{id}");
         self.delete_empty(&path, "Failed to delete favorite").await
     }
@@ -136,11 +137,12 @@ mod tests {
     use crate::client::builder;
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::Must;
+    use crate::test_utils::sf_id;
     use serde_json::json;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    const FAV_ID: &str = "0MV000000000001AAA";
+    const FAV_ID: &str = "0MV000000000001GAA";
 
     async fn make_client(server: &MockServer) -> crate::client::ForceClient<MockAuthenticator> {
         let auth = MockAuthenticator::new("test_token", &server.uri());
@@ -177,7 +179,7 @@ mod tests {
         let response_body = json!({
             "favorites": [
                 favorite_json(FAV_ID, "My Account"),
-                favorite_json("0MV000000000002AAA", "My Contact")
+                favorite_json("0MV000000000002GAA", "My Contact")
             ]
         });
 
@@ -191,7 +193,7 @@ mod tests {
         let result = client.ui().get_favorites().await.must();
 
         assert_eq!(result.favorites.len(), 2);
-        assert_eq!(result.favorites[0].id, FAV_ID);
+        assert_eq!(result.favorites[0].id.as_str(), FAV_ID);
         assert_eq!(result.favorites[0].label, "My Account");
         assert!(result.favorites[0].saved);
     }
@@ -235,7 +237,7 @@ mod tests {
         let input = make_input();
         let result = client.ui().create_favorite(&input).await.must();
 
-        assert_eq!(result.id, FAV_ID);
+        assert_eq!(result.id.as_str(), FAV_ID);
         assert_eq!(result.label, "My Account");
         assert_eq!(result.target_type.as_deref(), Some("Record"));
     }
@@ -302,8 +304,12 @@ mod tests {
             target_type: "Record".to_string(),
         };
 
-        let result = client.ui().update_favorite(FAV_ID, &input).await.must();
-        assert_eq!(result.id, FAV_ID);
+        let result = client
+            .ui()
+            .update_favorite(&sf_id(FAV_ID), &input)
+            .await
+            .must();
+        assert_eq!(result.id.as_str(), FAV_ID);
         assert_eq!(result.label, "Renamed Account");
     }
 
@@ -326,7 +332,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client.ui().update_favorite(FAV_ID, &make_input()).await;
+        let result = client
+            .ui()
+            .update_favorite(&sf_id(FAV_ID), &make_input())
+            .await;
         let Err(err) = result else {
             panic!("Expected an error");
         };
@@ -355,7 +364,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        client.ui().delete_favorite(FAV_ID).await.must();
+        client.ui().delete_favorite(&sf_id(FAV_ID)).await.must();
     }
 
     // ── delete_favorite 404 ───────────────────────────────────────────────────
@@ -377,7 +386,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client.ui().delete_favorite(FAV_ID).await;
+        let result = client.ui().delete_favorite(&sf_id(FAV_ID)).await;
         let Err(err) = result else {
             panic!("Expected an error");
         };

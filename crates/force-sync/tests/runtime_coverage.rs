@@ -20,7 +20,7 @@ use wiremock::{
 
 use force_sync::{
     ChangeEnvelope, ChangeOperation, ForceSyncError, ObjectSync, PgStore, SourceCursor,
-    SourceSystem, SyncEngine, SyncKey,
+    SourceSystem, SyncEngine, SyncKey, TaskId,
 };
 
 // ── Shared helpers ───────────────────────────────────────────────────
@@ -79,7 +79,7 @@ async fn insert_journal_and_task(
     source: SourceSystem,
     payload: serde_json::Value,
     external_id: &str,
-) -> Result<i64, ForceSyncError> {
+) -> Result<TaskId, ForceSyncError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static CURSOR_SEQ: AtomicU64 = AtomicU64::new(1);
     let seq = CURSOR_SEQ.fetch_add(1, Ordering::SeqCst);
@@ -125,7 +125,10 @@ async fn insert_link(
     Ok(())
 }
 
-async fn get_task_status(pool: &deadpool_postgres::Pool, task_id: i64) -> (String, Option<String>) {
+async fn get_task_status(
+    pool: &deadpool_postgres::Pool,
+    task_id: TaskId,
+) -> (String, Option<String>) {
     let db = pool
         .get()
         .await

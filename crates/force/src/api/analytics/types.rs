@@ -7,6 +7,7 @@
 //! internals, chart/property blobs) is kept as [`serde_json::Value`] escape
 //! hatches so the client tolerates schema drift across API versions.
 
+use crate::types::SalesforceId;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -501,7 +502,7 @@ pub struct ReportResults {
 #[serde(rename_all = "camelCase")]
 pub struct ReportInstance {
     /// The instance Id.
-    pub id: String,
+    pub id: SalesforceId,
     /// The instance status.
     pub status: InstanceStatus,
     /// When the run was requested.
@@ -552,7 +553,7 @@ pub struct ReportDescribe {
 pub struct ReportListItem {
     /// The report Id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
+    pub id: Option<SalesforceId>,
     /// The report name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -617,7 +618,7 @@ pub struct ReportTypeCategory {
 pub struct DashboardListItem {
     /// The dashboard Id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
+    pub id: Option<SalesforceId>,
     /// The dashboard name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -912,7 +913,7 @@ mod tests {
             "url": "/services/data/v68.0/analytics/reports/00O/instances/0LG"
         });
         let inst: ReportInstance = serde_json::from_value(json).must();
-        assert_eq!(inst.id, "0LG000000000001");
+        assert_eq!(inst.id.as_str(), "0LG000000000001");
         assert_eq!(inst.status, InstanceStatus::New);
         assert_eq!(inst.queryable, Some(false));
     }

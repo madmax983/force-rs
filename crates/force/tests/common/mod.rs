@@ -193,12 +193,21 @@ fn resolve_key_path(raw: &str) -> std::path::PathBuf {
     path
 }
 
+/// Reads an API version such as `v68.0` or `latest`. Panics on another value, so
+/// a typo fails the run instead of calling a bad URL.
+pub fn env_api_version(key: &str) -> Option<force::types::ApiVersionSetting> {
+    env_string(key).map(|v| {
+        v.parse()
+            .unwrap_or_else(|e| panic!("invalid {key} {v:?}: {e}"))
+    })
+}
+
 // ─── Core-tier config ──────────────────────────────────────────────────────
 
 /// Resolved core-tier configuration: an authenticator plus the API version.
 pub struct CoreConfig {
     pub auth: LiveAuth,
-    pub api_version: String,
+    pub api_version: force::types::ApiVersionSetting,
 }
 
 #[cfg(feature = "jwt")]
@@ -347,7 +356,8 @@ fn load_live_auth() -> Option<LiveAuth> {
 /// clean skip.
 pub fn load_core_config() -> Option<CoreConfig> {
     let auth = load_live_auth()?;
-    let api_version = env_string("SF_API_VERSION").unwrap_or_else(|| "v62.0".to_string());
+    let api_version =
+        env_api_version("SF_API_VERSION").unwrap_or_else(|| force::types::ApiVersion::V62.into());
     Some(CoreConfig { auth, api_version })
 }
 
@@ -358,7 +368,7 @@ pub fn load_core_config() -> Option<CoreConfig> {
 /// Returns an error if the client builder fails (e.g. initial authentication).
 pub async fn create_client(config: &CoreConfig) -> Result<ForceClient<LiveAuth>> {
     let client_config = ClientConfig {
-        api_version: config.api_version.clone(),
+        api_version: config.api_version,
         ..Default::default()
     };
     builder()
@@ -387,7 +397,7 @@ pub fn load_data_cloud() -> Option<force::auth::DataCloudConfig> {
     }
     Some(force::auth::DataCloudConfig {
         token_exchange_url: env_string("SF_DATA_CLOUD_TOKEN_URL"),
-        api_version: env_string("SF_DATA_CLOUD_API_VERSION"),
+        api_version: env_api_version("SF_DATA_CLOUD_API_VERSION"),
     })
 }
 

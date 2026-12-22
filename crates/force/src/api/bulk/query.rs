@@ -43,6 +43,7 @@
 use crate::api::bulk::BulkPollPolicy;
 use crate::api::bulk::types::JobState;
 use crate::error::Result;
+use crate::types::SalesforceId;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -86,7 +87,7 @@ impl BulkQueryRequest {
 #[serde(rename_all = "camelCase")]
 pub struct BulkQueryJobInfo {
     /// Unique job ID.
-    pub id: String,
+    pub id: SalesforceId,
     /// Operation type (query).
     pub operation: String,
     /// Job state.
@@ -125,7 +126,7 @@ pub struct BulkQueryStream<T, A: crate::auth::Authenticator> {
     /// Reference to the client's inner state.
     inner: Arc<crate::session::Session<A>>,
     /// Job ID for the query.
-    job_id: String,
+    job_id: SalesforceId,
     /// Current batch of records being iterated.
     records: VecDeque<T>,
     /// Result locator for the next page (`None` means first page).
@@ -139,7 +140,7 @@ pub struct BulkQueryStream<T, A: crate::auth::Authenticator> {
 impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
     /// Creates a new bulk query stream.
     #[must_use]
-    pub(crate) fn new(inner: Arc<crate::session::Session<A>>, job_id: String) -> Self {
+    pub(crate) fn new(inner: Arc<crate::session::Session<A>>, job_id: SalesforceId) -> Self {
         Self {
             inner,
             job_id,
@@ -158,9 +159,9 @@ impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
     #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
     pub(crate) async fn new_async(
         inner: Arc<crate::session::Session<A>>,
-        job_id: &str,
+        job_id: &SalesforceId,
     ) -> Result<Self> {
-        Ok(Self::new(inner, job_id.to_string()))
+        Ok(Self::new(inner, job_id.clone()))
     }
 
     /// Fetches the next record from the stream.
@@ -282,7 +283,7 @@ impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
     /// # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
-    /// # let job_id = "750xx0000000001AAA";
+    /// # let job_id = force::types::SalesforceId::new("750xx0000000001AAA")?;
     /// use futures::StreamExt;
     ///
     /// let results: Vec<_> = client.bulk().query_results::<Account>(&job_id)
@@ -396,12 +397,14 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// let job = client.bulk().get_query_job("750xx0000000001AAA").await?;
+    /// use force::types::SalesforceId;
+    ///
+    /// let job = client.bulk().get_query_job(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// println!("Job state: {:?}", job.state);
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_job(&self, job_id: &str) -> Result<BulkQueryJobInfo> {
+    pub async fn get_query_job(&self, job_id: &SalesforceId) -> Result<BulkQueryJobInfo> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/query/{}", job_id))
@@ -441,11 +444,13 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// client.bulk().abort_query_job("750xx0000000001AAA").await?;
+    /// use force::types::SalesforceId;
+    ///
+    /// client.bulk().abort_query_job(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn abort_query_job(&self, job_id: &str) -> Result<BulkQueryJobInfo> {
+    pub async fn abort_query_job(&self, job_id: &SalesforceId) -> Result<BulkQueryJobInfo> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/query/{}", job_id))
@@ -489,11 +494,13 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// client.bulk().delete_query_job("750xx0000000001AAA").await?;
+    /// use force::types::SalesforceId;
+    ///
+    /// client.bulk().delete_query_job(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn delete_query_job(&self, job_id: &str) -> Result<()> {
+    pub async fn delete_query_job(&self, job_id: &SalesforceId) -> Result<()> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/query/{}", job_id))
@@ -536,8 +543,10 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use force::types::SalesforceId;
+    ///
     /// # #[derive(Debug, serde::Deserialize)] struct Account { name: String }
-    /// let mut stream = client.bulk().query_results::<Account>("750xx0000000001AAA").await?;
+    /// let mut stream = client.bulk().query_results::<Account>(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// while let Some(record) = stream.next().await? {
     ///     println!("{:?}", record);
     /// }
@@ -545,14 +554,14 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     /// # }
     /// ```
     #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
-    pub async fn query_results<T>(&self, job_id: &str) -> Result<BulkQueryStream<T, A>>
+    pub async fn query_results<T>(&self, job_id: &SalesforceId) -> Result<BulkQueryStream<T, A>>
     where
         T: for<'de> Deserialize<'de>,
     {
         // Placeholder for GREEN phase
         Ok(BulkQueryStream::new(
             Arc::clone(&self.inner),
-            job_id.to_string(),
+            job_id.clone(),
         ))
     }
 
@@ -637,7 +646,7 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
     #[cfg(feature = "bulk")]
     async fn poll_query_job_until_complete(
         &self,
-        job_id: &str,
+        job_id: &SalesforceId,
         poll_policy: BulkPollPolicy,
     ) -> Result<()> {
         let mut attempt = 0;
@@ -682,6 +691,7 @@ mod tests {
     use crate::client::{ForceClient, builder};
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::{Must, MustMsg};
+    use crate::test_utils::sf_id;
     use wiremock::matchers::{
         bearer_token, body_string_contains, header, method, path, query_param,
         query_param_is_missing,
@@ -752,7 +762,7 @@ mod tests {
         let request = BulkQueryRequest::new("SELECT Id FROM Account");
         let job = handler.create_query_job(request).await.must();
 
-        assert_eq!(job.id, "750xx0000000001AAA");
+        assert_eq!(job.id.as_str(), "750xx0000000001AAA");
         assert_eq!(job.operation, "query");
         assert_eq!(job.state, JobState::InProgress);
     }
@@ -783,7 +793,7 @@ mod tests {
             BulkQueryRequest::new("SELECT Id, Name, (SELECT FirstName FROM Contacts) FROM Account");
         let job = handler.create_query_job(request).await.must();
 
-        assert_eq!(job.id, "750xx0000000002AAA");
+        assert_eq!(job.id.as_str(), "750xx0000000002AAA");
     }
 
     #[tokio::test]
@@ -831,9 +841,12 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let job = handler.get_query_job("750xx0000000001AAA").await.must();
+        let job = handler
+            .get_query_job(&sf_id("750xx0000000001AAA"))
+            .await
+            .must();
 
-        assert_eq!(job.id, "750xx0000000001AAA");
+        assert_eq!(job.id.as_str(), "750xx0000000001AAA");
         assert_eq!(job.state, JobState::InProgress);
     }
 
@@ -859,7 +872,10 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let job = handler.get_query_job("750xx0000000001AAA").await.must();
+        let job = handler
+            .get_query_job(&sf_id("750xx0000000001AAA"))
+            .await
+            .must();
 
         assert_eq!(job.state, JobState::JobComplete);
         assert_eq!(job.number_records_processed, Some(1500));
@@ -879,7 +895,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.get_query_job("750xx0000000999AAA").await;
+        let result = handler.get_query_job(&sf_id("750xx0000000999AAA")).await;
         let Err(err) = result else {
             panic!("Expected an error");
         };
@@ -908,7 +924,10 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let job = handler.abort_query_job("750xx0000000001AAA").await.must();
+        let job = handler
+            .abort_query_job(&sf_id("750xx0000000001AAA"))
+            .await
+            .must();
 
         assert_eq!(job.state, JobState::Aborted);
     }
@@ -929,7 +948,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.abort_query_job("750xx0000000001AAA").await;
+        let result = handler.abort_query_job(&sf_id("750xx0000000001AAA")).await;
         let Err(err) = result else {
             panic!("Expected an error");
         };
@@ -950,7 +969,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.delete_query_job("750xx0000000001AAA").await;
+        let result = handler.delete_query_job(&sf_id("750xx0000000001AAA")).await;
         assert!(result.is_ok());
     }
 
@@ -967,7 +986,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.delete_query_job("750xx0000000999AAA").await;
+        let result = handler.delete_query_job(&sf_id("750xx0000000999AAA")).await;
         let Err(err) = result else {
             panic!("Expected an error");
         };
@@ -982,11 +1001,11 @@ mod tests {
 
         // Just test that we can create a stream (no HTTP call yet)
         let stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
-        assert_eq!(stream.job_id, "750xx0000000001AAA");
+        assert_eq!(stream.job_id.as_str(), "750xx0000000001AAA");
         assert!(!stream.exhausted);
     }
 
@@ -1010,7 +1029,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1056,7 +1075,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1115,7 +1134,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1143,7 +1162,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1172,7 +1191,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1217,7 +1236,7 @@ mod tests {
         let handler = client.bulk();
 
         let mut stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
@@ -1240,7 +1259,7 @@ mod tests {
         }"#;
 
         let info: BulkQueryJobInfo = serde_json::from_str(json).must();
-        assert_eq!(info.id, "750xx0000000001AAA");
+        assert_eq!(info.id.as_str(), "750xx0000000001AAA");
         assert_eq!(info.operation, "query");
         assert_eq!(info.state, JobState::JobComplete);
         assert_eq!(info.number_records_processed, Some(2500));
@@ -1287,7 +1306,7 @@ mod tests {
         let handler = client.bulk();
 
         let stream = handler
-            .query_results::<serde_json::Value>("750xx0000000001AAA")
+            .query_results::<serde_json::Value>(&sf_id("750xx0000000001AAA"))
             .await
             .must();
 
