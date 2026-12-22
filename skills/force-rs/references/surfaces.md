@@ -159,6 +159,16 @@ let input = McpServerCreateInput::external("weather", "https://mcp.example.com/m
 let created = client.api_catalog().create_mcp_server(&input).await?;
 ```
 
+REST APIs need API v69.0+:
+
+```rust
+let catalog = client.api_catalog();
+for api in catalog.list_rest_apis(None).await?.rest_apis {
+    let versions = catalog.list_rest_api_versions(&api.id).await?;
+    println!("{} ({}): {}", api.label, api.source.as_str(), versions.rest_api_versions.len());
+}
+```
+
 ## Metadata (`metadata`)
 
 ```rust
