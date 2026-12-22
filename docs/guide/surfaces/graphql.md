@@ -1,6 +1,6 @@
 # GraphQL API
 
-Specific fields, relationships and several objects in one POST to
+Specific fields, relationships and several objects in one request to
 `/services/data/vXX.0/graphql`. GraphQL errors come back as `Err`, or you can
 inspect partial success.
 
@@ -40,6 +40,43 @@ let value = client.graphql().query_raw("query { ... }", None).await?;
 ```
 
 `GraphqlRequest::with_operation_name` is sent as `operationName`.
+
+## Label language
+
+`with_language` sends `Accept-Language`, so labels come back in that language
+instead of the calling user's. It takes one locale (`fr`, `zh_CN`), not a
+weighted list; anything else is `ForceError::InvalidInput`.
+
+```rust
+let french = client.graphql().with_language("fr");
+let labels = french
+    .query_raw(r#"{ uiapi { objectInfos(apiNames: ["Account"]) { label } } }"#, None)
+    .await?;
+```
+
+A `locale` argument in the query wins over the header. The header applies to
+`objectInfos`, `platform.labels` and `platform.i18n` (v68.0+) and
+`recordLayouts` (v69.0+).
+
+## GET queries
+
+`via_get` sends read-only queries as GET, with the request object URL-encoded in
+`queryInput`. It is documented from v69.0; older API versions may reject it.
+
+```rust
+let data = client.graphql()
+    .via_get()
+    .query_raw("{ uiapi { query { Account(first: 5) { edges { node { Id } } } } } }", None)
+    .await?;
+```
+
+- Mutations need POST, the default.
+- GET uses the read retry policy, which retries more failures than POST.
+- The query and variables are in the URL: they can appear in logs, and long
+  queries can exceed the server's URL limit. Keep those on POST.
+
+Both settings apply to every query made through the returned handler, including
+`lookup_values`, and can be combined.
 
 ## Lookup values (v68.0+)
 

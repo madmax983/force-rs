@@ -83,6 +83,8 @@ use force::api::graphql::GraphqlRequest;
 
 let request = GraphqlRequest::new("query { uiapi { query { Account(first: 5) { edges { node { Id } } } } } }");
 let data: serde_json::Value = client.graphql().query(&request).await?;
+// Labels in French (Accept-Language), sent as GET. Read-only queries only; GET needs v69.0+.
+let french: serde_json::Value = client.graphql().with_language("fr").via_get().query(&request).await?;
 ```
 
 ## Data Cloud (`data_cloud`)
