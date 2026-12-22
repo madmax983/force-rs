@@ -229,8 +229,9 @@ let config = ClientConfig { api_version: "v66.0".to_string(), ..Default::default
 - Parse/format: `"v60.0".parse::<ApiVersion>()`, `Display` → `v60.0`,
   `major()` → `60`. Parsing rejects a missing `v` prefix, a missing `.0`
   suffix, or a zero/non-numeric major.
-- Constants: `V55`..`V68`, `MIN_SUPPORTED = V55`, `MAX_TESTED = V68`,
-  `DEFAULT = V68`. `release_name()` → for example `"Winter '27"`.
+- Constants: `V55`..`V69`, `MIN_SUPPORTED = V55`, `MAX_TESTED = V68`,
+  `DEFAULT = V68`. `V69` (Spring '27) becomes the default once production orgs
+  have it. `release_name()` → for example `"Winter '27"`.
 - Tiers via `support_tier()` → `ApiVersionSupportTier`:
   - `Tested` — within `[V55, V68]` (`is_tested()`).
   - `SupportedUntested` — `>= V55` but above `MAX_TESTED` (`is_supported()`

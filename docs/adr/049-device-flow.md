@@ -4,6 +4,11 @@
 
 Accepted (2026-12-08)
 
+> **Update (2026-12-22):** since 2026-11-30 Salesforce
+> [accepts this flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only
+> from a local External Client App with no other OAuth flow and an allowed callback URL.
+> "Connected App" below means that app. The request format did not change.
+
 ## Context
 
 Headless CLIs, SSH sessions and devices without a browser cannot use the

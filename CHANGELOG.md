@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 #### `force`
+- `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
+- `TestLevel::RunRelevantTests` for Metadata API deploys: runs only the tests that Salesforce finds relevant to the deployed Apex.
 - sObject Tree API under the `composite` feature, see [ADR-050](docs/adr/050-sobject-tree-api.md). `client.composite().tree("Account")` inserts up to 200 parent and child records atomically. `SObjectTree` builds records with `attributes.type`/`referenceId` and child relationships; limits (200 records, 5 levels, 5 types, root type, reference-id format and uniqueness) are checked before sending. `TreeResponse` maps reference ids to new `SalesforceId`s, decodes HTTP 400 per-record errors as `has_errors`, and `into_ids()` turns them into `ForceError::Api`.
 - OAuth 2.0 Device Flow (`device_flow` feature, in `full`), see [ADR-049](docs/adr/049-device-flow.md). `DeviceFlow` signs a user in from a headless CLI or device: it requests a user code and verification URL (`response_type=device_code`), shows them through `on_prompt` (stderr by default), and polls with `grant_type=device` at the server interval, adding 5 s on `slow_down` and stopping on `access_denied`, `invalid_grant`/`expired_token` or the 10-minute code lifetime. `start`, `poll` (`DevicePoll::{Token, Pending, SlowDown}`) and `wait_for_token` drive it by hand. A returned refresh token is tried before prompting again; `refresh_token` / `set_refresh_token` persist it. Supports `with_dpop` and an optional consumer secret.
 - SOAP follow-ups, see [ADR-032](docs/adr/032-soap-api-design.md#follow-ups-shipped-december-2026). Query results keep parent records and child subqueries (`SObject::related`, `SObject::children`, `Relationship`); typed queries read them as nested structs and REST-shaped `{ totalSize, done, records }`. `with_relationship` writes a lookup by external ID. New calls: `merge` (`MergeRequest`/`MergeResult`), `convert_lead` (`LeadConvert`/`LeadConvertResult`), `set_password` and `reset_password` (`SecretString`). `last_limit_info()` returns the latest `LimitInfoHeader` (`LimitInfo`), shared by a client's SOAP handlers.
@@ -60,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+#### `force`
+- `ToolingHandler::execute_anonymous` sends the Apex code in a `POST` body when `api_version` is v69.0 or later, so it stays out of access logs and has no URL length limit. Salesforce may remove the `GET` form. Earlier versions and the `latest` alias still use `GET`. Unlike the `GET`, a `POST` is not retried after a 5xx by default, so the Apex does not run twice.
+
 #### Docs and CI
 - CI runs on `cargo xtask`: every workflow step calls a task in the new `xtask` crate (scripted with `smop`), so `cargo xtask ci` reproduces the Fast Gates job locally. Command lines are unchanged and pinned by tests ([ADR-051](docs/adr/051-ci-on-xtask-smop.md)).
 - Every rustdoc example is compiled: the 104 `ignore` fences are now `no_run` doctests (one on a crate-private function became `text`), and doc tests run on every PR. Fixing them corrected examples that called methods that do not exist (`BulkHandler::wait_for_query_job`, `JwtBearerFlow::builder`) or used private module paths.
@@ -72,6 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DataCloudHandler::query_sql`, which calls the legacy `ssot/query` endpoint. Use `execute_sql` and `SqlQueryResult::records()`.
 
 ### Fixed
+
+#### `force`
+- Device Flow docs said to use a Connected App. Since 2026-11-30 Salesforce [accepts the flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only from a local External Client App with no other OAuth flow. The guide, rustdoc, troubleshooting page and agent skill now give the requirements.
 
 #### `force-marketingcloud`
 - `TokenManager`: `invalidate()` now wins over an authentication already in flight, so a 401 no longer gets undone by a token being cached a moment later. In the soft-expiry window one caller re-authenticates while the rest keep using the still-valid token, and a failed re-auth falls back to that token instead of returning the error. The per-MID lock map no longer grows forever ([#1512](https://github.com/madmax983/force-rs/issues/1512)).

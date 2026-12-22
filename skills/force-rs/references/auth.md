@@ -48,7 +48,9 @@ pre-authorized on the app.
 use force::auth::DeviceFlow;
 use force::client::ForceClientBuilder;
 
-// Connected App: "Enable for Device Flow". Add refresh_token scope to stay signed in.
+// Local External Client App only: device flow on, no other OAuth flow, callback
+// https://localhost. Connected Apps are rejected since 2026-11-30.
+// Add refresh_token scope to stay signed in.
 let auth = DeviceFlow::new_production("consumer-key")
     .scope("api refresh_token")
     .on_prompt(|a| println!("Open {} and enter {}", a.verification_uri(), a.user_code()));

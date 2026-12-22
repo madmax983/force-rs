@@ -91,6 +91,8 @@ impl ApiVersion {
     /// Use as `ClientConfig.api_version` for scripts. Pin a number in production.
     pub const LATEST_ALIAS: &'static str = "latest";
 
+    /// API version 69.0 (Spring '27). Not the default until production orgs have it.
+    pub const V69: Self = Self::new(69);
     /// API version 68.0 (Winter '27).
     pub const V68: Self = Self::new(68);
     /// API version 67.0 (Summer '26).
@@ -339,6 +341,19 @@ mod tests {
         assert_eq!(ApiVersion::V68.major(), 68);
         assert_eq!(ApiVersion::MAX_TESTED, ApiVersion::V68);
         assert_eq!(ApiVersion::DEFAULT, ApiVersion::V68);
+    }
+
+    #[test]
+    fn test_v69_is_available_but_not_yet_tested() {
+        assert_eq!(ApiVersion::V69.to_string(), "v69.0");
+        assert_eq!(
+            ApiVersion::V69.release_name().as_deref(),
+            Some("Spring '27")
+        );
+        assert_eq!(
+            ApiVersion::V69.support_tier(),
+            ApiVersionSupportTier::SupportedUntested
+        );
     }
 
     #[test]
