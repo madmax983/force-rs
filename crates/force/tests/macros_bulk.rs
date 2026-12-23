@@ -291,6 +291,60 @@ fn flattened_text_is_not_turned_into_numbers() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Correcting one column must not change another with the same value.
+#[test]
+fn a_corrected_guess_leaves_other_columns_alone() -> anyhow::Result<()> {
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Row {
+        #[serde(flatten)]
+        second: Second,
+        #[serde(flatten)]
+        first: First,
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct First {
+        a: Option<String>,
+        b: serde_json::Value,
+        c: String,
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Second {
+        d: Option<String>,
+        e: String,
+        f: Option<u8>,
+        owner: Option<HashMap<String, Option<String>>>,
+    }
+    let csv = "A,B,C,D,E,F,Owner.X,Owner.Y\n,,,,,,,Jo\n7,7,7,7,7,7,7,\n";
+    let rows: Vec<Row> = deserialize_from_csv(csv.as_bytes())?;
+    let row = |text: Option<&str>, value, f, x: Option<&str>, y: Option<&str>| Row {
+        first: First {
+            a: text.map(Into::into),
+            b: value,
+            c: text.unwrap_or_default().into(),
+        },
+        second: Second {
+            d: text.map(Into::into),
+            e: text.unwrap_or_default().into(),
+            f,
+            owner: Some(HashMap::from([
+                ("X".into(), x.map(Into::into)),
+                ("Y".into(), y.map(Into::into)),
+            ])),
+        },
+    };
+    assert_eq!(
+        rows,
+        [
+            row(None, serde_json::Value::Null, None, None, Some("Jo")),
+            row(Some("7"), serde_json::json!(7), Some(7), Some("7"), None),
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn a_bad_flattened_value_is_still_an_error() {
     let csv = "Id,City,Floor,Owner.Name,Owner.Age\n1,Oslo,2,Jo,old\n";
