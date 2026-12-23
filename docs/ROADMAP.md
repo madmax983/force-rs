@@ -34,7 +34,7 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
 | Spring '27 | `ApiVersion::V69`, API Catalog REST APIs (`api_catalog`), sObject symbols and version ranges (`tooling`, Beta), GraphQL label language and GET queries (`graphql`), `executeAnonymous` over `POST`, `RunRelevantTests` deploys | — |
 | Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
-| Macros | `#[derive(SObject)]` field lists and `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md) |
+| Macros | `#[derive(SObject)]` field lists, parent and child records, and create/update bodies; `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md), [054](adr/054-sobject-writes-and-children.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
 
 ### Sibling crates
@@ -62,7 +62,6 @@ These shipped, with one piece left in each. See the spec for details.
 
 - Streaming Files upload and download: [vantage/salesforce-files-api.md](vantage/salesforce-files-api.md)
 - `DataSeeder` per-record failure reporting: [vantage/data-seeder.md](vantage/data-seeder.md)
-- `SoqlQueryBuilder` subqueries: [vantage/soql-query-builder.md](vantage/soql-query-builder.md)
 - `analyze_schema` zombie fields and org report: [vantage/schema-analyzer.md](vantage/schema-analyzer.md)
 - `analyze_query_plan` cost threshold: [vantage/query-plan-analyzer.md](vantage/query-plan-analyzer.md)
 

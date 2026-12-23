@@ -129,7 +129,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Invocable Actions | `invocable_actions` | `client.actions()` | One result per input; check each `is_success`. Custom: `invoke_custom("flow", name, &inputs)`. |
 | Streaming | `streaming` | `client.streaming()` | CometD long polling. Loop on `next_event()` until `Ok(None)`; replay and re-handshake are automatic. Prefer `force-pubsub` for new work. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. `DataProfiler` reports field fill rates. |
-| Macros | `macros` | `#[derive(force::SObject)]`, `force::soql!` | `T::select()` queries exactly the fields of `T`. No quotes around `{name}` in `soql!`; bind lists as `IN {list}`. It returns `Result`. |
+| Macros | `macros` | `#[derive(force::SObject)]`, `force::soql!` | `T::select()` queries exactly the fields of `T`. Write a struct back with `to_update()`/`to_insert()`, not plain serde, which blanks every `None` field. No quotes around `{name}` in `soql!`; bind lists as `IN {list}`. It returns `Result`. |
 | Schema | `schema` | `force::schema::*` | Generates Rust/Go/Apex/TS types, SQL DDL and seed `INSERT`s, Iceberg, Avro, dbt, PlantUML and more from a describe. `generate_soql_select` builds all/createable/updateable field lists; `generate_csv_template` writes Bulk ingest headers; `generate_destructive_changes` deletes zombie fields. |
 
 `agentforce` = `models` + `agent_api` + `prompt_templates` + `agent_testing`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).

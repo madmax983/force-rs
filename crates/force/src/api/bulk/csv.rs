@@ -4,6 +4,7 @@
 //! for large datasets. It supports streaming operations to handle files that
 //! exceed available memory (100MB+).
 
+use super::rows::CsvRows;
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -130,6 +131,10 @@ where
 /// of records. This function streams the input and does not load the entire
 /// dataset into memory.
 ///
+/// A dotted column (`Owner.Name`) fills a nested struct field (`Owner`), or a flat
+/// field with the dotted name. An `Option` parent is `None` when all its columns
+/// are empty.
+///
 /// # Arguments
 ///
 /// * `reader` - The reader to read CSV data from
@@ -162,12 +167,9 @@ where
     T: for<'de> Deserialize<'de>,
     R: Read,
 {
-    let mut csv_reader = csv::Reader::from_reader(reader);
-
     // ⚡ Bolt: Iterate directly without manual push loop.
     // Iterating via `.collect()` allows the standard library to optimally size the allocation.
-    csv_reader
-        .deserialize()
+    CsvRows::new(reader)
         .map(|result| {
             result
                 .map_err(crate::error::SerializationError::from)
@@ -240,7 +242,7 @@ where
 }
 
 struct CsvBatchIterator<R, T> {
-    iter: csv::DeserializeRecordsIntoIter<R, T>,
+    iter: CsvRows<R, T>,
     batch_size: usize,
 }
 
@@ -250,9 +252,8 @@ where
     T: for<'de> Deserialize<'de>,
 {
     fn new(reader: R, batch_size: usize) -> Self {
-        let csv_reader = csv::Reader::from_reader(reader);
         Self {
-            iter: csv_reader.into_deserialize(),
+            iter: CsvRows::new(reader),
             batch_size,
         }
     }

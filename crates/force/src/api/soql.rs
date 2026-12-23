@@ -6,7 +6,7 @@
 use crate::api::builder_unwrap::BuilderUnwrapExt;
 use crate::api::soql_bind::Soql;
 use crate::error::ForceError;
-use crate::types::validator::{validate_field_name, validate_sobject_name};
+use crate::types::validator::{validate_field_name, validate_identifier, validate_sobject_name};
 use std::borrow::Cow;
 
 /// Escapes special characters for SOQL string literals.
@@ -188,6 +188,8 @@ impl From<f64> for FormulaLiteral {
 #[derive(Debug, Default, Clone)]
 pub struct SoqlQueryBuilder {
     fields: Vec<String>,
+    /// Relationship name and query of each child subquery.
+    children: Vec<(String, Self)>,
     sobject: Option<String>,
     where_clauses: Vec<String>,
     limit: Option<u32>,
@@ -254,6 +256,73 @@ impl SoqlQueryBuilder {
     #[must_use]
     pub fn select(self, fields: &[impl AsRef<str>]) -> Self {
         self.try_select(fields).unwrap_or_panic("select")
+    }
+
+    /// Adds a subquery for child records: `(SELECT LastName FROM Contacts)`.
+    ///
+    /// `relationship` is the child relationship name, for example `Contacts` or
+    /// `Lines__r`. It takes the place of the object in `query`. A second call with the
+    /// same relationship replaces the first.
+    ///
+    /// Read each result as a [`QueryResult`](crate::types::QueryResult). A long child
+    /// list comes in pages: when `done` is `false`, pass its `next_records_url` to
+    /// `query_more`.
+    ///
+    /// SOQL allows four levels of child records below the main object. Bulk API 2.0
+    /// does not support child subqueries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the relationship name is invalid or `query` selects nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use force::api::SoqlQueryBuilder;
+    ///
+    /// let contacts = SoqlQueryBuilder::new()
+    ///     .select(&["LastName"])
+    ///     .where_eq("Department", "Sales")
+    ///     .limit(5);
+    /// let query = SoqlQueryBuilder::new()
+    ///     .select(&["Id"])
+    ///     .try_select_children("Contacts", contacts)?
+    ///     .from("Account")
+    ///     .limit(10)
+    ///     .build();
+    /// assert_eq!(
+    ///     query,
+    ///     "SELECT Id, (SELECT LastName FROM Contacts WHERE Department = 'Sales' LIMIT 5) \
+    ///      FROM Account LIMIT 10"
+    /// );
+    /// # Ok::<(), force::error::ForceError>(())
+    /// ```
+    pub fn try_select_children(
+        mut self,
+        relationship: &str,
+        query: Self,
+    ) -> crate::error::Result<Self> {
+        validate_identifier(relationship, "Child relationship name")?;
+        query.validate_fields()?;
+        let same = |(name, _): &&mut (String, Self)| name.eq_ignore_ascii_case(relationship);
+        if let Some((_, child)) = self.children.iter_mut().find(same) {
+            *child = query;
+        } else {
+            self.children.push((relationship.to_string(), query));
+        }
+        Ok(self)
+    }
+
+    /// Adds a subquery for child records (panicking version of
+    /// [`try_select_children`](Self::try_select_children)).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the relationship name is invalid or `query` selects nothing.
+    #[must_use]
+    pub fn select_children(self, relationship: &str, query: Self) -> Self {
+        self.try_select_children(relationship, query)
+            .unwrap_or_panic("select_children")
     }
 
     /// Sets the SObject to select from.
@@ -703,14 +772,19 @@ impl SoqlQueryBuilder {
     ///
     /// Returns an error if no fields are selected or no SObject is specified.
     pub fn validate(&self) -> crate::error::Result<()> {
-        if self.fields.is_empty() {
-            return Err(ForceError::InvalidInput(
-                "Select fields cannot be empty".to_string(),
-            ));
-        }
+        self.validate_fields()?;
         if self.sobject.is_none() {
             return Err(ForceError::InvalidInput(
                 "FROM clause (SObject) is required".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_fields(&self) -> crate::error::Result<()> {
+        if self.fields.is_empty() && self.children.is_empty() {
+            return Err(ForceError::InvalidInput(
+                "Select fields cannot be empty".to_string(),
             ));
         }
         Ok(())
@@ -726,12 +800,14 @@ impl SoqlQueryBuilder {
     /// Returns `fmt::Error` if writing to the underlying writer fails.
     /// Note: Validation errors are NOT checked here; call `validate()` first.
     pub(crate) fn write_query<W: std::fmt::Write>(&self, w: &mut W) -> std::fmt::Result {
+        self.write_query_from(self.sobject.as_deref().unwrap_or_default(), w)
+    }
+
+    fn write_query_from<W: std::fmt::Write>(&self, from: &str, w: &mut W) -> std::fmt::Result {
         self.append_fields(w)?;
 
         w.write_str(" FROM ")?;
-        if let Some(sobject) = &self.sobject {
-            w.write_str(sobject)?;
-        }
+        w.write_str(from)?;
 
         self.append_where_clauses(w)?;
         self.append_modifiers(w)?;
@@ -763,6 +839,14 @@ impl SoqlQueryBuilder {
                 query.write_str(", ")?;
             }
             query.write_str(field)?;
+        }
+        for (i, (relationship, child)) in self.children.iter().enumerate() {
+            if i > 0 || !self.fields.is_empty() {
+                query.write_str(", ")?;
+            }
+            query.write_str("(")?;
+            child.write_query_from(relationship, query)?;
+            query.write_str(")")?;
         }
         Ok(())
     }
@@ -814,6 +898,45 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::test_utils::must::Must;
+
+    #[test]
+    fn children_nest_and_keep_their_own_clauses() {
+        let lines = SoqlQueryBuilder::new().select(&["Quantity"]).limit(3);
+        let orders = SoqlQueryBuilder::new()
+            .select(&["Id"])
+            .from("Order") // Replaced by the relationship name.
+            .select_children("OrderItems", lines)
+            .order_by_desc("EffectiveDate");
+        let query = SoqlQueryBuilder::new()
+            .select_children("Orders", orders)
+            .select_children("Notes__r", SoqlQueryBuilder::new().select(&["Name"]))
+            .from("Account")
+            .where_eq("Name", "O'Brien");
+        assert_eq!(
+            query.clone().build(),
+            r"SELECT (SELECT Id, (SELECT Quantity FROM OrderItems LIMIT 3) FROM Orders ORDER BY EffectiveDate DESC), (SELECT Name FROM Notes__r) FROM Account WHERE Name = 'O\'Brien'"
+        );
+        // The same relationship again replaces the first, and `select` leaves it alone.
+        assert_eq!(
+            query
+                .select_children("orders", SoqlQueryBuilder::new().select(&["Id"]))
+                .select(&["Name"])
+                .build(),
+            r"SELECT Name, (SELECT Id FROM Orders), (SELECT Name FROM Notes__r) FROM Account WHERE Name = 'O\'Brien'"
+        );
+    }
+
+    #[test]
+    fn bad_children_are_refused() {
+        let child = SoqlQueryBuilder::new().select(&["Id"]);
+        for name in ["", "Contacts) FROM User", "Owner.Contacts"] {
+            let result = SoqlQueryBuilder::new().try_select_children(name, child.clone());
+            assert!(matches!(result, Err(ForceError::InvalidInput(_))), "{name}");
+        }
+        let empty =
+            SoqlQueryBuilder::new().try_select_children("Contacts", SoqlQueryBuilder::new());
+        assert!(matches!(empty, Err(ForceError::InvalidInput(_))));
+    }
 
     #[test]
     fn test_where_formula_subtract_integer() {

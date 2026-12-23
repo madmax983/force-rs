@@ -25,10 +25,11 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 > as unbuilt gaps and were removed as superseded. `force-sync` shipped too, and
 > its last open piece, the Composite Graph apply lane, shipped in
 > [ADR-044](../adr/044-force-sync-composite-graph-lane.md), so its spec was
-> removed. The schema analyzer, `analyze_query_plan`, and `SoqlQueryBuilder`
-> also shipped, but each had one acceptance criterion that didn't — their
-> specs are narrowed and kept (see `schema-analyzer.md`,
-> `query-plan-analyzer.md`, `soql-query-builder.md` below). None of these
+> removed. The last open piece of `SoqlQueryBuilder`, child subqueries, shipped in
+> [ADR-054](../adr/054-sobject-writes-and-children.md). The schema analyzer and
+> `analyze_query_plan` also shipped, but each had one acceptance criterion that
+> didn't — their specs are narrowed and kept (see `schema-analyzer.md` and
+> `query-plan-analyzer.md` below). None of these
 > surfaces has a [`docs/guide/surfaces/`](../guide/surfaces/README.md) page
 > yet — tracked as a separate coverage gap, not a vantage spec.
 
@@ -43,6 +44,5 @@ Design backlog and product-spec notes for incubating `force-rs` capabilities. Th
 ## Data Utilities
 
 - [`data-seeder.md`](data-seeder.md): structured per-record failure reporting for the shipped `DataSeeder` (narrowed — see the status banner in that file).
-- [`soql-query-builder.md`](soql-query-builder.md): nested relationship (subquery) support for the shipped `SoqlQueryBuilder` (narrowed — see the status banner in that file).
 - [`schema-analyzer.md`](schema-analyzer.md): zombie-field detection and an org-wide report for the shipped `analyze_schema` (narrowed — see the status banner in that file).
 
