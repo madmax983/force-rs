@@ -142,8 +142,12 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
             .await?;
 
         // `latest` has no number, so it takes the `GET` path.
-        let accepts_post = ApiVersion::config_major(&self.session().config.api_version)
-            .is_some_and(|major| major >= POST_MIN_VERSION.major());
+        let accepts_post = self
+            .session()
+            .config
+            .api_version
+            .pinned()
+            .is_some_and(|version| version >= POST_MIN_VERSION);
         let request = if accepts_post {
             let body = serde_json::json!({ "anonymousBody": code });
             self.session().post(&url).json(&body)
