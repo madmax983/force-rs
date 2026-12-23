@@ -378,6 +378,38 @@ fn a_flattened_map_of_text_keeps_dotted_columns() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The same inside a parent, whether or not serde buffers the parent itself.
+#[test]
+fn a_flattened_map_of_text_works_inside_a_parent() -> anyhow::Result<()> {
+    #[derive(Deserialize)]
+    struct Direct {
+        #[serde(rename = "Owner")]
+        owner: Owner,
+    }
+    #[derive(Deserialize)]
+    struct Buffered {
+        #[serde(flatten)]
+        direct: Direct,
+    }
+    #[derive(Deserialize)]
+    struct Owner {
+        #[serde(rename = "Name")]
+        name: String,
+        #[serde(flatten)]
+        rest: HashMap<String, String>,
+    }
+    let csv = "Owner.Name,Owner.Manager.Email,Owner.Boss.Name\nJo,m@example.com,\n";
+    let direct: Vec<Direct> = deserialize_from_csv(csv.as_bytes())?;
+    let buffered: Vec<Buffered> = deserialize_from_csv(csv.as_bytes())?;
+    for owner in [&direct[0].owner, &buffered[0].direct.owner] {
+        assert_eq!(owner.name, "Jo");
+        assert_eq!(owner.rest.len(), 2);
+        assert_eq!(owner.rest["Manager.Email"], "m@example.com");
+        assert_eq!(owner.rest["Boss.Name"], "");
+    }
+    Ok(())
+}
+
 /// The rows after a header that does not read must not be read by position.
 #[test]
 fn a_bad_header_is_an_error() {

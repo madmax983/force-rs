@@ -154,7 +154,7 @@ fn find_refused<T: for<'de> Deserialize<'de>>(
 enum Source {
     /// A column, by its full name.
     Cell(String),
-    /// A parent of the record itself.
+    /// A parent, by its full path without the last dot.
     Parent(String),
 }
 
@@ -191,18 +191,8 @@ impl Guesses {
                     && *found == Found::guess(text)
             })
             .map(|(name, _)| Source::Cell((*name).to_string()));
-        let parents = columns
-            .parents()
-            .into_iter()
-            .filter(|parent| {
-                let buffered = if columns.parent(parent).is_empty() {
-                    Found::Empty
-                } else {
-                    Found::Parent
-                };
-                *found == buffered && !self.hidden.iter().any(|hidden| hidden == parent)
-            })
-            .map(|parent| Source::Parent(parent.to_string()));
+        let mut parents = Vec::new();
+        columns.push_parents(found, &mut parents);
         cells.chain(parents).map(Some).collect()
     }
 
@@ -345,6 +335,27 @@ impl<'de> Columns<'de, '_> {
         }
     }
 
+    fn is_hidden(&self, parent: &str) -> bool {
+        let path = format!("{}{parent}", self.path);
+        self.guesses.hidden.contains(&path)
+    }
+
+    /// Lists the parents at every level that are not hidden and buffer as `found`.
+    fn push_parents(&self, found: &Found, out: &mut Vec<Source>) {
+        for name in self.parents() {
+            let parent = self.parent(name);
+            let buffered = if parent.is_empty() {
+                Found::Empty
+            } else {
+                Found::Parent
+            };
+            if buffered == *found && !self.is_hidden(name) {
+                out.push(Source::Parent(format!("{}{name}", self.path)));
+            }
+            parent.push_parents(found, out);
+        }
+    }
+
     /// Salesforce leaves every column empty when a record has no parent.
     fn is_empty(&self) -> bool {
         self.cells.iter().all(|(_, value)| value.is_empty())
@@ -384,12 +395,8 @@ impl<'de> Columns<'de, '_> {
             .iter()
             .map(|(name, value)| Entry::Cell(name, value))
             .collect();
-        let hidden = |parent: &&str| {
-            let path = format!("{}{parent}", self.path);
-            self.guesses.hidden.contains(&path)
-        };
         let parents = self.parents().into_iter();
-        entries.extend(parents.filter(|p| !hidden(p)).map(Entry::Parent));
+        entries.extend(parents.filter(|p| !self.is_hidden(p)).map(Entry::Parent));
         visitor.visit_map(Entries::new(self, entries, Parents::ForStructs))
     }
 
@@ -398,10 +405,14 @@ impl<'de> Columns<'de, '_> {
         let mut entries: Vec<_> = self
             .cells
             .iter()
-            .filter(|(name, _)| !name.contains('.'))
+            .filter(|(name, _)| {
+                name.split_once('.')
+                    .is_none_or(|(parent, _)| self.is_hidden(parent))
+            })
             .map(|(name, value)| Entry::Cell(name, value))
             .collect();
-        entries.extend(self.parents().into_iter().map(Entry::Parent));
+        let parents = self.parents().into_iter();
+        entries.extend(parents.filter(|p| !self.is_hidden(p)).map(Entry::Parent));
         visitor.visit_map(Entries::new(self, entries, Parents::Always))
     }
 }
