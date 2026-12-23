@@ -891,7 +891,7 @@ mod integration_tests {
         assert_eq!(data["result"], "ok");
 
         let sent = mock_server.received_requests().await.must();
-        assert!(sent[0].body.is_empty());
+        assert_eq!(sent[0].body, [] as [u8; 0]);
         assert!(!sent[0].headers.contains_key("content-type"));
         let pairs: Vec<_> = sent[0].url.query_pairs().into_owned().collect();
         assert_eq!(pairs.len(), 1);
