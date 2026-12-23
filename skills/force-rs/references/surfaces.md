@@ -249,14 +249,26 @@ let rust_src = force::schema::generate_rust_struct(&describe);
 
 ```rust
 use force::api::RestOperation;
+use force::types::{QueryResult, SalesforceId};
 use force::{SObject, soql};
 
-#[derive(serde::Deserialize, SObject)]
+#[derive(serde::Deserialize, serde::Serialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Contact {
+    last_name: String,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, SObject)]
 #[serde(rename_all = "PascalCase")]
 struct Account {
     id: String,
     #[serde(rename = "Tier__c")]
     tier: Option<String>,
+    #[serde(rename = "Score__c")]
+    #[force(read_only)] // formula: read, never written
+    score: Option<f64>,
+    #[force(children)] // (SELECT LastName FROM Contacts)
+    contacts: Option<QueryResult<Contact>>,
 }
 
 let min = 50_000;
@@ -264,6 +276,13 @@ let query = Account::select()
     .where_soql(soql!("AnnualRevenue > {min} OR Name = {user_input}")?)
     .build();
 let page = client.rest().query::<Account>(&query).await?;
+
+for mut account in page.records {
+    account.tier = Some("Gold".into());
+    let id = SalesforceId::new(&account.id)?;
+    // Sends Tier__c only. `None` fields keep their value; `to_update_clearing(&["Tier__c"])` blanks one.
+    client.rest().update("Account", &id, &account.to_update()?).await?;
+}
 ```
 
 `force::schema::generate_sobject_struct(&describe)` writes such a struct from an org.

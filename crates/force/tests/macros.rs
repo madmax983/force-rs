@@ -8,10 +8,11 @@ use std::collections::{BTreeSet, HashSet};
 
 use force::api::{SoqlQueryBuilder, escape_soql};
 use force::error::{ForceError, Result};
-use force::types::SalesforceId;
+use force::types::{QueryResult, SalesforceId};
 use force::{SObject, Soql, ToSoql, soql};
 use proptest::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 #[allow(non_snake_case, clippy::doc_markdown)]
 mod generated {
@@ -84,7 +85,7 @@ fn derive_selects_what_the_struct_reads() -> anyhow::Result<()> {
         r"SELECT Id, AnnualRevenue, Type, Tier__c, Owner.Name, Owner.Manager.Email, Region__r.Name, CreatedDate FROM Account WHERE Name = 'O\'Brien'"
     );
 
-    let customer: Customer = serde_json::from_value(serde_json::json!({
+    let customer: Customer = serde_json::from_value(json!({
         "attributes": { "type": "Account" },
         "Id": "001000000000001AAA",
         "AnnualRevenue": 12.5,
@@ -109,7 +110,193 @@ fn derive_supports_generics_and_generated_structs() {
     assert_eq!(<Tagged<String>>::fields(), ["Id"]);
     assert_eq!(
         generated::StoreC::select().build(),
-        "SELECT Id, Revenue__c FROM Store__c"
+        "SELECT Id, Region__c, Revenue__c, Total__c FROM Store__c"
+    );
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, SObject)]
+#[serde(rename_all(serialize = "camelCase", deserialize = "PascalCase"))]
+#[force(object = "Invoice__c")]
+struct Invoice {
+    id: String,
+    name: String,
+    created_date: Option<String>,
+    #[serde(rename = "Amount__c")]
+    amount: Option<f64>,
+    #[serde(rename = "Note__c")]
+    note: Option<String>,
+    #[serde(rename = "Key__c")]
+    key: Option<String>,
+    #[serde(rename = "Total__c")]
+    #[force(read_only)]
+    total: Option<f64>,
+    #[serde(rename = "Account__c")]
+    #[force(create_only)]
+    account_id: Option<String>,
+    #[serde(rename = "Account__r")]
+    #[force(parent)]
+    account: Option<Payer>,
+    #[serde(rename = "Lines__r")]
+    #[force(children)]
+    lines: Option<QueryResult<Line>>,
+    #[serde(flatten)]
+    address: Address,
+    #[force(skip)]
+    #[serde(default)]
+    cached: bool,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+#[force(object = "Account")]
+struct Payer {
+    name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+#[force(object = "Line__c")]
+struct Line {
+    name: String,
+    #[serde(rename = "Taxes__r")]
+    #[force(children)]
+    taxes: Option<QueryResult<Tax>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+#[force(object = "Tax__c")]
+struct Tax {
+    name: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Address {
+    city: Option<String>,
+    #[force(read_only)]
+    geo_code: Option<String>,
+}
+
+fn invoice() -> Invoice {
+    Invoice {
+        id: "a00000000000001AAA".into(),
+        name: "INV-1".into(),
+        created_date: Some("2026-12-23T00:00:00.000+0000".into()),
+        amount: Some(10.0),
+        key: Some("k1".into()),
+        total: Some(12.0),
+        account_id: Some("001000000000001AAA".into()),
+        account: Some(Payer {
+            name: "Acme".into(),
+        }),
+        lines: Some(QueryResult::new(0, true, vec![])),
+        address: Address {
+            city: Some("Oslo".into()),
+            geo_code: Some("x".into()),
+        },
+        cached: true,
+        ..Invoice::default()
+    }
+}
+
+/// Only the fields that Salesforce accepts are sent, under their own names. `note`
+/// is `None`, so Salesforce keeps its value.
+#[test]
+fn write_bodies_hold_only_writable_fields() -> anyhow::Result<()> {
+    let mut expected =
+        json!({ "Name": "INV-1", "Amount__c": 10.0, "Key__c": "k1", "City": "Oslo" });
+    assert_eq!(invoice().to_update()?, expected);
+    expected["Account__c"] = json!("001000000000001AAA");
+    assert_eq!(invoice().to_insert()?, expected);
+    if let Some(fields) = expected.as_object_mut() {
+        fields.remove("Key__c");
+    }
+    assert_eq!(invoice().to_upsert("Key__c")?, expected);
+    Ok(())
+}
+
+#[test]
+fn an_update_clears_fields_by_their_salesforce_name() -> anyhow::Result<()> {
+    assert_eq!(
+        invoice().to_update_clearing(&["Note__c", "Amount__c"])?,
+        json!({
+            "Name": "INV-1", "Amount__c": null, "Note__c": null, "Key__c": "k1", "City": "Oslo"
+        })
+    );
+    // Read-only, create-only, misspelled, and named as Rust or serde name it.
+    for field in ["Id", "Total__c", "Account__c", "Nmae", "name", "note"] {
+        let result = invoice().to_update_clearing(&[field]);
+        assert!(
+            matches!(result, Err(ForceError::InvalidInput(m)) if m.contains(field)),
+            "{field}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn write_bodies_need_a_json_object() {
+    #[derive(Clone, Serialize, SObject)]
+    #[serde(into = "String")]
+    struct Text {
+        #[serde(rename = "Name")]
+        name: String,
+    }
+    impl From<Text> for String {
+        fn from(text: Text) -> Self {
+            text.name
+        }
+    }
+    let text = Text { name: "a".into() };
+    assert!(matches!(text.to_update(), Err(ForceError::InvalidInput(_))));
+}
+
+#[test]
+fn children_are_selected_and_read() -> anyhow::Result<()> {
+    assert_eq!(Invoice::CHILD_LEVELS, 2);
+    assert_eq!(
+        Invoice::select().limit(1).build(),
+        "SELECT Id, Name, CreatedDate, Amount__c, Note__c, Key__c, Total__c, Account__c, \
+         Account__r.Name, City, GeoCode, \
+         (SELECT Name, (SELECT Name FROM Taxes__r) FROM Lines__r) FROM Invoice__c LIMIT 1"
+    );
+    assert_eq!(
+        Line::select()
+            .select_children("Taxes__r", Tax::select().where_eq("Name", "VAT"))
+            .build(),
+        "SELECT Name, (SELECT Name FROM Taxes__r WHERE Name = 'VAT') FROM Line__c"
+    );
+
+    let line: Line = serde_json::from_value(json!({
+        "Name": "L1",
+        "Taxes__r": { "totalSize": 1, "done": true, "records": [{ "Name": "VAT" }] },
+    }))?;
+    let taxes = line.taxes.into_iter().flatten().map(|tax| tax.name);
+    assert_eq!(taxes.collect::<Vec<_>>(), ["VAT"]);
+    let line: Line = serde_json::from_value(json!({ "Name": "L2", "Taxes__r": null }))?;
+    assert!(line.taxes.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_flattened_struct_and_a_struct_of_only_children_can_select_children() {
+    #[derive(Deserialize, SObject)]
+    #[force(object = "Line__c")]
+    struct Outer {
+        #[serde(flatten)]
+        inner: Inner,
+    }
+    #[derive(Deserialize, SObject)]
+    struct Inner {
+        #[serde(rename = "Taxes__r")]
+        #[force(children)]
+        taxes: QueryResult<Tax>,
+    }
+    assert_eq!(Outer::CHILD_LEVELS, 1);
+    assert_eq!(
+        Outer::select().build(),
+        "SELECT (SELECT Name FROM Taxes__r) FROM Line__c"
     );
 }
 

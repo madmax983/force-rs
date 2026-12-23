@@ -33,9 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### `force`, `force-macros`
 - Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
-- `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data.
+- `#[derive(SObject)]` writes and reads child records, see [ADR-054](docs/adr/054-sobject-writes-and-children.md). `to_insert()`, `to_update()` and `to_upsert("Key__c")` build a request body without `None`, `Id`, parents, children, system fields and `#[force(read_only)]` / `#[force(create_only)]` fields, so writing a struct back does not blank what it did not read. `to_update_clearing(&["Rating"])` blanks a field on purpose. `#[force(children)]` on a `QueryResult<T>` field selects `(SELECT .. FROM Contacts)`.
+- `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data, with read-only and create-only fields marked.
 
 #### `force`
+- `SoqlQueryBuilder::select_children` / `try_select_children` add a child subquery with its own `WHERE`, `ORDER BY` and `LIMIT`.
 - `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
 - `api_catalog`: REST APIs in API Catalog (`/api-catalog/rest-apis`, v69.0+). List, inspect and delete REST APIs and versions, list operations, and manage MuleSoft connections, with typed `RestApiId`, `RestApiVersionId` and `RestApiConnectionId`. Set `api_version` to v69.0 or `latest`; the default does not have these endpoints.
 - `graphql`: `GraphqlHandler::with_language` sends `Accept-Language` to localize labels, and `via_get` sends read-only queries as GET with `queryInput` (documented from v69.0).
@@ -93,6 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- Bulk query results and `deserialize_from_csv` read a dotted column (`Owner.Name`) into a nested struct field. An `Option` parent used to read back as `None` with no error. Flat fields renamed to `Owner.Name` still work. A map field with `#[serde(flatten)]` now also gets a nested `Owner` entry.
 - Device Flow docs said to use a Connected App. Since 2026-11-30 Salesforce [accepts the flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only from a local External Client App with no other OAuth flow. The guide, rustdoc, troubleshooting page and agent skill now give the requirements.
 - An ID string with `../` in it could send a request to another endpoint: `bulk().delete_job("../../sobjects/Account/001...")` deleted the Account. About 39 Bulk, analytics, Account Engagement, UI favorites, files and consent methods put IDs in the URL unchecked. Their ID types now reject such input.
 - `ClientConfig { api_version: "68.0" }` (no `v`) was accepted and sent every request to a bad URL. The typed version cannot hold it.

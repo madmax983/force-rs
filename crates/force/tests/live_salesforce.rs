@@ -1579,6 +1579,123 @@ mod bulk_roundtrip_tests {
         Ok(count)
     }
 
+    // ── #[derive(SObject)] round-trip ────────────────────────────────────
+
+    /// Creates, updates and clears through derived bodies, then reads the parent
+    /// back over Bulk and the children over REST.
+    #[cfg(feature = "macros")]
+    #[tokio::test]
+    #[ignore = "requires a live Salesforce org"]
+    async fn live_derived_sobject_round_trip() -> Result<()> {
+        use force::SObject;
+        use force::types::QueryResult;
+
+        #[derive(Debug, Default, Deserialize, Serialize, SObject)]
+        #[serde(rename_all = "PascalCase")]
+        struct Account {
+            id: String,
+            name: String,
+            site: Option<String>,
+            description: Option<String>,
+            created_date: Option<String>,
+            #[force(children)]
+            contacts: Option<QueryResult<Child>>,
+        }
+        #[derive(Debug, Deserialize, Serialize, SObject)]
+        #[serde(rename_all = "PascalCase")]
+        #[force(object = "Contact")]
+        struct Child {
+            last_name: String,
+        }
+        #[derive(Debug, Deserialize, Serialize, SObject)]
+        #[serde(rename_all = "PascalCase")]
+        struct Contact {
+            last_name: String,
+            account_id: Option<String>,
+            #[force(parent)]
+            account: Option<Parent>,
+        }
+        #[derive(Debug, Deserialize, Serialize, SObject)]
+        #[serde(rename_all = "PascalCase")]
+        #[force(object = "Account")]
+        struct Parent {
+            name: String,
+        }
+
+        if !env_flag("SF_LIVE_RUN_BULK_ROUNDTRIP") {
+            eprintln!(
+                "skipping live_derived_sobject_round_trip: set SF_LIVE_RUN_BULK_ROUNDTRIP=1 to enable"
+            );
+            return Ok(());
+        }
+        let Some(config) = load_live_config() else {
+            eprintln!("skipping: no credentials available");
+            return Ok(());
+        };
+        let client = create_live_client(&config).await?;
+        let policy = config.runtime.bulk_poll_policy;
+        let prefix = format!("FRSDS_{}", jiff::Timestamp::now().as_millisecond());
+
+        let result = tokio::time::timeout(config.runtime.test_timeout, async {
+            let new = Account {
+                name: prefix.clone(),
+                site: Some("HQ".into()),
+                description: Some("before".into()),
+                ..Account::default()
+            };
+            let created = client.rest().create("Account", &new.to_insert()?).await?;
+            let id = created
+                .id
+                .ok_or_else(|| ForceError::InvalidInput("the create returned no ID".into()))?;
+            let contact = Contact {
+                last_name: prefix.clone(),
+                account_id: Some(id.to_string()),
+                account: None,
+            };
+            client
+                .rest()
+                .create("Contact", &contact.to_insert()?)
+                .await?;
+
+            let query = Account::select().where_eq("Id", id.as_str()).build();
+            let read = |mut page: QueryResult<Account>| {
+                page.records
+                    .pop()
+                    .ok_or_else(|| ForceError::InvalidInput("the account is gone".into()))
+            };
+            let mut account = read(client.rest().query::<Account>(&query).await?)?;
+            // `None` is not sent, so Salesforce keeps the value.
+            account.site = None;
+            let update = account.to_update_clearing(&["Description"])?;
+            client.rest().update("Account", &id, &update).await?;
+            let account = read(client.rest().query::<Account>(&query).await?)?;
+
+            let query = Contact::select().where_eq("LastName", &prefix).build();
+            let mut stream = client
+                .bulk()
+                .bulk_query_with_policy::<Contact>(&query, policy)
+                .await?;
+            let contact = stream.next().await?;
+            Ok::<_, ForceError>((account, contact))
+        })
+        .await;
+
+        // Deleting the account deletes its contact.
+        let cleanup = cleanup_accounts(&client, &prefix, policy).await;
+        let (account, contact) = result.map_err(|_| HttpError::Timeout {
+            timeout_seconds: config.runtime.test_timeout.as_secs(),
+        })??;
+        cleanup?;
+
+        assert_eq!(account.site.as_deref(), Some("HQ"));
+        assert_eq!(account.description, None);
+        let children = account.contacts.into_iter().flatten().map(|c| c.last_name);
+        assert_eq!(children.collect::<Vec<_>>(), [prefix.as_str()]);
+        let parent = contact.and_then(|contact| contact.account);
+        assert_eq!(parent.map(|parent| parent.name), Some(prefix));
+        Ok(())
+    }
+
     // ── SmartIngest round-trip ───────────────────────────────────────────
 
     #[tokio::test]

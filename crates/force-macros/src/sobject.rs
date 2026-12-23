@@ -7,26 +7,57 @@ use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{Attribute, Data, DeriveInput, Error, Field, Fields, LitStr, Path, Result, Token};
+use syn::{Attribute, Data, DeriveInput, Error, Field, Fields, LitStr, Path, Result, Token, Type};
 
 /// The `#[force(..)]` and `#[serde(..)]` settings on the struct.
 struct Container {
     object: String,
     krate: Path,
     pascal_case: bool,
+    /// The `rename_all` rule for serializing. serde checks that it is a real rule.
+    serialize_case: Option<String>,
 }
 
-/// What a struct field adds to the `SELECT` list.
+/// What a struct field adds to the `SELECT` list, and to a create or update.
 enum Role {
     /// Nothing.
     Skip,
-    /// One field name.
-    Column(String),
+    /// One field.
+    Column {
+        name: String,
+        /// The key that serde writes, which can differ from the field name.
+        key: String,
+        access: Access,
+    },
     /// The fields of a parent record, below this relationship name.
     Parent(String),
+    /// A subquery for child records, with this relationship name.
+    Children(String),
     /// The fields of a `#[serde(flatten)]` struct, at the same level.
     Flatten,
 }
+
+/// When a field may be written.
+#[derive(Clone, Copy, PartialEq)]
+enum Access {
+    Write,
+    CreateOnly,
+    ReadOnly,
+}
+
+/// Fields that Salesforce sets itself on every object.
+const SYSTEM_FIELDS: [&str; 10] = [
+    "Id",
+    "IsDeleted",
+    "CreatedById",
+    "CreatedDate",
+    "LastModifiedById",
+    "LastModifiedDate",
+    "SystemModstamp",
+    "LastActivityDate",
+    "LastViewedDate",
+    "LastReferencedDate",
+];
 
 pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
     let Data::Struct(data) = &input.data else {
@@ -50,16 +81,16 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         None => errors = Some(error),
     };
     let mut seen = HashSet::new();
-    let mut pushes = Vec::new();
+    let mut body = Body::default();
     for field in &fields.named {
-        let role = match role(field, container.pascal_case) {
+        let role = match role(field, &container) {
             Ok(role) => role,
             Err(error) => {
                 fail(error);
                 continue;
             }
         };
-        if let Role::Column(name) | Role::Parent(name) = &role
+        if let Role::Column { name, .. } | Role::Parent(name) | Role::Children(name) = &role
             && !seen.insert(name.to_ascii_lowercase())
         {
             fail(Error::new(
@@ -67,30 +98,22 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                 format!("`{name}` is selected twice; SOQL rejects duplicate fields"),
             ));
         }
-        let ty = &field.ty;
-        pushes.push(match role {
-            Role::Skip => continue,
-            Role::Column(name) => quote! {
-                out.push(::std::format!("{prefix}{}", #name));
-            },
-            Role::Parent(name) => quote_spanned! {ty.span()=>
-                <#ty as #krate::SObject>::push_fields(&::std::format!("{prefix}{}.", #name), out);
-            },
-            Role::Flatten => quote_spanned! {ty.span()=>
-                <#ty as #krate::SObject>::push_fields(prefix, out);
-            },
-        });
+        body.push(role, &field.ty, krate);
     }
     if let Some(errors) = errors {
         return Err(errors);
     }
-    if pushes.is_empty() {
+    if body.selects.is_empty() && body.children.is_empty() {
         return Err(Error::new_spanned(
             &input.ident,
             "SObject needs at least one field to select",
         ));
     }
 
+    let children = body.children(krate);
+    let Body {
+        selects, writes, ..
+    } = &body;
     let ident = &input.ident;
     let object = &container.object;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -99,21 +122,129 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         impl #impl_generics #krate::SObject for #ident #ty_generics #where_clause {
             const NAME: &'static str = #object;
 
+            #[allow(unused_variables)]
             fn push_fields(
                 prefix: &str,
                 out: &mut ::std::vec::Vec<::std::string::String>,
             ) {
-                #(#pushes)*
+                #(#selects)*
             }
+
+            #[allow(unused_variables)]
+            fn push_writable(out: &mut ::std::vec::Vec<#krate::WritableField>) {
+                #(#writes)*
+            }
+
+            #children
         }
     })
+}
+
+/// The statements of the generated methods.
+#[derive(Default)]
+struct Body {
+    selects: Vec<TokenStream>,
+    writes: Vec<TokenStream>,
+    children: Vec<TokenStream>,
+    /// How many levels of child records each entry in `children` adds.
+    levels: Vec<TokenStream>,
+}
+
+impl Body {
+    fn push(&mut self, role: Role, ty: &Type, krate: &Path) {
+        match role {
+            Role::Skip => {}
+            Role::Column { name, key, access } => {
+                self.selects.push(quote! {
+                    out.push(::std::format!("{prefix}{}", #name));
+                });
+                let constructor = match access {
+                    Access::Write => quote!(new),
+                    Access::CreateOnly => quote!(create_only),
+                    Access::ReadOnly => return,
+                };
+                self.writes.push(quote! {
+                    out.push(#krate::WritableField::#constructor(#name, #key));
+                });
+            }
+            Role::Parent(name) => self.selects.push(quote_spanned! {ty.span()=>
+                const {
+                    ::core::assert!(
+                        <#ty as #krate::SObject>::CHILD_LEVELS == 0,
+                        "SOQL cannot select the child records of a parent; \
+                         use a parent struct without `#[force(children)]`"
+                    );
+                }
+                <#ty as #krate::SObject>::push_fields(&::std::format!("{prefix}{}.", #name), out);
+            }),
+            Role::Children(name) => {
+                self.levels
+                    .push(quote_spanned!(ty.span()=> <#ty as #krate::ChildRecords>::LEVELS));
+                self.children.push(quote_spanned! {ty.span()=>
+                    out.push((
+                        ::std::string::String::from(#name),
+                        <#ty as #krate::ChildRecords>::select(),
+                    ));
+                });
+            }
+            Role::Flatten => {
+                self.selects.push(quote_spanned! {ty.span()=>
+                    <#ty as #krate::SObject>::push_fields(prefix, out);
+                });
+                self.writes.push(quote_spanned! {ty.span()=>
+                    <#ty as #krate::SObject>::push_writable(out);
+                });
+                self.levels
+                    .push(quote_spanned!(ty.span()=> <#ty as #krate::SObject>::CHILD_LEVELS));
+                self.children.push(quote_spanned! {ty.span()=>
+                    <#ty as #krate::SObject>::push_children(out);
+                });
+            }
+        }
+    }
+
+    /// The trait items for child records. Without any, the trait defaults do.
+    fn children(&self, krate: &Path) -> Option<TokenStream> {
+        let Self {
+            children, levels, ..
+        } = self;
+        (!children.is_empty()).then(|| {
+            quote! {
+                const CHILD_LEVELS: usize = {
+                    let mut max = 0;
+                    #(
+                        let levels = #levels;
+                        if levels > max {
+                            max = levels;
+                        }
+                    )*
+                    max
+                };
+
+                fn push_children(
+                    out: &mut ::std::vec::Vec<(
+                        ::std::string::String,
+                        #krate::api::SoqlQueryBuilder,
+                    )>,
+                ) {
+                    const {
+                        ::core::assert!(
+                            <Self as #krate::SObject>::CHILD_LEVELS <= 4,
+                            "SOQL allows four levels of child records"
+                        );
+                    }
+                    #(#children)*
+                }
+            }
+        })
+    }
 }
 
 impl Container {
     fn parse(input: &DeriveInput) -> Result<Self> {
         let mut object = None;
         let mut krate = None;
-        let mut rename_all = None;
+        let mut rename_all = Names::default();
         for attr in &input.attrs {
             if attr.path().is_ident("force") {
                 attr.parse_nested_meta(|meta| {
@@ -130,14 +261,14 @@ impl Container {
             } else if attr.path().is_ident("serde") {
                 attr.parse_nested_meta(|meta| {
                     if meta.path.is_ident("rename_all") {
-                        deserialize_name(&meta, &mut rename_all)
+                        rename_all.parse(&meta)
                     } else {
                         ignore(&meta)
                     }
                 })?;
             }
         }
-        if let Some(case) = &rename_all
+        if let Some(case) = &rename_all.deserialize
             && case.value() != "PascalCase"
         {
             return Err(Error::new_spanned(
@@ -158,32 +289,77 @@ impl Container {
         Ok(Self {
             object,
             krate: krate.unwrap_or_else(|| syn::parse_quote!(::force)),
-            pascal_case: rename_all.is_some(),
+            pascal_case: rename_all.deserialize.is_some(),
+            serialize_case: rename_all.serialize.map(|case| case.value()),
         })
     }
 }
 
-fn role(field: &Field, pascal_case: bool) -> Result<Role> {
-    let mut rename = None;
-    let (mut skip, mut flatten, mut parent) = (false, false, false);
+/// A `#[force(..)]` setting on a field. A field takes at most one.
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Skip,
+    Parent,
+    Children,
+    ReadOnly,
+    CreateOnly,
+}
+
+impl Setting {
+    fn parse(attr: &Attribute, out: &mut Option<Self>) -> Result<()> {
+        attr.parse_nested_meta(|meta| {
+            let setting = match meta.path.get_ident().map(ToString::to_string).as_deref() {
+                Some("skip") => Self::Skip,
+                Some("parent") => Self::Parent,
+                Some("children") => Self::Children,
+                Some("read_only") => Self::ReadOnly,
+                Some("create_only") => Self::CreateOnly,
+                _ => {
+                    return Err(meta.error(
+                        "unknown attribute, expected `parent`, `children`, `read_only`, \
+                         `create_only` or `skip`",
+                    ));
+                }
+            };
+            if out.replace(setting).is_some_and(|other| other != setting) {
+                return Err(meta.error(
+                    "use one of `parent`, `children`, `read_only`, `create_only` and `skip`",
+                ));
+            }
+            Ok(())
+        })
+    }
+}
+
+fn role(field: &Field, container: &Container) -> Result<Role> {
+    let pascal_case = container.pascal_case;
+    let mut rename = Names::default();
+    let (mut skip, mut flatten) = (false, false);
+    let mut setting = None;
     for attr in &field.attrs {
         if attr.path().is_ident("serde") {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("rename") {
-                    return deserialize_name(&meta, &mut rename);
+                    return rename.parse(&meta);
                 }
                 skip |= meta.path.is_ident("skip") || meta.path.is_ident("skip_deserializing");
                 flatten |= meta.path.is_ident("flatten");
                 ignore(&meta)
             })?;
         } else if attr.path().is_ident("force") {
-            parse_force_field(attr, &mut skip, &mut parent)?;
+            Setting::parse(attr, &mut setting)?;
         }
     }
-    if skip {
+    if skip || setting == Some(Setting::Skip) {
         return Ok(Role::Skip);
     }
     if flatten {
+        if setting.is_some() {
+            return Err(Error::new(
+                field.span(),
+                "a flattened struct has its own `#[force(..)]` settings; put them on its fields",
+            ));
+        }
         return Ok(Role::Flatten);
     }
 
@@ -193,8 +369,13 @@ fn role(field: &Field, pascal_case: bool) -> Result<Role> {
         .ok_or_else(|| Error::new(field.span(), "SObject needs named fields"))?
         .unraw()
         .to_string();
-    let renamed = rename.is_some();
-    let name = match rename {
+    let key = match (&rename.serialize, &container.serialize_case) {
+        (Some(key), _) => key.value(),
+        (None, Some(case)) => apply_case(&ident, case),
+        (None, None) => ident.clone(),
+    };
+    let renamed = rename.deserialize.is_some();
+    let name = match rename.deserialize {
         Some(name) => name.value(),
         None if pascal_case => to_pascal_case(&ident),
         None => ident.clone(),
@@ -203,26 +384,19 @@ fn role(field: &Field, pascal_case: bool) -> Result<Role> {
     if name == "attributes" {
         return Ok(Role::Skip);
     }
-    check_name(&name, &ident, renamed, pascal_case, parent)
+    let relationship = matches!(setting, Some(Setting::Parent | Setting::Children));
+    check_name(&name, &ident, renamed, pascal_case, relationship)
         .map_err(|message| Error::new(field.span(), message))?;
-    Ok(if parent {
-        Role::Parent(name)
-    } else {
-        Role::Column(name)
-    })
-}
-
-fn parse_force_field(attr: &Attribute, skip: &mut bool, parent: &mut bool) -> Result<()> {
-    attr.parse_nested_meta(|meta| {
-        if meta.path.is_ident("skip") {
-            *skip = true;
-        } else if meta.path.is_ident("parent") {
-            *parent = true;
-        } else {
-            return Err(meta.error("unknown attribute, expected `parent` or `skip`"));
-        }
-        Ok(())
-    })
+    let system = SYSTEM_FIELDS.iter().any(|f| f.eq_ignore_ascii_case(&name));
+    let access = match setting {
+        Some(Setting::Parent) => return Ok(Role::Parent(name)),
+        Some(Setting::Children) => return Ok(Role::Children(name)),
+        Some(Setting::ReadOnly) => Access::ReadOnly,
+        _ if system => Access::ReadOnly,
+        Some(Setting::CreateOnly) => Access::CreateOnly,
+        _ => Access::Write,
+    };
+    Ok(Role::Column { name, key, access })
 }
 
 /// Refuses names that Salesforce would reject, or would answer under a
@@ -232,7 +406,7 @@ fn check_name(
     ident: &str,
     renamed: bool,
     pascal_case: bool,
-    parent: bool,
+    relationship: bool,
 ) -> std::result::Result<(), String> {
     if !is_identifier(name) {
         return Err(format!("`{name}` is not a Salesforce field name"));
@@ -251,35 +425,47 @@ fn check_name(
         ));
     }
     let suffix = name.get(name.len().saturating_sub(3)..).unwrap_or_default();
-    if parent && suffix.eq_ignore_ascii_case("__c") {
+    if relationship && suffix.eq_ignore_ascii_case("__c") {
         return Err(format!(
-            "`{name}` is the lookup field; a parent record is read through `{}__r`",
+            "`{name}` is a field; related records are read through `{}__r`",
             &name[..name.len() - 3]
         ));
     }
-    if !parent && suffix.eq_ignore_ascii_case("__r") {
+    if !relationship && suffix.eq_ignore_ascii_case("__r") {
         return Err(format!(
-            "`{name}` is a relationship; add `#[force(parent)]` for a parent record, or \
-             `#[force(skip)]` for child records"
+            "`{name}` is a relationship; add `#[force(parent)]` for a parent record or \
+             `#[force(children)]` for child records"
         ));
     }
     Ok(())
 }
 
-/// Reads `rename = "x"` or `rename(deserialize = "x")`. The deserialize name
-/// is the one that has to match what Salesforce sends.
-fn deserialize_name(meta: &ParseNestedMeta<'_>, out: &mut Option<LitStr>) -> Result<()> {
-    if meta.input.peek(Token![=]) {
-        *out = Some(meta.value()?.parse()?);
-        return Ok(());
-    }
-    meta.parse_nested_meta(|inner| {
-        let name = inner.value()?.parse::<LitStr>()?;
-        if inner.path.is_ident("deserialize") {
-            *out = Some(name);
+/// The names from `rename = "x"` or `rename(serialize = "x", deserialize = "y")`.
+/// The deserialize name is the one that has to match what Salesforce sends.
+#[derive(Default)]
+struct Names {
+    serialize: Option<LitStr>,
+    deserialize: Option<LitStr>,
+}
+
+impl Names {
+    fn parse(&mut self, meta: &ParseNestedMeta<'_>) -> Result<()> {
+        if meta.input.peek(Token![=]) {
+            let name: LitStr = meta.value()?.parse()?;
+            self.serialize = Some(name.clone());
+            self.deserialize = Some(name);
+            return Ok(());
         }
-        Ok(())
-    })
+        meta.parse_nested_meta(|inner| {
+            let name = inner.value()?.parse::<LitStr>()?;
+            if inner.path.is_ident("deserialize") {
+                self.deserialize = Some(name);
+            } else if inner.path.is_ident("serialize") {
+                self.serialize = Some(name);
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Steps over a serde setting that does not affect the field list.
@@ -307,6 +493,24 @@ fn to_pascal_case(ident: &str) -> String {
         }
     }
     out
+}
+
+/// serde's `rename_all` rules for a field.
+fn apply_case(ident: &str, case: &str) -> String {
+    match case {
+        "PascalCase" => to_pascal_case(ident),
+        "camelCase" => {
+            let mut name = to_pascal_case(ident);
+            if let Some(first) = name.get_mut(..1) {
+                first.make_ascii_lowercase();
+            }
+            name
+        }
+        "UPPERCASE" | "SCREAMING_SNAKE_CASE" => ident.to_ascii_uppercase(),
+        "kebab-case" => ident.replace('_', "-"),
+        "SCREAMING-KEBAB-CASE" => ident.to_ascii_uppercase().replace('_', "-"),
+        _ => ident.to_owned(),
+    }
 }
 
 fn is_identifier(name: &str) -> bool {
@@ -386,7 +590,7 @@ mod tests {
         );
         assert!(
             error(&parse_quote! { struct A { #[force(parnt)] Id: String } })
-                .contains("expected `parent` or `skip`")
+                .contains("expected `parent`, `children`")
         );
     }
 
@@ -437,6 +641,66 @@ mod tests {
             error(&parse_quote! { struct A { #[serde(rename = "Region__r")] region: R } })
                 .contains("#[force(parent)]")
         );
+    }
+
+    #[test]
+    fn conflicting_settings_are_refused() {
+        for flags in [
+            quote!(parent, children),
+            quote!(skip, parent),
+            quote!(read_only, create_only),
+            quote!(parent, read_only),
+        ] {
+            let message = error(&parse_quote! { struct A { #[force(#flags)] Owner: User } });
+            assert!(message.contains("use one of"), "{flags}: {message}");
+        }
+        assert!(
+            error(&parse_quote! { struct A { #[serde(flatten)] #[force(read_only)] a: B } })
+                .contains("flattened struct")
+        );
+    }
+
+    /// The keys must be the ones serde writes, or a create would drop the field.
+    #[test]
+    fn write_keys_follow_serde() {
+        for (case, key) in [
+            ("lowercase", "annual_revenue"),
+            ("UPPERCASE", "ANNUAL_REVENUE"),
+            ("PascalCase", "AnnualRevenue"),
+            ("camelCase", "annualRevenue"),
+            ("snake_case", "annual_revenue"),
+            ("SCREAMING_SNAKE_CASE", "ANNUAL_REVENUE"),
+            ("kebab-case", "annual-revenue"),
+            ("SCREAMING-KEBAB-CASE", "ANNUAL-REVENUE"),
+        ] {
+            assert_eq!(apply_case("annual_revenue", case), key, "{case}");
+        }
+        let out = ok(&parse_quote! {
+            #[serde(rename_all(serialize = "camelCase", deserialize = "PascalCase"))]
+            struct A {
+                annual_revenue: f64,
+                #[serde(rename(serialize = "t", deserialize = "Tier__c"))] tier: u8,
+            }
+        });
+        assert!(
+            out.contains(r#"new ("AnnualRevenue" , "annualRevenue")"#),
+            "{out}"
+        );
+        assert!(out.contains(r#"new ("Tier__c" , "t")"#), "{out}");
+    }
+
+    #[test]
+    fn system_and_read_only_fields_are_not_written() {
+        let out = ok(&parse_quote! {
+            struct A {
+                Id: String,
+                CreatedDate: String,
+                #[force(read_only)] Total__c: f64,
+                #[force(create_only)] Account__c: String,
+            }
+        });
+        assert_eq!(out.matches("WritableField ::").count(), 1, "{out}");
+        assert!(out.contains(r#"create_only ("Account__c""#), "{out}");
     }
 
     #[test]

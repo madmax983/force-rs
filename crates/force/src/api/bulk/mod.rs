@@ -14,6 +14,9 @@ pub(crate) mod types;
 pub(crate) mod csv;
 
 #[cfg(feature = "bulk")]
+mod rows;
+
+#[cfg(feature = "bulk")]
 pub(crate) mod smart_ingest;
 
 pub use chunking::{ChunkingBlocker, chunking_blockers};

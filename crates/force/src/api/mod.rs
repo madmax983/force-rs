@@ -72,7 +72,7 @@ pub(crate) mod soql;
 pub(crate) mod soql_bind;
 
 pub use rest_operation::RestOperation;
-pub use sobject::SObject;
+pub use sobject::{ChildRecords, SObject, WritableField};
 pub use soql::{
     ComparisonOperator, FormulaLiteral, FormulaOperator, SoqlQueryBuilder, escape_soql,
 };

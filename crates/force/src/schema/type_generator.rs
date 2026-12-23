@@ -72,6 +72,13 @@ fn write_struct(out: &mut String, describe: &SObjectDescribe, derive_sobject: bo
     for field in fields {
         let _ = writeln!(out, "    /// {}", field.label);
         let _ = writeln!(out, "    #[serde(rename = \"{}\")]", field.name);
+        if derive_sobject && field.name != "Id" && !field.updateable {
+            out.push_str(if field.createable {
+                "    #[force(create_only)]\n"
+            } else {
+                "    #[force(read_only)]\n"
+            });
+        }
         let rust_type = map_type(&field.type_);
         // ⚡ Bolt: Write type directly to buffer instead of allocating intermediate String via format! or to_string()
         out.push_str("    pub ");
@@ -280,6 +287,19 @@ pub struct Account {
             .field(
                 MockFieldDescribeBuilder::new("Revenue__c", FieldType::Currency)
                     .nillable(true)
+                    .build(),
+            )
+            .field(
+                MockFieldDescribeBuilder::new("Region__c", FieldType::String)
+                    .nillable(false)
+                    .updateable(false)
+                    .build(),
+            )
+            .field(
+                MockFieldDescribeBuilder::new("Total__c", FieldType::Double)
+                    .nillable(true)
+                    .createable(false)
+                    .updateable(false)
                     .build(),
             )
             .field(MockFieldDescribeBuilder::new("Address__c", FieldType::Address).build())

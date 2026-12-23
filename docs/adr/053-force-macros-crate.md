@@ -67,5 +67,5 @@ data. `generate_rust_struct` keeps its output.
 - `syn`, `quote` and `proc-macro2` were already in the build through `serde_derive`.
 - `force::SObject` (trait) and `force::api::soap::SObject` (struct) share a name. Alias
   one when a module needs both.
-- Child subqueries stay unsupported here and in the builder
-  ([spec](../vantage/soql-query-builder.md)).
+- Child subqueries and write bodies came later, in
+  [ADR-054](054-sobject-writes-and-children.md).

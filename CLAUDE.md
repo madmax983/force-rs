@@ -100,7 +100,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `composite_graph` - Composite Graph API (depends on `composite`)
 - `data_utility` - Data utility helpers (depends on `composite`)
 - `schema` - Iceberg schema generation (`generate_iceberg_schema`, depends on `rest`)
-- `macros` - `#[derive(SObject)]` (SOQL field list from a struct) and `soql!` (safe value binding), from the `force-macros` crate
+- `macros` - `#[derive(SObject)]` (SOQL field list, child subqueries and create/update bodies from a struct) and `soql!` (safe value binding), from the `force-macros` crate
 - `ui` - UI API (layout-aware records, metadata, list views, favorites)
 - `graphql` - GraphQL API (queries, mutations, variables)
 - `data_cloud` - Data Cloud REST Connect API (Query Connect SQL with status and row paging, two-step token exchange)
@@ -713,6 +713,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-051](docs/adr/051-ci-on-xtask-smop.md) - CI tasks run through `cargo xtask`, scripted with smop
 - [ADR-052](docs/adr/052-typed-ids-and-api-version.md) - Typed IDs in URLs, a typed API version, and typed force-sync row IDs
 - [ADR-053](docs/adr/053-force-macros-crate.md) - A `force-macros` crate for `#[derive(SObject)]` and `soql!`
+- [ADR-054](docs/adr/054-sobject-writes-and-children.md) - Safe writes and child records in `#[derive(SObject)]`
 
 ## Contributing
 

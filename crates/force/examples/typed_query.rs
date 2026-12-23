@@ -9,6 +9,7 @@ use anyhow::Context;
 use force::api::RestOperation;
 use force::auth::ClientCredentials;
 use force::client::ForceClientBuilder;
+use force::types::QueryResult;
 use force::{SObject, soql};
 use serde::Deserialize;
 
@@ -20,12 +21,20 @@ struct User {
 
 #[derive(Debug, Deserialize, SObject)]
 #[serde(rename_all = "PascalCase")]
+struct Contact {
+    last_name: String,
+}
+
+#[derive(Debug, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
 struct Account {
     id: String,
     name: String,
     annual_revenue: Option<f64>,
     #[force(parent)]
     owner: Option<User>,
+    #[force(children)]
+    contacts: Option<QueryResult<Contact>>,
 }
 
 fn required_env(name: &str) -> anyhow::Result<String> {
@@ -48,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
         .where_soql(soql!(
             "AnnualRevenue > {min_revenue} OR Industry IN {industries}"
         )?)
+        .select_children("Contacts", Contact::select().order_by("LastName").limit(3))
         .order_by("Name")
         .limit(10)
         .build();
@@ -55,11 +65,17 @@ async fn main() -> anyhow::Result<()> {
 
     for account in client.rest().query::<Account>(&query).await?.records {
         println!(
-            "{} {}: revenue {:?}, owner {}",
+            "{} {}: revenue {:?}, owner {}, contacts {:?}",
             account.id,
             account.name,
             account.annual_revenue,
-            account.owner.map_or_else(|| "(none)".into(), |o| o.name)
+            account.owner.map_or_else(|| "(none)".into(), |o| o.name),
+            account
+                .contacts
+                .into_iter()
+                .flat_map(|contacts| contacts.records)
+                .map(|contact| contact.last_name)
+                .collect::<Vec<_>>()
         );
     }
 

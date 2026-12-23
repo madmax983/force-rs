@@ -262,12 +262,10 @@ impl<T, A: crate::auth::Authenticator> BulkQueryStream<T, A> {
         let csv_bytes =
             crate::http::error::read_capped_body_bytes(response, 100 * 1024 * 1024).await?;
 
-        let mut reader = csv::Reader::from_reader(csv_bytes.as_slice());
-
         // Reuse the existing VecDeque allocation across pages
         self.records.clear();
-        for result in reader.deserialize() {
-            let record: T = result.map_err(crate::error::SerializationError::from)?;
+        for result in super::rows::CsvRows::<_, T>::new(csv_bytes.as_slice()) {
+            let record = result.map_err(crate::error::SerializationError::from)?;
             self.records.push_back(record);
         }
 
@@ -1039,6 +1037,43 @@ mod tests {
         assert!(record2.is_some());
         let record3 = stream.next().await.must();
         assert!(record3.is_none());
+    }
+
+    #[tokio::test]
+    async fn query_results_nest_parent_columns() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Account {
+            owner: Option<Owner>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Owner {
+            name: String,
+        }
+
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/services/data/v68.0/jobs/query/750xx0000000001AAA/results",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string("Id,Owner.Name\n001,Jo\n002,\n"),
+            )
+            .mount(&mock_server)
+            .await;
+
+        let client = create_test_client(mock_server.uri()).await;
+        let mut stream = client
+            .bulk()
+            .query_results::<Account>(&sf_id("750xx0000000001AAA"))
+            .await
+            .must();
+        let mut owners = Vec::new();
+        while let Some(account) = stream.next().await.must() {
+            owners.push(account.owner.map(|owner| owner.name));
+        }
+        assert_eq!(owners, [Some("Jo".to_string()), None]);
     }
 
     #[tokio::test]

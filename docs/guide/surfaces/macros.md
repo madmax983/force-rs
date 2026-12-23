@@ -1,7 +1,8 @@
 # Macros
 
-`#[derive(SObject)]` builds a query's field list from your struct. `soql!` binds values
-into SOQL text. Neither calls Salesforce; use the result with any query method.
+`#[derive(SObject)]` builds a query's field list, and create and update bodies, from your
+struct. `soql!` binds values into SOQL text. Neither calls Salesforce; use the result with
+any query method. Child records are the exception: Bulk API 2.0 cannot query them.
 
 - **Feature flag:** `macros` (in `full`)
 - **Import:** `use force::{SObject, soql};`
@@ -46,15 +47,96 @@ out. The derive adds:
 | `#[force(object = "Order__c")]` | struct | Object name. Default: the struct name. |
 | `#[force(crate = "path")]` | struct | Path to `force`, if you renamed it. |
 | `#[force(parent)]` | field | Selects the parent record's fields. The type is an `SObject` or an `Option` of one. |
-| `#[force(skip)]` | field | Deserialized, but not selected. |
+| `#[force(children)]` | field | Selects child records. The type is a `QueryResult<T>` or an `Option` of one. |
+| `#[force(read_only)]` | field | Selected, but never written. For formulas, roll-ups and auto-numbers. |
+| `#[force(create_only)]` | field | Written on create, not on update. For a master-detail parent that cannot change. |
+| `#[force(skip)]` | field | Deserialized, but not selected or written. |
 
 It refuses names that Salesforce cannot answer to: `id` without a rename, `tier__c` that
 `rename_all` turns into `TierC`, duplicates, and `__c` / `__r` mix-ups.
 
-Not checked: whether a field exists in your org. Not supported: child subqueries.
+Not checked: whether a field exists in your org, or whether you may write it.
 
 To write the struct from an org's describe data, use
-`force::schema::generate_sobject_struct` (feature `schema`).
+`force::schema::generate_sobject_struct` (feature `schema`). It marks the read-only and
+create-only fields for you.
+
+### Child records
+
+```rust
+use force::SObject;
+use force::types::QueryResult;
+
+#[derive(serde::Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Contact {
+    last_name: String,
+}
+
+#[derive(serde::Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    id: String,
+    #[force(children)]
+    contacts: Option<QueryResult<Contact>>,
+}
+
+// SELECT Id, (SELECT LastName FROM Contacts) FROM Account LIMIT 10
+let query = Account::select().limit(10).build();
+
+// SELECT Id, (SELECT LastName FROM Contacts LIMIT 5) FROM Account
+let query = Account::select()
+    .select_children("Contacts", Contact::select().limit(5))
+    .build();
+```
+
+Use `Option`: Salesforce sends `null` when a record has no children. A long child list
+comes in pages. If `contacts.done` is `false`, pass `contacts.next_records_url` to
+`query_more`.
+
+A child struct can have its own children, four levels in all. More levels, a loop back to
+the same struct, and a parent struct that selects children do not compile.
+
+### Create and update
+
+Do not send a struct you read back with plain serde. Every `None` becomes `null`, and
+Salesforce blanks that field. `to_insert` and `to_update` leave it out:
+
+```rust
+use force::SObject;
+use force::types::SalesforceId;
+
+#[derive(serde::Deserialize, serde::Serialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    id: String,
+    name: String,
+    rating: Option<String>,
+    #[serde(rename = "Score__c")]
+    #[force(read_only)]
+    score: Option<f64>,
+}
+
+let query = Account::select().limit(1).build();
+for mut account in client.rest().query::<Account>(&query).await?.records {
+    let id = SalesforceId::new(&account.id)?;
+    account.name = "Acme".into();
+
+    // {"Name": "Acme"}, plus Rating if it has a value
+    client.rest().update("Account", &id, &account.to_update()?).await?;
+
+    // {"Name": "Acme", "Rating": null}
+    client.rest().update("Account", &id, &account.to_update_clearing(&["Rating"])?).await?;
+}
+```
+
+- **Left out:** `None`, parents, children, `read_only` fields and the fields Salesforce
+  sets itself (`Id`, `CreatedDate`, `SystemModstamp` and so on). `to_update` also leaves
+  out `create_only` fields.
+- **Sent:** every other field, changed or not. To send less, use a smaller struct.
+- **Upsert:** `to_upsert("Key__c")` is `to_insert` without the external ID field, which
+  goes in the URL.
+- `to_update_clearing` takes Salesforce names and fails for a field you cannot update.
 
 ## `soql!`
 
@@ -109,4 +191,5 @@ let query = Opportunity::select()
 ```
 
 Runnable: [`examples/typed_query.rs`](../../../crates/force/examples/typed_query.rs).
-Design: [ADR-053](../../adr/053-force-macros-crate.md).
+Design: [ADR-053](../../adr/053-force-macros-crate.md),
+[ADR-054](../../adr/054-sobject-writes-and-children.md).
