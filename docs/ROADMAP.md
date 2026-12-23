@@ -32,6 +32,7 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 | SOAP Partner | Untyped CRUD, query, search, describe, serde-typed layer, `INVALID_SESSION_ID` retry, relationships, `merge`, `convertLead`, set/reset password, `LimitInfoHeader` | [032](adr/032-soap-api-design.md) |
 | Metadata API | Deploy, validate, quick-deploy, cancel and retrieve zips with status polling and structured deploy failures (`metadata`) | [041](adr/041-metadata-api-design.md) |
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
+| Spring '27 | `ApiVersion::V69`, API Catalog REST APIs (`api_catalog`), sObject symbols and version ranges (`tooling`, Beta), GraphQL label language and GET queries (`graphql`), `executeAnonymous` over `POST`, `RunRelevantTests` deploys | — |
 | Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
 | Macros | `#[derive(SObject)]` field lists and `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
@@ -43,25 +44,17 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 | `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding | [018](adr/018-force-pubsub-crate.md) |
 | `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out; Composite Graph apply lane that writes a child with its unsynced parents (`ObjectSync::parent`) | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md), [044](adr/044-force-sync-composite-graph-lane.md) |
 | `force-lake` | Salesforce to S3 Tables / Iceberg snapshot sink; CDC ingestion through `force-pubsub` with a change table and idempotent Athena `MERGE` (`cdc`) | [030](adr/030-force-lake-crate.md), [043](adr/043-force-lake-cdc.md) |
-| `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys; SOAP API (`soap`: retrieve with filters and paging, create, update, upsert, delete, perform, describe) | [034](adr/034-marketing-cloud-engagement-crate.md), [048](adr/048-marketing-cloud-soap.md) |
+| `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys, automations and Package Manager jobs (some automation routes unconfirmed, see Next); SOAP API (`soap`: retrieve with filters and paging, create, update, upsert, delete, perform, describe) | [034](adr/034-marketing-cloud-engagement-crate.md), [048](adr/048-marketing-cloud-soap.md) |
 
 ## Next
 
-Spring '27 (API v69.0) work, in order. Other open work is in the narrowed specs below
-and in [docs/vantage/](vantage/README.md).
+- **v69.0 as the default version.** `ApiVersion::V69` exists; `DEFAULT` and
+  `MAX_TESTED` stay at v68.0 until production orgs have Spring '27 (expected February 2027).
+- **Confirm the Marketing Cloud automation routes.** Get, update and delete by
+  `CustomerKey`, and update and delete by ID, are not in Salesforce's reference yet. By-key
+  access starts to roll out on 2027-01-19 ([ADR-034](adr/034-marketing-cloud-engagement-crate.md)).
 
-1. **v69.0 as the default version.** `ApiVersion::V69` exists; `DEFAULT` and
-   `MAX_TESTED` stay at v68.0 until production orgs have Spring '27 (expected February 2027).
-2. **[API Catalog REST APIs](https://help.salesforce.com/s/articleView?id=release-notes.rn_api_catalog_connect_rest_api_endpoints.htm&release=266&type=5)**
-   (`api_catalog`): list, inspect and delete REST APIs, versions and connections under
-   `/api-catalog/rest-apis` (v69.0+).
-3. **[Apex symbols for sObjects](https://help.salesforce.com/s/articleView?id=release-notes.rn_apex_symbol_api_updates.htm&release=266&type=5)**
-   (`tooling`, Beta): `category=sobject` and the `minVersion`/`maxVersion` fields.
-4. **[GraphQL](https://help.salesforce.com/s/articleView?id=release-notes.rn_api_graphql.htm&release=266&type=5)**
-   (`graphql`): `Accept-Language` for labels and read-only queries over `GET`.
-5. **Marketing Cloud Engagement** (`force-marketingcloud`):
-   [automations by `CustomerKey`](https://help.salesforce.com/s/articleView?id=release-notes.rn_mce_automation_api_customerkey.htm&release=266&type=5)
-   and the [Package Manager API](https://help.salesforce.com/s/articleView?id=release-notes.rn_mce_package_manager_api.htm&release=266&type=5).
+Other open work is in the narrowed specs below and in [docs/vantage/](vantage/README.md).
 
 ### Narrowed specs
 

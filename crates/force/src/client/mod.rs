@@ -206,7 +206,7 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     handler_accessor! {
         /// Creates an API Catalog handler for this client (v68.0+).
         ///
-        /// Manages the MCP server registry under
+        /// Manages the MCP server registry and the REST APIs (v69.0+) under
         /// `/services/data/vXX.X/api-catalog/`.
         #[cfg(feature = "api_catalog")]
         pub fn api_catalog -> crate::api::api_catalog::ApiCatalogHandler<A>

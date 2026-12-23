@@ -32,6 +32,14 @@
 //!     .with_variables(serde_json::json!({"limit": 10}));
 //! # #[derive(serde::Deserialize)] struct MyData {}
 //! let result: MyData = gql.query(&req).await?;
+//!
+//! // Labels in French, sent as a GET request
+//! let labels = client
+//!     .graphql()
+//!     .with_language("fr")
+//!     .via_get()
+//!     .query_raw(r#"{ uiapi { objectInfos(apiNames: ["Account"]) { label } } }"#, None)
+//!     .await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -47,27 +55,38 @@ pub use lookup::{
 };
 pub use types::{GraphqlError, GraphqlErrorLocation, GraphqlRequest, GraphqlResponse};
 
-use crate::error::Result;
+use crate::error::{ForceError, HttpError, Result, SerializationError};
+use reqwest::header::ACCEPT_LANGUAGE;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
 
 /// GraphQL API handler for Salesforce.
 ///
-/// Provides access to the Salesforce GraphQL API via a single POST endpoint.
+/// Provides access to the Salesforce GraphQL API via a single endpoint.
 /// The handler supports typed queries, raw queries, and partial-success inspection.
+///
+/// Requests are POSTs in the calling user's language. [`with_language`](Self::with_language)
+/// and [`via_get`](Self::via_get) change that for every query made through the
+/// returned handler.
 ///
 /// Obtain a handler from [`ForceClient::graphql`](crate::client::ForceClient::graphql).
 #[derive(Debug)]
 pub struct GraphqlHandler<A: crate::auth::Authenticator> {
     /// Reference to the shared session state.
     inner: Arc<crate::session::Session<A>>,
+    /// `Accept-Language` value, if set.
+    language: Option<String>,
+    /// Sends queries with GET instead of POST.
+    use_get: bool,
 }
 
 impl<A: crate::auth::Authenticator> Clone for GraphqlHandler<A> {
     fn clone(&self) -> Self {
         Self {
             inner: Arc::clone(&self.inner),
+            language: self.language.clone(),
+            use_get: self.use_get,
         }
     }
 }
@@ -76,7 +95,43 @@ impl<A: crate::auth::Authenticator> GraphqlHandler<A> {
     /// Creates a new GraphQL handler wrapping the given session.
     #[must_use]
     pub(crate) fn new(inner: Arc<crate::session::Session<A>>) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            language: None,
+            use_get: false,
+        }
+    }
+
+    /// Returns labels in `language`, sent as the `Accept-Language` header.
+    ///
+    /// Takes a single locale such as `"fr"` or `"zh_CN"`, not a weighted list.
+    /// Any other value makes each query fail with
+    /// [`ForceError::InvalidInput`] before a request is sent.
+    ///
+    /// A `locale` argument in the query wins over this header. Without either,
+    /// Salesforce uses the calling user's language. The header applies to
+    /// `objectInfos`, `platform.labels` and `platform.i18n` from v68.0, and to
+    /// `recordLayouts` from v69.0.
+    #[must_use]
+    pub fn with_language(mut self, language: impl Into<String>) -> Self {
+        self.language = Some(language.into());
+        self
+    }
+
+    /// Sends queries as GET requests, with the request object in the URL.
+    ///
+    /// For read-only queries: Salesforce does not support mutations over GET.
+    /// Documented in the v69.0 (Spring '27) release notes; older API versions
+    /// may reject it.
+    ///
+    /// GET requests get the client's read retry policy, which retries more
+    /// failures than the POST one. The query and its variables become part of
+    /// the URL, so they can show up in proxy and server logs, and a long query
+    /// can exceed the server's URL length limit. Use POST for those.
+    #[must_use]
+    pub const fn via_get(mut self) -> Self {
+        self.use_get = true;
+        self
     }
 
     /// Resolves the GraphQL endpoint URL.
@@ -101,27 +156,12 @@ impl<A: crate::auth::Authenticator> GraphqlHandler<A> {
     /// - The response contains GraphQL errors without data
     /// - The response body cannot be deserialized
     pub async fn query<T: DeserializeOwned>(&self, request: &GraphqlRequest) -> Result<T> {
-        let url = self.resolve_graphql_url().await?;
-        let http_request = self
-            .inner
-            .post(&url)
-            .json(request)
-            .build()
-            .map_err(crate::error::HttpError::from)?;
-
-        let response = self
-            .inner
-            .execute_and_check_success(http_request, "GraphQL request failed")
-            .await?;
-
-        let bytes = crate::http::error::read_capped_body_bytes(response, 100 * 1024 * 1024).await?;
-        let envelope: GraphqlResponse<T> =
-            serde_json::from_slice(&bytes).map_err(crate::error::SerializationError::from)?;
+        let envelope: GraphqlResponse<T> = self.query_with_errors(request).await?;
 
         match (envelope.data, envelope.errors) {
             (Some(data), _) => Ok(data),
             (None, Some(errors)) if !errors.is_empty() => Err(GraphqlErrorResponse(errors).into()),
-            (None, _) => Err(crate::error::ForceError::InvalidInput(
+            (None, _) => Err(ForceError::InvalidInput(
                 "GraphQL response contained neither data nor errors".to_string(),
             )),
         }
@@ -139,14 +179,7 @@ impl<A: crate::auth::Authenticator> GraphqlHandler<A> {
         &self,
         request: &GraphqlRequest,
     ) -> Result<GraphqlResponse<T>> {
-        let url = self.resolve_graphql_url().await?;
-        let http_request = self
-            .inner
-            .post(&url)
-            .json(request)
-            .build()
-            .map_err(crate::error::HttpError::from)?;
-
+        let http_request = self.build_request(request).await?;
         let response = self
             .inner
             .execute_and_check_success(http_request, "GraphQL request failed")
@@ -154,8 +187,31 @@ impl<A: crate::auth::Authenticator> GraphqlHandler<A> {
 
         let bytes = crate::http::error::read_capped_body_bytes(response, 100 * 1024 * 1024).await?;
         serde_json::from_slice::<GraphqlResponse<T>>(&bytes)
-            .map_err(crate::error::SerializationError::from)
+            .map_err(SerializationError::from)
             .map_err(Into::into)
+    }
+
+    /// Builds the HTTP request with this handler's method and language.
+    async fn build_request(&self, request: &GraphqlRequest) -> Result<reqwest::Request> {
+        if let Some(language) = &self.language
+            && !is_single_locale(language)
+        {
+            return Err(ForceError::InvalidInput(format!(
+                "GraphQL language must be a single locale such as \"fr\" or \"zh_CN\", got {language:?}"
+            )));
+        }
+
+        let url = self.resolve_graphql_url().await?;
+        let mut builder = if self.use_get {
+            let query_input = serde_json::to_string(request).map_err(SerializationError::from)?;
+            self.inner.get(&url).query(&[("queryInput", query_input)])
+        } else {
+            self.inner.post(&url).json(request)
+        };
+        if let Some(language) = &self.language {
+            builder = builder.header(ACCEPT_LANGUAGE, language);
+        }
+        Ok(builder.build().map_err(HttpError::from)?)
     }
 
     /// Convenience method: executes a raw GraphQL query string.
@@ -185,11 +241,19 @@ impl<A: crate::auth::Authenticator> GraphqlHandler<A> {
         match (envelope.data, envelope.errors) {
             (_, Some(errors)) if !errors.is_empty() => Err(GraphqlErrorResponse(errors).into()),
             (Some(data), _) => Ok(data),
-            (None, _) => Err(crate::error::ForceError::InvalidInput(
+            (None, _) => Err(ForceError::InvalidInput(
                 "GraphQL response contained neither data nor errors".to_string(),
             )),
         }
     }
+}
+
+/// Returns true for one locale code: ASCII letters and digits in parts joined
+/// by `_` or `-`.
+fn is_single_locale(language: &str) -> bool {
+    language
+        .split(['_', '-'])
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 #[cfg(test)]
@@ -734,5 +798,125 @@ mod integration_tests {
         let node = &account["edges"][0]["node"];
         assert_eq!(node["Name"]["value"], "Acme Corp");
         assert_eq!(node["Industry"]["displayValue"], "Technology");
+    }
+
+    #[tokio::test]
+    async fn test_with_language_sends_accept_language_on_every_query_method() {
+        let (mock_server, handler) = setup().await;
+
+        Mock::given(method("POST"))
+            .and(path("/services/data/v68.0/graphql"))
+            .and(header("Accept-Language", "zh_CN"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {"uiapi": {"lookupValues": []}}
+            })))
+            .expect(4)
+            .mount(&mock_server)
+            .await;
+
+        let handler = handler.with_language("zh_CN");
+        let req = GraphqlRequest::new("{ uiapi }");
+        let _: Value = handler.query(&req).await.must();
+        let _: GraphqlResponse = handler.query_with_errors(&req).await.must();
+        handler.query_raw("{ uiapi }", None).await.must();
+        handler
+            .lookup_values(&LookupValuesRequest::new("Opportunity", "AccountId"))
+            .await
+            .must();
+    }
+
+    #[tokio::test]
+    async fn test_default_handler_posts_without_accept_language() {
+        let (mock_server, handler) = setup().await;
+
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {}})))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        // Configuring a clone must not change the original handler.
+        let _configured = handler.clone().with_language("fr").via_get();
+        handler.query_raw("{ uiapi }", None).await.must();
+
+        let sent = mock_server.received_requests().await.must();
+        assert!(!sent[0].headers.contains_key("accept-language"));
+        assert_eq!(sent[0].url.query(), None);
+    }
+
+    #[tokio::test]
+    async fn test_with_language_rejects_anything_but_one_locale() {
+        let (mock_server, handler) = setup().await;
+
+        for language in ["", " ", "fr, en;q=0.8", "*", "fr\r\nX-Evil: 1", "fr CA"] {
+            let result = handler
+                .clone()
+                .with_language(language)
+                .query_raw("{ uiapi }", None)
+                .await;
+            assert!(
+                matches!(result, Err(crate::error::ForceError::InvalidInput(_))),
+                "{language:?} should be rejected, got {result:?}"
+            );
+        }
+        assert_eq!(mock_server.received_requests().await.must().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_via_get_sends_the_request_object_as_query_input() {
+        let (mock_server, handler) = setup().await;
+
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/graphql"))
+            .and(header("Authorization", "Bearer test_token"))
+            .and(header("Accept-Language", "fr"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {"result": "ok"}
+            })))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let req = GraphqlRequest::new(
+            "query byName($name: String) { uiapi { query { Account(where: { Name: { eq: $name } }) { totalCount } } } }",
+        )
+        .with_variables(json!({"name": "A&B + C=D #1 100% é"}))
+        .with_operation_name("byName");
+        let data: Value = handler
+            .with_language("fr")
+            .via_get()
+            .query(&req)
+            .await
+            .must();
+        assert_eq!(data["result"], "ok");
+
+        let sent = mock_server.received_requests().await.must();
+        assert_eq!(sent[0].body, [] as [u8; 0]);
+        assert!(!sent[0].headers.contains_key("content-type"));
+        let pairs: Vec<_> = sent[0].url.query_pairs().into_owned().collect();
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].0, "queryInput");
+        let input: Value = serde_json::from_str(&pairs[0].1).must();
+        assert_eq!(input, serde_json::to_value(&req).must());
+    }
+
+    #[tokio::test]
+    async fn test_via_get_surfaces_graphql_errors() {
+        let (mock_server, handler) = setup().await;
+
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": null,
+                "errors": [{"message": "Mutations aren't supported in GET requests"}]
+            })))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+
+        let result = handler
+            .via_get()
+            .query_raw("mutation { uiapi }", None)
+            .await;
+        assert!(matches!(result, Err(crate::error::ForceError::GraphQL(_))));
     }
 }

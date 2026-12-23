@@ -112,7 +112,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | sObject Tree | `composite` | `client.composite().tree("Account")` | Max 200 records, 5 levels, 5 types. Roots match the URL type. 400 per-record errors come back as `has_errors`; `.into_ids()?` to fail. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |
 | UI | `ui` | `client.ui()` | Layout-aware. Qualify field names (`Account.Name`). Create and update take typed `*Input` structs. |
-| GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. |
+| GraphQL | `graphql` | `client.graphql()` | Errors with no data become `ForceError::GraphQL`. `.with_language("fr")` sets the label language; `.via_get()` sends read-only queries by GET (v69.0+). |
 | Data Cloud | `data_cloud` | `client.data_cloud()?` | Needs `.with_data_cloud(..)` on the builder. Returns `Result`. SQL: `execute_sql` (Query Connect); `query_sql` is deprecated. |
 | Apex REST | `apex_rest` | `client.apex_rest()` | Paths are relative to `/services/apexrest/`. |
 | CPQ | `cpq` | `client.cpq()` | Read, then calculate, then save. Pass the whole model back. |
@@ -120,7 +120,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Analytics | `analytics` | `client.analytics()` | Grand total is `fact_map["T!T"]`. Big reports: use `run_report_async`. |
 | Account Engagement | `account_engagement` | `client.account_engagement(bu_id)` | Pardot host, not the org. `fields` is required. Ids are integers. |
 | SOAP | `soap` | `client.soap()` | Per-record failures are `Ok` with `success == false`. Relationships via `related`/`children`; `merge`, `convert_lead`, passwords, `last_limit_info()`. |
-| API Catalog | `api_catalog` | `client.api_catalog()` | v68.0+. |
+| API Catalog | `api_catalog` | `client.api_catalog()` | MCP servers: v68.0+. REST APIs: set `api_version` to v69.0+; pass the typed ids from the list calls. |
 | Metadata | `metadata` | `client.metadata()` | Deploy and retrieve are async: use `*_and_wait`. A failed deploy is `ForceError::Metadata(DeployFailed)`. |
 | Models | `models` | `client.models()` | Host `api.salesforce.com`. Needs an External Client App. |
 | Agent API | `agent_api` | `client.agents()` | Same host and app rule. Increase the sequence id by 1 for each message. |
@@ -137,8 +137,9 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
 `force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`
 keeps them current from change events with Athena `MERGE`),
-`force-marketingcloud` (Marketing Cloud Engagement; feature `soap` adds `client.soap()` for
-SOAP-only objects).
+`force-marketingcloud` (Marketing Cloud Engagement; `client.automations()` takes a
+CustomerKey or id, `client.packages()` builds Package Manager packages; feature `soap` adds
+`client.soap()` for SOAP-only objects).
 
 ## 5. Errors
 

@@ -117,7 +117,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `account_engagement` - Account Engagement (Pardot) API v5 (separate `pi.pardot.com` host, business-unit-scoped prospects/lists/campaigns/etc.)
 - `analytics` - Reports & Dashboards REST API (report runs/instances/describe, dashboard results/refresh/status)
 - `soap` - Classic SOAP Partner API (untyped generic CRUD/query/search/describe, relationships, merge/convertLead/passwords, `LimitInfoHeader` over `/services/Soap/u/`, OAuth token in `SessionHeader`)
-- `api_catalog` - API Catalog MCP server registry (`/api-catalog/mcp-servers`, v68.0+)
+- `api_catalog` - API Catalog: MCP server registry (`/api-catalog/mcp-servers`, v68.0+) and REST APIs (`/api-catalog/rest-apis`, v69.0+)
 - `metadata` - Metadata API (deploy/retrieve zips over `/services/Soap/m/`, status polling, zip helpers; depends on `soap`)
 - `jwt` - JWT Bearer authentication flow
 - `auth_code` - OAuth 2.0 Authorization Code + PKCE flow (interactive/browser-based clients)
@@ -309,8 +309,10 @@ crates/force/src/
     │   ├── types.rs       # ReportResults, FactMapEntry, ReportMetadata, ReportInstance, Dashboard* types
     │   ├── reports.rs     # run_report(_async/_with_metadata), instances, describe, list, query, report types
     │   └── dashboards.rs  # list/describe/get_results/refresh/status
-    ├── api_catalog/       # Feature: api_catalog (MCP server registry, v68.0+)
+    ├── api_catalog/       # Feature: api_catalog (MCP server registry v68.0+, REST APIs v69.0+)
     │   ├── mod.rs         # ApiCatalogHandler: list/create/get/update/delete/fetch + assets
+    │   ├── rest_apis.rs   # REST APIs, versions, operations, connections (v69.0+)
+    │   ├── rest_types.rs  # RestApi, RestApiVersion, RestApiConnection, typed ids
     │   └── types.rs       # McpServer, McpFetchedAsset, inputs (secret-safe OAuth input)
     ├── prompt_templates/  # Feature: prompt_templates (Prompt Builder generations, Connect REST)
     │   ├── mod.rs         # PromptTemplatesHandler: generate, generate_version

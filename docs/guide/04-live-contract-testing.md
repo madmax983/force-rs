@@ -80,6 +80,8 @@ Uses the core creds; the OAuth token goes in `SessionHeader`. No gate var. Needs
 | `MC_ACCOUNT_ID` | no | Business unit MID |
 | `MC_SCOPE` | no | Space-separated scope override |
 | `MC_AUTH_URL` | no | Auth endpoint override |
+| `MC_AUTOMATION_KEY` | no | Reads the automation with this CustomerKey (Spring '27); skipped if unset |
+| `MC_PACKAGING` | no | Set to `1` to list Package Manager jobs (Spring '27); skipped if unset |
 
 ## Credential resolution order
 

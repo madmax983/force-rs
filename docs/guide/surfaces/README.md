@@ -20,7 +20,7 @@ use force::api::RestOperation;
 | [Bulk](bulk.md) | `client.bulk()` | `bulk` | Bulk API 2.0 high-volume ingest & streaming query |
 | [Composite](composite.md) | `client.composite()` | `composite` | Batch (25), sObject Tree (200 nested inserts) & graph (500) requests in one round-trip |
 | [UI](ui.md) | `client.ui()` | `ui` | Layout-aware records, object info, list views, lookups, favorites |
-| [GraphQL](graphql.md) | `client.graphql()` | `graphql` | Field-precise queries & relationships via a single POST |
+| [GraphQL](graphql.md) | `client.graphql()` | `graphql` | Field-precise queries & relationships in one request; label language, GET queries |
 | [Data Cloud](data-cloud.md) | `client.data_cloud()` | `data_cloud` | Data Cloud REST Connect SQL queries (two-step token exchange) |
 | [Apex REST](apex-rest.md) | `client.apex_rest()` | `apex_rest` | Generic access to custom `/services/apexrest/` endpoints |
 | [CPQ](cpq.md) | `client.cpq()` | `cpq` | Salesforce CPQ quote lifecycle, config, documents, amendments |
@@ -30,7 +30,7 @@ use force::api::RestOperation;
 | [Account Engagement](account-engagement.md) | `client.account_engagement()` | `account_engagement` | Pardot API v5 (separate host, business-unit-scoped) |
 | [SOAP](soap.md) | `client.soap()` | `soap` | Legacy Partner SOAP API: CRUD, query/search, describe (see [ADR-032](../../adr/032-soap-api-design.md)) |
 | [Metadata](metadata.md) | `client.metadata()` | `metadata` | Deploy and retrieve metadata zips with status polling (see [ADR-041](../../adr/041-metadata-api-design.md)) |
-| [API Catalog](api-catalog.md) | `client.api_catalog()` | `api_catalog` | MCP server registry: register servers, fetch and manage their assets (v68.0+) |
+| [API Catalog](api-catalog.md) | `client.api_catalog()` | `api_catalog` | MCP server registry: register servers, fetch and manage their assets (v68.0+). REST APIs: list, inspect and delete, with versions and connections (v69.0+) |
 | [Agentforce](agentforce.md) | `client.models()` / `client.agents()` / `client.prompt_templates()` / `client.agent_tests()` | `agentforce` (= `models` + `agent_api` + `prompt_templates` + `agent_testing`) | Einstein LLM gateway and feedback, headless agent sessions, Prompt Builder templates, agent tests |
 | [Invocable Actions](invocable-actions.md) | `client.actions()` | `invocable_actions` | List, describe and invoke standard and custom actions (flows, Apex, quick actions) |
 | [Streaming](streaming.md) | `client.streaming()` | `streaming` | CometD/Bayeux long polling: PushTopics, generic, platform and change events with replay |

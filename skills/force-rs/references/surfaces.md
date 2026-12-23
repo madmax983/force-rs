@@ -19,6 +19,11 @@ let tooling = client.tooling();
 let classes = tooling.query::<serde_json::Value>("SELECT Id, Name FROM ApexClass").await?;
 let exec = tooling.execute_anonymous("System.debug('hi');").await?;
 if !exec.is_success() { /* is_compile_error() or is_runtime_error() */ }
+
+// Symbols (Beta): Builtin, Database, Dynamic or SObject. One request per org at a time.
+use force::api::tooling::{SymbolCategory, SymbolsRequest};
+let request = SymbolsRequest::new(SymbolCategory::SObject).name("Account");
+let account = tooling.symbols(&request).await?.type_stubs;
 ```
 
 ## Bulk 2.0 (`bulk`)
@@ -78,6 +83,8 @@ use force::api::graphql::GraphqlRequest;
 
 let request = GraphqlRequest::new("query { uiapi { query { Account(first: 5) { edges { node { Id } } } } } }");
 let data: serde_json::Value = client.graphql().query(&request).await?;
+// Labels in French (Accept-Language), sent as GET. Read-only queries only; GET needs v69.0+.
+let french: serde_json::Value = client.graphql().with_language("fr").via_get().query(&request).await?;
 ```
 
 ## Data Cloud (`data_cloud`)
@@ -158,6 +165,16 @@ use force::api::api_catalog::{McpServerAuthorizationInput, McpServerCreateInput}
 let input = McpServerCreateInput::external("weather", "https://mcp.example.com/mcp")
     .with_authorization(McpServerAuthorizationInput::no_auth());
 let created = client.api_catalog().create_mcp_server(&input).await?;
+```
+
+REST APIs need API v69.0+:
+
+```rust
+let catalog = client.api_catalog();
+for api in catalog.list_rest_apis(None).await?.rest_apis {
+    let versions = catalog.list_rest_api_versions(&api.id).await?;
+    println!("{} ({}): {}", api.label, api.source.as_str(), versions.rest_api_versions.len());
+}
 ```
 
 ## Metadata (`metadata`)

@@ -450,3 +450,35 @@ async fn live_core_graphql_query() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// `Accept-Language` picks the label language: French labels differ from the
+/// English ones for the same field.
+#[cfg(feature = "graphql")]
+#[tokio::test]
+#[ignore = "requires a live Salesforce org"]
+async fn live_core_graphql_label_language() -> anyhow::Result<()> {
+    let Some(cfg) = common::load_core_config() else {
+        common::skip("live_core_graphql_label_language", "core-tier creds absent");
+        return Ok(());
+    };
+
+    let client = common::create_client(&cfg).await?;
+    let query = r#"{ uiapi { objectInfos(apiNames: ["Account"]) { fields { ApiName label } } } }"#;
+    let mut labels = Vec::new();
+    for language in ["en_US", "fr"] {
+        let data = client
+            .graphql()
+            .with_language(language)
+            .query_raw(query, None)
+            .await?;
+        let label = data["uiapi"]["objectInfos"][0]["fields"]
+            .as_array()
+            .and_then(|fields| fields.iter().find(|f| f["ApiName"] == "Name"))
+            .and_then(|field| field["label"].as_str())
+            .map(str::to_owned);
+        anyhow::ensure!(label.is_some(), "no Account.Name label in {data:?}");
+        labels.push(label);
+    }
+    anyhow::ensure!(labels[0] != labels[1], "labels did not change: {labels:?}");
+    Ok(())
+}

@@ -77,6 +77,22 @@ let req = GraphqlRequest::new("query($limit: Int) { ... }")
     .with_operation_name("GetAccounts");
 ```
 
+### 6. Language and GET are handler settings (added 2026-12-22, Spring '27)
+
+`GraphqlHandler::with_language("fr")` sends `Accept-Language`; `via_get()` sends the
+request object in the `queryInput` URL parameter instead of a POST body.
+
+- They sit on the handler, not on `GraphqlRequest`. They describe the HTTP request, not
+  the GraphQL document, and they then cover `query_raw` and `lookup_values` too. A new
+  public field on `GraphqlRequest` would also break struct literals.
+- POST stays the default. GET puts the query and variables in the URL, where they can be
+  logged and can hit length limits.
+- The language must be one locale, as Salesforce documents. It is checked before sending.
+- Mutations over GET are not detected on the client. That needs a GraphQL parser, and
+  Salesforce documents them as unsupported.
+- `via_get()` is not tied to an API version. The release notes show it on v69.0 and do
+  not say whether older versions accept it.
+
 ## Module Structure
 
 ```
