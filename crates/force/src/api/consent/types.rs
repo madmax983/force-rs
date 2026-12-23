@@ -122,6 +122,72 @@ impl PortabilityRequest {
     }
 }
 
+/// ID of a portability request, from [`PortabilityResponse::request_id`].
+///
+/// Only letters, digits, `-` and `_` are accepted, so an ID cannot change the
+/// endpoint it is put into.
+///
+/// # Examples
+///
+/// ```
+/// use force::api::consent::PortabilityRequestId;
+///
+/// assert_eq!(PortabilityRequestId::new("req-001").unwrap().as_str(), "req-001");
+/// assert!(PortabilityRequestId::new("../sobjects/Account").is_err());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PortabilityRequestId(String);
+
+impl PortabilityRequestId {
+    /// Validates and wraps a portability request ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ForceError::InvalidInput`](crate::error::ForceError::InvalidInput)
+    /// if the ID is empty or has any other character.
+    pub fn new(id: impl Into<String>) -> crate::error::Result<Self> {
+        let id = id.into();
+        let valid = !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        if valid {
+            Ok(Self(id))
+        } else {
+            Err(crate::error::ForceError::InvalidInput(format!(
+                "portability request ID must be letters, digits, '-' or '_': {id:?}"
+            )))
+        }
+    }
+
+    /// The ID string.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for PortabilityRequestId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for PortabilityRequestId {
+    type Error = crate::error::ForceError;
+
+    fn try_from(id: String) -> crate::error::Result<Self> {
+        Self::new(id)
+    }
+}
+
+impl From<PortabilityRequestId> for String {
+    fn from(id: PortabilityRequestId) -> Self {
+        id.0
+    }
+}
+
 /// Status of a portability compilation request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PortabilityStatus {
@@ -165,7 +231,7 @@ impl Serialize for PortabilityStatus {
 pub struct PortabilityResponse {
     /// Unique ID for this portability request.
     #[serde(rename = "requestId")]
-    pub request_id: String,
+    pub request_id: PortabilityRequestId,
 
     /// Current compilation status.
     pub status: PortabilityStatus,
@@ -370,9 +436,25 @@ mod tests {
         });
 
         let resp: PortabilityResponse = serde_json::from_value(json).must();
-        assert_eq!(resp.request_id, "req-001");
+        assert_eq!(resp.request_id.as_str(), "req-001");
         assert_eq!(resp.status, PortabilityStatus::Pending);
         assert!(resp.download_url.is_none());
+    }
+
+    #[test]
+    fn test_portability_request_id_round_trips() {
+        let id = PortabilityRequestId::new("req_001-A").must();
+        assert_eq!(id.to_string(), "req_001-A");
+        assert_eq!(serde_json::to_value(&id).must(), "req_001-A");
+        assert_eq!(String::from(id), "req_001-A");
+    }
+
+    #[test]
+    fn test_portability_request_id_error_names_the_input() {
+        let Err(error) = PortabilityRequestId::new("a/b") else {
+            panic!("a slash must be rejected");
+        };
+        assert!(error.to_string().contains("\"a/b\""), "{error}");
     }
 
     #[test]

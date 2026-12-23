@@ -126,7 +126,8 @@ impl<A: crate::auth::Authenticator> StreamingHandler<A> {
             ));
         }
         let instance_url = self.inner.instance_url().await?;
-        let version = self.inner.config.api_version.trim_start_matches('v');
+        let version = self.inner.config.api_version.to_string();
+        let version = version.trim_start_matches('v');
         let mut subscription = StreamingSubscription {
             inner: Arc::clone(&self.inner),
             url: format!("{}/cometd/{version}", instance_url.trim_end_matches('/')),

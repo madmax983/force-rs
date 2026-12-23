@@ -12,7 +12,7 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 
 | Area | What shipped | Design |
 |------|--------------|--------|
-| Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md) |
+| Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, typed IDs in every URL, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md), [052](adr/052-typed-ids-and-api-version.md) |
 | Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), Device Flow (`device_flow`), username-password (`username_password`), refresh-token rotation, DPoP proofs with nonce retry (`dpop`) | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md), [042](adr/042-dpop-support.md), [049](adr/049-device-flow.md) |
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |
@@ -33,6 +33,7 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 | Metadata API | Deploy, validate, quick-deploy, cancel and retrieve zips with status polling and structured deploy failures (`metadata`) | [041](adr/041-metadata-api-design.md) |
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
 | Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
+| Macros | `#[derive(SObject)]` field lists and `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
 
 ### Sibling crates

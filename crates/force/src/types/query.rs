@@ -163,67 +163,6 @@ impl<T> IntoIterator for QueryResult<T> {
     }
 }
 
-/// A query locator for paginated query results.
-///
-/// Used to track pagination state across multiple query calls.
-///
-/// # Examples
-///
-/// ```
-/// use force::types::QueryLocator;
-///
-/// let locator = QueryLocator::from_url("/services/data/v68.0/query/01gxx0000000001-2000");
-/// assert!(!locator.is_initial());
-/// assert_eq!(locator.url(), "/services/data/v68.0/query/01gxx0000000001-2000");
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct QueryLocator(String);
-
-impl QueryLocator {
-    /// Creates a new query locator from a URL.
-    #[must_use]
-    pub fn from_url(url: impl Into<String>) -> Self {
-        Self(url.into())
-    }
-
-    /// Returns the URL for fetching the next page.
-    #[must_use]
-    pub fn url(&self) -> &str {
-        &self.0
-    }
-
-    /// Returns true if this is the initial query (not a continuation).
-    #[must_use]
-    pub fn is_initial(&self) -> bool {
-        !self.0.contains("/query/")
-    }
-
-    /// Returns true if this is a continuation query.
-    #[must_use]
-    pub fn is_continuation(&self) -> bool {
-        self.0.contains("/query/")
-    }
-}
-
-impl From<String> for QueryLocator {
-    fn from(url: String) -> Self {
-        Self::from_url(url)
-    }
-}
-
-impl From<&str> for QueryLocator {
-    fn from(url: &str) -> Self {
-        Self::from_url(url)
-    }
-}
-
-impl AsRef<str> for QueryLocator {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
 /// Iterator for paginated query results.
 ///
 /// This provides a way to iterate over all pages of a query result.
@@ -434,50 +373,6 @@ mod tests {
         let json = serde_json::to_string(&result).must();
         assert!(json.contains("\"nextRecordsUrl\":\"/next\""));
         assert!(json.contains("\"done\":false"));
-    }
-
-    #[test]
-    fn test_query_locator_from_url() {
-        let locator = QueryLocator::from_url("/services/data/v68.0/query/01gxx-2000");
-
-        assert_eq!(locator.url(), "/services/data/v68.0/query/01gxx-2000");
-        assert!(locator.is_continuation());
-        assert!(!locator.is_initial());
-    }
-
-    #[test]
-    fn test_query_locator_from_string() {
-        let locator: QueryLocator = "/next".to_string().into();
-        assert_eq!(locator.url(), "/next");
-    }
-
-    #[test]
-    fn test_query_locator_from_str() {
-        let locator: QueryLocator = "/next".into();
-        assert_eq!(locator.url(), "/next");
-    }
-
-    #[test]
-    fn test_query_locator_as_ref() {
-        let locator = QueryLocator::from_url("/next");
-        let s: &str = locator.as_ref();
-        assert_eq!(s, "/next");
-    }
-
-    #[test]
-    fn test_query_locator_serialize() {
-        let locator = QueryLocator::from_url("/next");
-
-        let json = serde_json::to_string(&locator).must();
-        assert!(json.contains("\"/next\""));
-    }
-
-    #[test]
-    fn test_query_locator_deserialize() {
-        let json = "\"/services/data/v68.0/query/01gxx\"";
-
-        let locator: QueryLocator = serde_json::from_str(json).must();
-        assert!(locator.is_continuation());
     }
 
     #[test]

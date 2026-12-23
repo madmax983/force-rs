@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 #### `force`
+- IDs that go into a URL are typed, see [ADR-052](docs/adr/052-typed-ids-and-api-version.md) and the [upgrade guide](docs/guide/06-upgrading.md). Bulk job, report, report instance, dashboard, favorite and file methods take `&SalesforceId`; Account Engagement methods take the new `AccountEngagementId` (an integer); `check_portability_status` takes the new `PortabilityRequestId`. Matching response fields (`JobInfo::id`, `BulkQueryJobInfo::id`, `ReportInstance::id`, `ReportListItem::id`, `DashboardListItem::id`, `FavoriteRepresentation::id`, `PortabilityResponse::request_id`, the Account Engagement ID fields), `IngestJob::job_id()`, and the return values of `files().upload` and `link_to_record` have the same types.
+- `ClientConfig::api_version` and `DataCloudConfig::api_version` are `ApiVersionSetting` (`Pinned(ApiVersion)` or `Latest`), not strings. `RetrieveRequest::api_version` is `Option<ApiVersion>`. `Attributes::new` and `TestDiscoveryRequest::validate` take the typed version.
+- Removed `QueryLocator`, which nothing used.
 - With the `metadata` feature on, `ForceError` has a new `Metadata` variant. Exhaustive matches on `ForceError` without a wildcard must handle it.
 - SOAP: `SObject` has a new public field, `relationships`. Struct literals must add it (or use `..Default::default()`). Query results now include parent records and child subqueries there instead of dropping them, so typed structs with `#[serde(deny_unknown_fields)]` see the new keys.
 - DPoP: with the `dpop` feature, `AuthenticationError` has a new `Dpop` variant. A DPoP-bound token is now accepted when the authenticator has a `Dpop` signer; SOAP, Metadata, the Data Cloud token exchange and `force-pubsub` refuse such a token with `UnsupportedTokenType` (new `AccessToken::bearer_secret`) instead of the token manager refusing it for everyone. `full` now pulls in `p256` and `zeroize`.
@@ -22,13 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PubSubError` has a new `ChangeEvent` variant. Exhaustive matches without a wildcard must handle it.
 
 #### `force-sync`
+- Task and journal IDs are `TaskId` and `JournalId`, not `i64`, in `PgStore` methods, `enqueue_repair`, `LeasedTask`, `DeadLetter`, `DriftItem` and `AppendResult`. The database schema and stored durable workflow data do not change.
 - `SourceCursor` has a new `SalesforceReplayRecord` variant. Exhaustive matches without a wildcard must handle it. `CdcWindowReport` counts and the `capture_stream` return value now count records, so a multi-record event counts once per record. A multi-record event is captured instead of quarantined.
 
 ### Added
 
+#### `force`, `force-macros`
+- Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
+- `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data.
+
 #### `force`
 - `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
 - `TestLevel::RunRelevantTests` for Metadata API deploys: runs only the tests that Salesforce finds relevant to the deployed Apex.
+- `SalesforceId` implements `FromStr` and `TryFrom<&str>`. `SalesforceIdError` and `ApiVersionError` are exported from `force::types`.
 - sObject Tree API under the `composite` feature, see [ADR-050](docs/adr/050-sobject-tree-api.md). `client.composite().tree("Account")` inserts up to 200 parent and child records atomically. `SObjectTree` builds records with `attributes.type`/`referenceId` and child relationships; limits (200 records, 5 levels, 5 types, root type, reference-id format and uniqueness) are checked before sending. `TreeResponse` maps reference ids to new `SalesforceId`s, decodes HTTP 400 per-record errors as `has_errors`, and `into_ids()` turns them into `ForceError::Api`.
 - OAuth 2.0 Device Flow (`device_flow` feature, in `full`), see [ADR-049](docs/adr/049-device-flow.md). `DeviceFlow` signs a user in from a headless CLI or device: it requests a user code and verification URL (`response_type=device_code`), shows them through `on_prompt` (stderr by default), and polls with `grant_type=device` at the server interval, adding 5 s on `slow_down` and stopping on `access_denied`, `invalid_grant`/`expired_token` or the 10-minute code lifetime. `start`, `poll` (`DevicePoll::{Token, Pending, SlowDown}`) and `wait_for_token` drive it by hand. A returned refresh token is tried before prompting again; `refresh_token` / `set_refresh_token` persist it. Supports `with_dpop` and an optional consumer secret.
 - SOAP follow-ups, see [ADR-032](docs/adr/032-soap-api-design.md#follow-ups-shipped-december-2026). Query results keep parent records and child subqueries (`SObject::related`, `SObject::children`, `Relationship`); typed queries read them as nested structs and REST-shaped `{ totalSize, done, records }`. `with_relationship` writes a lookup by external ID. New calls: `merge` (`MergeRequest`/`MergeResult`), `convert_lead` (`LeadConvert`/`LeadConvertResult`), `set_password` and `reset_password` (`SecretString`). `last_limit_info()` returns the latest `LimitInfoHeader` (`LimitInfo`), shared by a client's SOAP handlers.
@@ -80,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### `force`
 - Device Flow docs said to use a Connected App. Since 2026-11-30 Salesforce [accepts the flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only from a local External Client App with no other OAuth flow. The guide, rustdoc, troubleshooting page and agent skill now give the requirements.
+- An ID string with `../` in it could send a request to another endpoint: `bulk().delete_job("../../sobjects/Account/001...")` deleted the Account. About 39 Bulk, analytics, Account Engagement, UI favorites, files and consent methods put IDs in the URL unchecked. Their ID types now reject such input.
+- `ClientConfig { api_version: "68.0" }` (no `v`) was accepted and sent every request to a bad URL. The typed version cannot hold it.
+- `files().upload` and `link_to_record` return an error when a success response has no ID, not an empty string.
 
 #### `force-marketingcloud`
 - `TokenManager`: `invalidate()` now wins over an authentication already in flight, so a 401 no longer gets undone by a token being cached a moment later. In the soft-expiry window one caller re-authenticates while the rest keep using the still-valid token, and a failed re-auth falls back to that token instead of returning the error. The per-MID lock map no longer grows forever ([#1512](https://github.com/madmax983/force-rs/issues/1512)).

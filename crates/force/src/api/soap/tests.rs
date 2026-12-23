@@ -72,7 +72,7 @@ async fn test_soap_rejects_latest_alias_without_request() {
     let client = crate::client::builder()
         .authenticate(MockAuthenticator::new("test_token", &server.uri()))
         .config(crate::config::ClientConfig {
-            api_version: crate::types::ApiVersion::LATEST_ALIAS.to_string(),
+            api_version: crate::types::ApiVersionSetting::Latest,
             ..Default::default()
         })
         .build()

@@ -1,5 +1,6 @@
 //! Journal write helpers for the `PostgreSQL` sync store.
 
+use crate::identity::JournalId;
 use jiff::Timestamp;
 
 use super::time::PgTimestamp;
@@ -19,7 +20,7 @@ pub enum AppendResult {
     /// The row was inserted and the returned ID is the new journal row.
     Inserted {
         /// The inserted journal row ID.
-        journal_id: i64,
+        journal_id: JournalId,
     },
     /// A row with the same `(source, source_cursor)` already exists.
     Duplicate,
@@ -59,7 +60,10 @@ fn journal_values(envelope: &ChangeEnvelope) -> Result<JournalValues<'_>, ForceS
     })
 }
 
-async fn insert_journal<C>(client: &C, values: &JournalValues<'_>) -> Result<i64, ForceSyncError>
+async fn insert_journal<C>(
+    client: &C,
+    values: &JournalValues<'_>,
+) -> Result<JournalId, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
@@ -112,7 +116,7 @@ where
 async fn insert_journal_if_new<C>(
     client: &C,
     values: &JournalValues<'_>,
-) -> Result<Option<i64>, ForceSyncError>
+) -> Result<Option<JournalId>, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
@@ -169,7 +173,10 @@ impl PgStore {
     /// # Errors
     ///
     /// Returns an error if the cursor is missing or the database write fails.
-    pub async fn append_journal(&self, envelope: &ChangeEnvelope) -> Result<i64, ForceSyncError> {
+    pub async fn append_journal(
+        &self,
+        envelope: &ChangeEnvelope,
+    ) -> Result<JournalId, ForceSyncError> {
         let values = journal_values(envelope)?;
         let client = self.pool().get().await?;
         insert_journal(&**client, &values).await
@@ -205,7 +212,7 @@ impl PgStore {
     pub async fn append_journal_in_tx<C>(
         client: &C,
         envelope: &ChangeEnvelope,
-    ) -> Result<i64, ForceSyncError>
+    ) -> Result<JournalId, ForceSyncError>
     where
         C: GenericClient + Sync + ?Sized,
     {

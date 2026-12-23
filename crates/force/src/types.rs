@@ -12,14 +12,14 @@ pub(crate) mod sobject;
 pub(crate) mod validator;
 
 pub use crate::error::ApiError;
-pub use api_version::{ApiVersion, ApiVersionSupportTier};
+pub use api_version::{ApiVersion, ApiVersionError, ApiVersionSetting, ApiVersionSupportTier};
 pub use common::{CreateResponse, DeleteResponse, UpdateResponse, UpsertResponse};
 pub use describe::{
     ChildRelationship, FieldDescribe, FieldType, FilteredLookupInfo, GlobalDescribe,
     GlobalSObjectDescribe, PicklistValue, RecordTypeInfo, SObjectDescribe,
 };
-pub use query::{QueryIterator, QueryLocator, QueryResult};
-pub use salesforce_id::SalesforceId;
+pub use query::{QueryIterator, QueryResult};
+pub use salesforce_id::{SalesforceId, SalesforceIdError};
 pub use sobject::{Attributes, DynamicSObject};
 
 // Re-exports for backward compatibility (moved to auth)

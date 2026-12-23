@@ -3,7 +3,7 @@
 //! This module provides configuration primitives for the Salesforce client,
 //! including environment management and client settings.
 
-use crate::types::ApiVersion;
+use crate::types::ApiVersionSetting;
 use std::time::Duration;
 
 /// Salesforce environment endpoints.
@@ -32,8 +32,8 @@ impl Environment {
 /// Configuration for the Force API client.
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
-    /// API version to use (e.g., "v68.0")
-    pub api_version: String,
+    /// API version to use. Defaults to [`ApiVersion::DEFAULT`](crate::types::ApiVersion::DEFAULT).
+    pub api_version: ApiVersionSetting,
     /// Salesforce environment
     pub environment: Environment,
     /// Request timeout
@@ -45,7 +45,7 @@ pub struct ClientConfig {
 impl Default for ClientConfig {
     fn default() -> Self {
         Self {
-            api_version: ApiVersion::DEFAULT.to_string(),
+            api_version: ApiVersionSetting::default(),
             environment: Environment::Production,
             timeout: Duration::from_secs(30),
             max_retries: 3,
@@ -56,6 +56,7 @@ impl Default for ClientConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::ApiVersion;
 
     mod environment {
         use super::*;
@@ -85,7 +86,7 @@ mod tests {
         #[test]
         fn test_default_config() {
             let config = ClientConfig::default();
-            assert_eq!(config.api_version, "v68.0");
+            assert_eq!(config.api_version, ApiVersion::V68.into());
             assert_eq!(config.environment, Environment::Production);
             assert_eq!(config.timeout, Duration::from_secs(30));
             assert_eq!(config.max_retries, 3);
@@ -98,10 +99,10 @@ mod tests {
         #[test]
         fn test_custom_api_version() {
             let config = ClientConfig {
-                api_version: "v61.0".into(),
+                api_version: ApiVersion::V61.into(),
                 ..Default::default()
             };
-            assert_eq!(config.api_version, "v61.0");
+            assert_eq!(config.api_version, ApiVersion::V61.into());
         }
 
         #[test]
@@ -134,13 +135,13 @@ mod tests {
         #[test]
         fn test_all_custom() {
             let config = ClientConfig {
-                api_version: "v59.0".into(),
+                api_version: ApiVersion::V59.into(),
                 environment: Environment::Custom("https://my.salesforce.com".to_string()),
                 timeout: Duration::from_secs(45),
                 max_retries: 2,
             };
 
-            assert_eq!(config.api_version, "v59.0");
+            assert_eq!(config.api_version, ApiVersion::V59.into());
             assert_eq!(
                 config.environment,
                 Environment::Custom("https://my.salesforce.com".to_string())

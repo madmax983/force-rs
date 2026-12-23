@@ -88,7 +88,7 @@ impl ApiVersion {
 
     /// Version alias that resolves to the newest org version (v68.0+).
     ///
-    /// Use as `ClientConfig.api_version` for scripts. Pin a number in production.
+    /// [`ApiVersionSetting::Latest`] is the typed form.
     pub const LATEST_ALIAS: &'static str = "latest";
 
     /// API version 69.0 (Spring '27). Not the default until production orgs have it.
@@ -161,12 +161,11 @@ impl ApiVersion {
         value == Self::LATEST_ALIAS
     }
 
-    /// Returns the major number of a configured version string.
-    ///
-    /// Returns `None` for the `latest` alias and for invalid strings.
-    #[must_use]
-    pub(crate) fn config_major(value: &str) -> Option<u16> {
-        value.parse::<Self>().ok().map(|v| v.major)
+    /// The version without the `v` prefix, such as `68.0`, as SOAP and the
+    /// Metadata API write it.
+    #[cfg(any(feature = "soap", feature = "metadata"))]
+    pub(crate) fn number(self) -> String {
+        format!("{}.0", self.major)
     }
 
     /// Returns true if this version is supported by the crate.
@@ -234,6 +233,74 @@ impl FromStr for ApiVersion {
         }
 
         Ok(Self::new(major))
+    }
+}
+
+/// The API version a client sends requests to.
+///
+/// Pin a version in production. `Latest` is for scripts: the REST API resolves
+/// it to the newest version the org has, and SOAP and Metadata reject it.
+///
+/// # Examples
+///
+/// ```
+/// use force::types::{ApiVersion, ApiVersionSetting};
+///
+/// let pinned: ApiVersionSetting = ApiVersion::V66.into();
+/// assert_eq!(pinned, "v66.0".parse().unwrap());
+/// assert_eq!(ApiVersionSetting::Latest, "latest".parse().unwrap());
+/// assert!("66.0".parse::<ApiVersionSetting>().is_err());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ApiVersionSetting {
+    /// Always use this version.
+    Pinned(ApiVersion),
+    /// Use the `latest` alias (v68.0+ orgs).
+    Latest,
+}
+
+impl ApiVersionSetting {
+    /// The pinned version, or `None` for `Latest`.
+    #[must_use]
+    pub const fn pinned(self) -> Option<ApiVersion> {
+        match self {
+            Self::Pinned(version) => Some(version),
+            Self::Latest => None,
+        }
+    }
+}
+
+impl Default for ApiVersionSetting {
+    fn default() -> Self {
+        Self::Pinned(ApiVersion::DEFAULT)
+    }
+}
+
+impl From<ApiVersion> for ApiVersionSetting {
+    fn from(version: ApiVersion) -> Self {
+        Self::Pinned(version)
+    }
+}
+
+impl fmt::Display for ApiVersionSetting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pinned(version) => version.fmt(f),
+            Self::Latest => f.write_str(ApiVersion::LATEST_ALIAS),
+        }
+    }
+}
+
+impl FromStr for ApiVersionSetting {
+    type Err = ApiVersionError;
+
+    /// Parses `vX.0` or `latest`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if ApiVersion::is_latest_alias(s) {
+            Ok(Self::Latest)
+        } else {
+            s.parse().map(Self::Pinned)
+        }
     }
 }
 
@@ -423,10 +490,35 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_config_major() {
-        assert_eq!(ApiVersion::config_major("v68.0"), Some(68));
-        assert_eq!(ApiVersion::config_major("latest"), None);
-        assert_eq!(ApiVersion::config_major("garbage"), None);
+    fn test_setting_parse_and_display_round_trip() {
+        for (text, expected) in [
+            ("v66.0", ApiVersionSetting::Pinned(ApiVersion::V66)),
+            ("latest", ApiVersionSetting::Latest),
+        ] {
+            let parsed: ApiVersionSetting = text.parse().must();
+            assert_eq!(parsed, expected);
+            assert_eq!(parsed.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn test_setting_rejects_versions_that_would_build_a_bad_url() {
+        for text in ["68.0", "v68", "68", "", "Latest", "v68.0/../x", "/v68.0"] {
+            assert!(text.parse::<ApiVersionSetting>().is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn test_setting_pinned_and_default() {
+        assert_eq!(
+            ApiVersionSetting::default().pinned(),
+            Some(ApiVersion::DEFAULT)
+        );
+        assert_eq!(ApiVersionSetting::Latest.pinned(), None);
+        assert_eq!(
+            ApiVersionSetting::from(ApiVersion::V61),
+            ApiVersionSetting::Pinned(ApiVersion::V61)
+        );
     }
 
     #[test]

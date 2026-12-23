@@ -44,6 +44,7 @@
 use force::auth::{AccessToken, Authenticator, TokenResponse};
 use force::client::builder;
 use force::error::Result as ForceResult;
+use force::types::SalesforceId;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -212,10 +213,12 @@ async fn main() {
         .expect("failed to build profiling client");
 
     let analytics = client.analytics();
+    let report = SalesforceId::new(report_id).expect("valid report ID");
+    let instance = SalesforceId::new(instance_id).expect("valid instance ID");
     let mut total_rows = 0usize;
     for _ in 0..ITER_COUNT {
         let results = analytics
-            .get_report_instance(report_id, instance_id)
+            .get_report_instance(&report, &instance)
             .await
             .expect("get_report_instance failed");
         total_rows += results.fact_map["T!T"].rows.len();

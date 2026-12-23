@@ -14,7 +14,7 @@ force = { version = "...", features = ["files"] }
 
 `upload`, `download`, `link_to_record`. Bodies are held in memory, not streamed, and
 capped at 100 MiB (`ContentVersion`) / 10 MiB (`ContentDocumentLink` response).
-Feature-gate rationale: [ADR-004](../../adr/004-feature-gates.md).
+IDs are `SalesforceId`. Feature-gate rationale: [ADR-004](../../adr/004-feature-gates.md).
 
 ```rust
 // Upload a new ContentVersion

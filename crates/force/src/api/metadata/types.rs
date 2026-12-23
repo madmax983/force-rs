@@ -1,5 +1,6 @@
 //! Metadata API request and result types.
 
+use crate::types::ApiVersion;
 use std::fmt;
 
 /// ID of an asynchronous Metadata API job (deploy or retrieve).
@@ -161,9 +162,9 @@ impl PackageTypeMembers {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RetrieveRequest {
-    /// API version of the retrieved files, like `68.0`. Defaults to the
+    /// API version of the retrieved files. Defaults to the
     /// client's API version.
-    pub api_version: Option<String>,
+    pub api_version: Option<ApiVersion>,
     /// Names of packages to retrieve.
     pub package_names: Vec<String>,
     /// Put `package.xml` at the zip root (one package) instead of per-package folders.

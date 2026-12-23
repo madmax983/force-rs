@@ -58,7 +58,7 @@ pub use emails::Email;
 pub use forms::Form;
 pub use lists::{List, ListMembership};
 pub use prospects::Prospect;
-pub use types::QueryResponse;
+pub use types::{AccountEngagementId, QueryResponse};
 
 use crate::config::Environment;
 use crate::error::{HttpError, Result};
@@ -227,7 +227,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     async fn read_object<T: DeserializeOwned>(
         &self,
         object: &str,
-        id: &str,
+        id: AccountEngagementId,
         fields: &str,
     ) -> Result<T> {
         let path = format!("{object}/{id}");
@@ -253,7 +253,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     async fn update_object<T: DeserializeOwned, B: Serialize + Sync>(
         &self,
         object: &str,
-        id: &str,
+        id: AccountEngagementId,
         body: &B,
     ) -> Result<T> {
         let path = format!("{object}/{id}");
@@ -262,7 +262,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     }
 
     /// Delete an object by id.
-    async fn delete_object(&self, object: &str, id: &str) -> Result<()> {
+    async fn delete_object(&self, object: &str, id: AccountEngagementId) -> Result<()> {
         let path = format!("{object}/{id}");
         self.delete_empty(&path, "Account Engagement delete failed")
             .await

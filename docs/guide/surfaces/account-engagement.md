@@ -33,8 +33,10 @@ for prospect in page.values {
     println!("{:?}", prospect.email);
 }
 
-let one = ae.get_prospect("42", "id,email,score").await?;
+let one = ae.get_prospect(42.into(), "id,email,score").await?;
 ```
+
+IDs are integers, typed as `AccountEngagementId`.
 
 `query_*` methods return `QueryResponse<T>` — a `{ values, next_page_token, next_page_url }`
 pagination envelope. On the follow-up page, pass only `fields` + `nextPageToken`; both cursor

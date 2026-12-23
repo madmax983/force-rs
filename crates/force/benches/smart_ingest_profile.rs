@@ -124,7 +124,7 @@ async fn mount_job_lifecycle(mock_server: &MockServer) {
     Mock::given(method("POST"))
         .and(path("/services/data/v68.0/jobs/ingest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "PROFILE_JOB",
+            "id": "750000000000001AAA",
             "state": "Open",
             "operation": "insert",
             "object": "Account",
@@ -135,15 +135,17 @@ async fn mount_job_lifecycle(mock_server: &MockServer) {
         .await;
 
     Mock::given(method("PUT"))
-        .and(path("/services/data/v68.0/jobs/ingest/PROFILE_JOB/batches"))
+        .and(path(
+            "/services/data/v68.0/jobs/ingest/750000000000001AAA/batches",
+        ))
         .respond_with(ResponseTemplate::new(201))
         .mount(mock_server)
         .await;
 
     Mock::given(method("PATCH"))
-        .and(path("/services/data/v68.0/jobs/ingest/PROFILE_JOB"))
+        .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "PROFILE_JOB",
+            "id": "750000000000001AAA",
             "state": "UploadComplete",
             "operation": "insert",
             "object": "Account",
@@ -154,9 +156,9 @@ async fn mount_job_lifecycle(mock_server: &MockServer) {
         .await;
 
     Mock::given(method("GET"))
-        .and(path("/services/data/v68.0/jobs/ingest/PROFILE_JOB"))
+        .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "PROFILE_JOB",
+            "id": "750000000000001AAA",
             "state": "JobComplete",
             "operation": "insert",
             "object": "Account",

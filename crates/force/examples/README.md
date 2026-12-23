@@ -116,6 +116,12 @@ cargo run --example soql_query
 - Work with complex SOQL queries
 - Handle aggregations and grouping
 
+**With macros (`typed_query.rs`):** `#[derive(SObject)]` writes the field list and `soql!`
+binds the values.
+```bash
+cargo run --example typed_query --features macros
+```
+
 ---
 
 ### 5. Dynamic Queries (`dynamic_query.rs`)
@@ -374,6 +380,7 @@ Examples that modify data:
 Read-only examples:
 - `org_limits.rs` - Only reads limits
 - `soql_query.rs` - Only queries data
+- `typed_query.rs` - Only queries data
 - `dynamic_query.rs` - Only queries data
 - `search.rs` - Only searches data
 - `describe.rs` - Only reads metadata

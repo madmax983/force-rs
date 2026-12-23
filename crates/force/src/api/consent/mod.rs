@@ -39,7 +39,7 @@ pub(crate) mod types;
 // Re-export primary types at module level.
 pub use types::{
     ConsentRecord, ConsentResponse, ConsentResult, ConsentValue, PortabilityRequest,
-    PortabilityResponse, PortabilityStatus,
+    PortabilityRequestId, PortabilityResponse, PortabilityStatus,
 };
 
 use crate::error::Result;

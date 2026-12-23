@@ -123,9 +123,10 @@ for (id, record) in &result {
 ## Analytics (`analytics`)
 
 ```rust
-let results = client.analytics().run_report("00O3000000B5Yn2", true).await?;
+let report = force::types::SalesforceId::new("00O3000000B5Yn2")?;
+let results = client.analytics().run_report(&report, true).await?;
 let total = &results.fact_map["T!T"].aggregates[0].label;
-let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).await?;
+let instance = client.analytics().run_report_async(&report, true).await?;
 ```
 
 ## Account Engagement (`account_engagement`)
@@ -133,7 +134,7 @@ let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).awai
 ```rust
 let ae = client.account_engagement("0Uv000000000001AAA"); // business unit id
 let page = ae.query_prospects("id,email", &[("limit", "50")]).await?; // fields required
-let one = ae.get_prospect("42", "id,email,score").await?; // integer ids
+let one = ae.get_prospect(42.into(), "id,email,score").await?; // integer ids
 ```
 
 ## SOAP (`soap`)
@@ -226,6 +227,29 @@ use force::api::RestOperation;
 let describe = client.rest().describe("Account").await?;
 let rust_src = force::schema::generate_rust_struct(&describe);
 ```
+
+## Macros (`macros`)
+
+```rust
+use force::api::RestOperation;
+use force::{SObject, soql};
+
+#[derive(serde::Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    id: String,
+    #[serde(rename = "Tier__c")]
+    tier: Option<String>,
+}
+
+let min = 50_000;
+let query = Account::select()
+    .where_soql(soql!("AnnualRevenue > {min} OR Name = {user_input}")?)
+    .build();
+let page = client.rest().query::<Account>(&query).await?;
+```
+
+`force::schema::generate_sobject_struct(&describe)` writes such a struct from an org.
 
 ## Data utility (`data_utility`)
 

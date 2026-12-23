@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use force_sync::{
-    AppendResult, ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem, SyncKey,
+    AppendResult, ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem, SyncKey, TaskId,
 };
 
 fn test_envelope(cursor: i64) -> ChangeEnvelope {
@@ -74,7 +74,7 @@ async fn duplicate_source_cursor_is_deduped() -> Result<(), force_sync::ForceSyn
 
     match store.append_journal_if_new(&envelope).await? {
         AppendResult::Inserted { journal_id } => {
-            assert!(journal_id > 0);
+            assert!(journal_id.get() > 0);
         }
         AppendResult::Duplicate => panic!("first insert should succeed"),
     }
@@ -538,8 +538,8 @@ async fn failed_task_cannot_be_re_leased() -> Result<(), force_sync::ForceSyncEr
 /// Seeds three apply tasks and returns their IDs.
 async fn seed_three_tasks(
     store: &force_sync::PgStore,
-) -> Result<[i64; 3], force_sync::ForceSyncError> {
-    let mut ids = [0; 3];
+) -> Result<[TaskId; 3], force_sync::ForceSyncError> {
+    let mut ids = [TaskId::new(0); 3];
     for (slot, cursor) in ids.iter_mut().zip(1..) {
         let journal_id = store.append_journal(&test_envelope(cursor)).await?;
         *slot = store.enqueue_apply_task(journal_id, 0).await?;
@@ -549,7 +549,7 @@ async fn seed_three_tasks(
 
 async fn set_lease(
     pool: &deadpool_postgres::Pool,
-    task_id: i64,
+    task_id: TaskId,
     owner: &str,
     expired: bool,
 ) -> Result<(), force_sync::ForceSyncError> {
@@ -586,7 +586,7 @@ async fn reclaiming_lease_takes_ready_and_own_expired_tasks_only()
     let leased = store
         .lease_ready_or_expired_tasks("durable", 10, Duration::from_secs(60))
         .await?;
-    let mut leased_ids: Vec<i64> = leased.iter().map(|task| task.task_id).collect();
+    let mut leased_ids: Vec<TaskId> = leased.iter().map(|task| task.task_id).collect();
     leased_ids.sort_unstable();
 
     assert_eq!(leased_ids, vec![own_expired, ready]);

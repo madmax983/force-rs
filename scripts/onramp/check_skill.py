@@ -61,8 +61,8 @@ let password = String::from("pw");
 let security_token = String::from("tok");
 let user_input = "Acme";
 let file_bytes: Vec<u8> = vec![];
-let content_document_id = "069000000000001AAA";
-let account_id = "001000000000001AAA";
+let content_document_id = force::types::SalesforceId::new("069000000000001AAA")?;
+let account_id = force::types::SalesforceId::new("001000000000001AAA")?;
 let records: Vec<force::api::soap::SObject> = vec![];
 let auth = force::auth::ClientCredentials::new_production("id", "secret");
 """

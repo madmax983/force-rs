@@ -88,7 +88,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -99,9 +99,9 @@ mod tests {
             .await;
 
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -112,9 +112,9 @@ mod tests {
             .await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "JobComplete",
                 "operation": "insert",
                 "object": "Account",

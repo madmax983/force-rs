@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ const OBJECT: &str = "objects/emails";
 pub struct Email {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Email name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -28,13 +28,13 @@ pub struct Email {
     pub subject: Option<String>,
     /// Recipient prospect id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub prospect_id: Option<i64>,
+    pub prospect_id: Option<AccountEngagementId>,
     /// Associated campaign id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub campaign_id: Option<i64>,
+    pub campaign_id: Option<AccountEngagementId>,
     /// Source email template id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub email_template_id: Option<i64>,
+    pub email_template_id: Option<AccountEngagementId>,
     /// Timestamp the email was sent (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<String>,
@@ -68,7 +68,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_email(&self, id: &str, fields: &str) -> Result<Email> {
+    pub async fn get_email(&self, id: AccountEngagementId, fields: &str) -> Result<Email> {
         self.read_object(OBJECT, id, fields).await
     }
 
@@ -85,8 +85,8 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # use force::api::account_engagement::{Email, Prospect};
     /// # let ae = client.account_engagement("0Uv000000000001AAA");
     /// let email = Email {
-    ///     prospect_id: Some(5),
-    ///     email_template_id: Some(42),
+    ///     prospect_id: Some(5.into()),
+    ///     email_template_id: Some(42.into()),
     ///     ..Default::default()
     /// };
     /// let sent = ae.send_email(&email).await?;
@@ -153,11 +153,11 @@ mod tests {
 
         let handler = handler_for(&server).await;
         let input = Email {
-            prospect_id: Some(5),
-            email_template_id: Some(42),
+            prospect_id: Some(5.into()),
+            email_template_id: Some(42.into()),
             ..Default::default()
         };
         let sent = handler.send_email(&input).await.must();
-        assert_eq!(sent.id, Some(21));
+        assert_eq!(sent.id, Some(21.into()));
     }
 }
