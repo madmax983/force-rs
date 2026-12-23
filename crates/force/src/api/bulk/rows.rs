@@ -15,12 +15,16 @@ use std::marker::PhantomData;
 use csv::StringRecord;
 use serde::Deserialize;
 use serde::de::value::{BorrowedStrDeserializer, StrDeserializer};
-use serde::de::{self, DeserializeSeed, Deserializer, IntoDeserializer, MapAccess, Visitor};
+use serde::de::{
+    self, DeserializeSeed, Deserializer, IntoDeserializer, MapAccess, Unexpected, Visitor,
+};
 
 /// An iterator over the records of a CSV file with a header row.
 pub struct CsvRows<R, T> {
     reader: csv::Reader<R>,
-    headers: Option<StringRecord>,
+    /// The first `next` reports a header row that did not read, and then stops.
+    /// Without its header, a row would be read by position.
+    headers: Result<StringRecord, Option<csv::Error>>,
     has_parents: bool,
     row: StringRecord,
     _record: PhantomData<fn() -> T>,
@@ -29,8 +33,7 @@ pub struct CsvRows<R, T> {
 impl<R: Read, T> CsvRows<R, T> {
     pub fn new(reader: R) -> Self {
         let mut reader = csv::Reader::from_reader(reader);
-        // A read error here comes back from the first `next`.
-        let headers = reader.headers().ok().cloned();
+        let headers = reader.headers().cloned().map_err(Some);
         let has_parents = headers.iter().flatten().any(|name| name.contains('.'));
         Self {
             reader,
@@ -46,18 +49,21 @@ impl<R: Read, T: for<'de> Deserialize<'de>> Iterator for CsvRows<R, T> {
     type Item = Result<T, csv::Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        let headers = match &mut self.headers {
+            Ok(headers) => &*headers,
+            Err(error) => return error.take().map(Err),
+        };
         match self.reader.read_record(&mut self.row) {
             Ok(true) => {}
             Ok(false) => return None,
             Err(error) => return Some(Err(error)),
         }
         if self.has_parents
-            && let Some(headers) = &self.headers
             && let Some(result) = read_nested(headers, &self.row)
         {
             return Some(result);
         }
-        Some(self.row.deserialize(self.headers.as_ref()))
+        Some(self.row.deserialize(Some(headers)))
     }
 }
 
@@ -67,34 +73,152 @@ fn read_nested<T: for<'de> Deserialize<'de>>(
     headers: &StringRecord,
     row: &StringRecord,
 ) -> Option<Result<T, csv::Error>> {
-    let not_needed = Cell::new(false);
-    let columns = Columns {
-        path: String::new(),
-        cells: headers.iter().zip(row).collect(),
-    };
-    let result = T::deserialize(Root {
-        columns,
-        not_needed: &not_needed,
-    });
-    if not_needed.get() {
-        return None;
+    let mut guesses = Guesses::default();
+    let mut first_error = None;
+    loop {
+        let not_needed = Cell::new(false);
+        let columns = Columns {
+            path: String::new(),
+            cells: headers.iter().zip(row).collect(),
+            guesses: &guesses,
+        };
+        let result = T::deserialize(Root {
+            columns,
+            not_needed: &not_needed,
+        });
+        if not_needed.get() {
+            return None;
+        }
+        let error = match result {
+            Ok(record) => return Some(Ok(record)),
+            Err(error) => error,
+        };
+        let retry = guesses.correct(error.found.as_ref(), headers, row);
+        let first = first_error.get_or_insert(error);
+        if !retry {
+            let line = row.position().map_or(0, csv::Position::line);
+            let message = format!("CSV deserialize error: line {line}: {first}");
+            let error = std::io::Error::new(std::io::ErrorKind::InvalidData, message);
+            return Some(Err(error.into()));
+        }
     }
-    Some(result.map_err(|error| {
-        let line = row.position().map_or(0, csv::Position::line);
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("CSV deserialize error: line {line}: {error}"),
-        )
-        .into()
-    }))
+}
+
+/// What [`CellValue::deserialize_any`] guessed wrong.
+///
+/// serde buffers the fields of a `#[serde(flatten)]` struct before it knows their
+/// types, so the text `123` must become a number or stay text on a guess. A wrong
+/// guess fails with the value that serde found, but not its column. The row is then
+/// read again with one guess changed, in the order that serde reads the columns.
+/// Each guess changes at most twice, so this ends.
+#[derive(Default)]
+struct Guesses {
+    /// Columns that keep their text. The last one is the newest.
+    text: Vec<String>,
+    /// Columns that failed as text too.
+    settled: Vec<String>,
+    /// Parents that a flattened map does not take, as in `HashMap<String, String>`.
+    hidden: Vec<String>,
+}
+
+impl Guesses {
+    /// Changes one guess that explains `found`. Returns `false` if there is none.
+    fn correct(
+        &mut self,
+        found: Option<&Found>,
+        headers: &StringRecord,
+        row: &StringRecord,
+    ) -> bool {
+        let columns = Columns {
+            path: String::new(),
+            cells: headers.iter().zip(row).collect(),
+            guesses: self,
+        };
+        let parents = columns.parents();
+        let mut cells = Vec::new();
+        columns.in_reading_order(&mut cells);
+
+        match found {
+            None => return false,
+            // The newest guess was wrong: the column wanted the number.
+            Some(Found::Text(found)) => {
+                let is_newest = |column: &String| {
+                    cells
+                        .iter()
+                        .any(|(name, text)| name == column && text == found)
+                };
+                if !self.text.last().is_some_and(is_newest) {
+                    return false;
+                }
+                self.settled.extend(self.text.pop());
+                return true;
+            }
+            Some(found) => {
+                let cell = cells.into_iter().find(|(name, text)| {
+                    *found == Found::guess(text)
+                        && !self.text.contains(name)
+                        && !self.settled.contains(name)
+                });
+                if let Some((name, _)) = cell {
+                    self.text.push(name);
+                    return true;
+                }
+            }
+        }
+        let visible = parents
+            .into_iter()
+            .find(|parent| !self.hidden.iter().any(|hidden| hidden == parent));
+        match (found, visible) {
+            (Some(Found::Parent | Found::Empty), Some(parent)) => {
+                self.hidden.push(parent.to_string());
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A buffered value.
+#[derive(Debug, PartialEq)]
+enum Found {
+    Empty,
+    Bool(bool),
+    Unsigned(u64),
+    Signed(i64),
+    /// The bits, so that `NaN` equals itself.
+    Float(u64),
+    Text(String),
+    Parent,
+}
+
+impl Found {
+    fn guess(text: &str) -> Self {
+        if text.is_empty() {
+            Self::Empty
+        } else if let Ok(value) = text.parse::<bool>() {
+            Self::Bool(value)
+        } else if let Ok(value) = text.parse::<u64>() {
+            Self::Unsigned(value)
+        } else if let Ok(value) = text.parse::<i64>() {
+            Self::Signed(value)
+        } else if let Ok(value) = text.parse::<f64>() {
+            Self::Float(value.to_bits())
+        } else {
+            Self::Text(text.to_string())
+        }
+    }
 }
 
 #[derive(Debug)]
-struct RowError(String);
+struct RowError {
+    message: String,
+    /// The value that had the wrong type.
+    found: Option<Found>,
+}
 
 impl fmt::Display for RowError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -102,19 +226,40 @@ impl std::error::Error for RowError {}
 
 impl de::Error for RowError {
     fn custom<M: fmt::Display>(message: M) -> Self {
-        Self(message.to_string())
+        Self {
+            message: message.to_string(),
+            found: None,
+        }
+    }
+
+    fn invalid_type(unexpected: Unexpected<'_>, expected: &dyn de::Expected) -> Self {
+        let found = match unexpected {
+            Unexpected::Unit | Unexpected::Option => Some(Found::Empty),
+            Unexpected::Bool(value) => Some(Found::Bool(value)),
+            Unexpected::Unsigned(value) => Some(Found::Unsigned(value)),
+            Unexpected::Signed(value) => Some(Found::Signed(value)),
+            Unexpected::Float(value) => Some(Found::Float(value.to_bits())),
+            Unexpected::Str(value) => Some(Found::Text(value.to_string())),
+            Unexpected::Map => Some(Found::Parent),
+            _ => None,
+        };
+        Self {
+            message: format!("invalid type: {unexpected}, expected {expected}"),
+            found,
+        }
     }
 }
 
 /// The columns at or below one relationship path.
-struct Columns<'de> {
+struct Columns<'de, 'a> {
     /// Empty for the row, or a path that ends in a dot (`Owner.`).
     path: String,
     /// Names relative to `path`, with their values.
     cells: Vec<(&'de str, &'de str)>,
+    guesses: &'a Guesses,
 }
 
-impl<'de> Columns<'de> {
+impl<'de> Columns<'de, '_> {
     /// The parent names in these columns, in order.
     fn parents(&self) -> Vec<&'de str> {
         let mut parents = Vec::new();
@@ -139,6 +284,20 @@ impl<'de> Columns<'de> {
                     Some((below, *value))
                 })
                 .collect(),
+            guesses: self.guesses,
+        }
+    }
+
+    /// Lists every column with its full name, as [`visit_tree`](Self::visit_tree)
+    /// visits them.
+    fn in_reading_order(&self, out: &mut Vec<(String, &'de str)>) {
+        for (name, text) in &self.cells {
+            if !name.contains('.') {
+                out.push((format!("{}{name}", self.path), text));
+            }
+        }
+        for parent in self.parents() {
+            self.parent(parent).in_reading_order(out);
         }
     }
 
@@ -181,7 +340,12 @@ impl<'de> Columns<'de> {
             .iter()
             .map(|(name, value)| Entry::Cell(name, value))
             .collect();
-        entries.extend(self.parents().into_iter().map(Entry::Parent));
+        let hidden = |parent: &&str| {
+            let path = format!("{}{parent}", self.path);
+            self.guesses.hidden.contains(&path)
+        };
+        let parents = self.parents().into_iter();
+        entries.extend(parents.filter(|p| !hidden(p)).map(Entry::Parent));
         visitor.visit_map(Entries::new(self, entries, Parents::ForStructs))
     }
 
@@ -201,14 +365,14 @@ impl<'de> Columns<'de> {
 /// A whole row. A record type is a struct or a map; for anything else, and for a
 /// struct that reads no parent, it sets `not_needed` and gives up.
 struct Root<'de, 'a> {
-    columns: Columns<'de>,
+    columns: Columns<'de, 'a>,
     not_needed: &'a Cell<bool>,
 }
 
 impl Root<'_, '_> {
     fn give_up<T>(&self) -> Result<T, RowError> {
         self.not_needed.set(true);
-        Err(RowError(String::new()))
+        Err(de::Error::custom("not needed"))
     }
 }
 
@@ -251,11 +415,11 @@ impl<'de> Deserializer<'de> for Root<'de, '_> {
 }
 
 /// A parent record.
-struct ParentRecord<'de> {
-    columns: Columns<'de>,
+struct ParentRecord<'de, 'a> {
+    columns: Columns<'de, 'a>,
 }
 
-impl<'de> Deserializer<'de> for ParentRecord<'de> {
+impl<'de> Deserializer<'de> for ParentRecord<'de, '_> {
     type Error = RowError;
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
@@ -317,16 +481,16 @@ enum Parents {
     ForStructs,
 }
 
-struct Entries<'de> {
-    columns: Columns<'de>,
+struct Entries<'de, 'a> {
+    columns: Columns<'de, 'a>,
     rest: std::vec::IntoIter<Entry<'de>>,
     current: Option<Entry<'de>>,
     parents: Parents,
     reads_fields: Cell<bool>,
 }
 
-impl<'de> Entries<'de> {
-    fn new(columns: Columns<'de>, entries: Vec<Entry<'de>>, parents: Parents) -> Self {
+impl<'de, 'a> Entries<'de, 'a> {
+    fn new(columns: Columns<'de, 'a>, entries: Vec<Entry<'de>>, parents: Parents) -> Self {
         Self {
             columns,
             rest: entries.into_iter(),
@@ -337,7 +501,7 @@ impl<'de> Entries<'de> {
     }
 }
 
-impl<'de> MapAccess<'de> for Entries<'de> {
+impl<'de> MapAccess<'de> for Entries<'de, '_> {
     type Error = RowError;
 
     fn next_key_seed<K: DeserializeSeed<'de>>(
@@ -364,9 +528,19 @@ impl<'de> MapAccess<'de> for Entries<'de> {
 
     fn next_value_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<S::Value, RowError> {
         match self.current.take() {
-            Some(Entry::Cell(name, value)) => seed.deserialize(CellValue(value)).map_err(|error| {
-                RowError(format!("column `{}{name}`: {error}", self.columns.path))
-            }),
+            Some(Entry::Cell(name, value)) => {
+                let column = format!("{}{name}", self.columns.path);
+                let buffered = self.parents == Parents::Always || self.reads_fields.get();
+                seed.deserialize(CellValue {
+                    text: value,
+                    keep_text: self.columns.guesses.text.contains(&column),
+                    empty_is_null: buffered,
+                })
+                .map_err(|error| RowError {
+                    message: format!("column `{column}`: {error}"),
+                    ..error
+                })
+            }
             Some(Entry::Parent(name)) => seed.deserialize(ParentRecord {
                 columns: self.columns.parent(name),
             }),
@@ -416,13 +590,19 @@ impl<'de> Deserializer<'de> for Key<'de, '_> {
     }
 }
 
-/// One value, read by the same rules as the `csv` crate.
-struct CellValue<'de>(&'de str);
+/// One value. A typed field reads it by the same rules as the `csv` crate.
+struct CellValue<'de> {
+    text: &'de str,
+    keep_text: bool,
+    /// For a type that takes any value, as REST would send it. A plain map gets the
+    /// empty text, as from the `csv` crate.
+    empty_is_null: bool,
+}
 
 macro_rules! parse {
     ($($method:ident $visit:ident)*) => {$(
         fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-            visitor.$visit(self.0.parse().map_err(de::Error::custom)?)
+            visitor.$visit(self.text.parse().map_err(de::Error::custom)?)
         }
     )*};
 }
@@ -449,26 +629,21 @@ impl<'de> Deserializer<'de> for CellValue<'de> {
 
     /// Guesses the type from the text.
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-        let text = self.0;
-        if let Ok(value) = text.parse::<bool>() {
-            visitor.visit_bool(value)
-        } else if let Ok(value) = text.parse::<u64>() {
-            visitor.visit_u64(value)
-        } else if let Ok(value) = text.parse::<i64>() {
-            visitor.visit_i64(value)
-        } else if let Ok(value) = text.parse::<u128>() {
-            visitor.visit_u128(value)
-        } else if let Ok(value) = text.parse::<i128>() {
-            visitor.visit_i128(value)
-        } else if let Ok(value) = text.parse::<f64>() {
-            visitor.visit_f64(value)
-        } else {
-            visitor.visit_borrowed_str(text)
+        if self.keep_text {
+            return visitor.visit_borrowed_str(self.text);
+        }
+        match Found::guess(self.text) {
+            Found::Empty if self.empty_is_null => visitor.visit_unit(),
+            Found::Bool(value) => visitor.visit_bool(value),
+            Found::Unsigned(value) => visitor.visit_u64(value),
+            Found::Signed(value) => visitor.visit_i64(value),
+            Found::Float(bits) => visitor.visit_f64(f64::from_bits(bits)),
+            Found::Empty | Found::Text(_) | Found::Parent => visitor.visit_borrowed_str(self.text),
         }
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-        if self.0.is_empty() {
+        if self.text.is_empty() {
             visitor.visit_none()
         } else {
             visitor.visit_some(self)
@@ -476,15 +651,15 @@ impl<'de> Deserializer<'de> for CellValue<'de> {
     }
 
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-        visitor.visit_borrowed_str(self.0)
+        visitor.visit_borrowed_str(self.text)
     }
 
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-        visitor.visit_borrowed_str(self.0)
+        visitor.visit_borrowed_str(self.text)
     }
 
     fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
-        visitor.visit_borrowed_bytes(self.0.as_bytes())
+        visitor.visit_borrowed_bytes(self.text.as_bytes())
     }
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RowError> {
@@ -517,7 +692,7 @@ impl<'de> Deserializer<'de> for CellValue<'de> {
         variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, RowError> {
-        let text: StrDeserializer<'_, RowError> = self.0.into_deserializer();
+        let text: StrDeserializer<'_, RowError> = self.text.into_deserializer();
         text.deserialize_enum(name, variants, visitor)
     }
 

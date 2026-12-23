@@ -71,8 +71,11 @@ remained:
 - An update sends every field that is not `None`, changed or not.
 - System fields are never written, even in an org with "Set Audit Fields upon Record
   Creation". Use a JSON body for that.
-- In a struct with `#[serde(flatten)]`, a flattened map now gets a nested `Owner` entry
-  next to `Owner.Name`. serde does not tell the reader which one the map wants.
+- serde buffers the fields of a `#[serde(flatten)]` struct before it knows their types. The
+  reader guesses, for example that `0041` is a number, and reads the row again with a
+  corrected guess when serde refuses one. Such rows are slower to read.
+- A flattened map that takes any value, such as `HashMap<String, Value>`, now gets a nested
+  `Owner` entry next to `Owner.Name`. A map of strings keeps only the columns.
 - Bulk ingest still takes plain serde structs. An empty CSV value does not blank a
   field there.
 - Bulk API 2.0 does not run child subqueries. Salesforce refuses the job.

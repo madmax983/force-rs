@@ -95,7 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
-- Bulk query results and `deserialize_from_csv` read a dotted column (`Owner.Name`) into a nested struct field. An `Option` parent used to read back as `None` with no error. Flat fields renamed to `Owner.Name` still work. A map field with `#[serde(flatten)]` now also gets a nested `Owner` entry.
+- Bulk query results and `deserialize_from_csv` read a dotted column (`Owner.Name`) into a nested struct field. An `Option` parent used to read back as `None` with no error. Flat fields renamed to `Owner.Name` still work. A flattened `HashMap<String, Value>` now also gets a nested `Owner` entry.
+- Reading Bulk CSV with a header row that is not valid UTF-8 is an error. The rows used to be read by position.
 - Device Flow docs said to use a Connected App. Since 2026-11-30 Salesforce [accepts the flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only from a local External Client App with no other OAuth flow. The guide, rustdoc, troubleshooting page and agent skill now give the requirements.
 - An ID string with `../` in it could send a request to another endpoint: `bulk().delete_job("../../sobjects/Account/001...")` deleted the Account. About 39 Bulk, analytics, Account Engagement, UI favorites, files and consent methods put IDs in the URL unchecked. Their ID types now reject such input.
 - `ClientConfig { api_version: "68.0" }` (no `v`) was accepted and sent every request to a bad URL. The typed version cannot hold it.

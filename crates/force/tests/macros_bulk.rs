@@ -225,3 +225,109 @@ fn flattened_structs_keep_their_parents() -> anyhow::Result<()> {
     assert!(rows[1].inner.owner.is_none() && rows[1].parent.is_none());
     Ok(())
 }
+
+#[derive(Debug, PartialEq, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Flattened {
+    id: String,
+    #[serde(flatten)]
+    details: Details,
+}
+
+#[derive(Debug, PartialEq, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Details {
+    city: String,
+    floor: Option<u32>,
+    #[force(parent)]
+    owner: Option<User>,
+}
+
+/// serde buffers flattened fields before it knows their types. Text that looks like
+/// a number, a bool or nothing must still reach a `String`.
+#[test]
+fn flattened_text_is_not_turned_into_numbers() -> anyhow::Result<()> {
+    for text in [
+        "41",
+        "0041",
+        "-7",
+        "1.50",
+        "true",
+        "inf",
+        "NaN",
+        "18446744073709551616",
+        "Jo",
+    ] {
+        let csv = format!(
+            "Id,City,Floor,Owner.Name,Owner.Age,Owner.Manager.Email\n\
+             {text},{text},41,{text},41,{text}\n{text},{text},,{text},,\n"
+        );
+        let rows: Vec<Flattened> = deserialize_from_csv(csv.as_bytes())?;
+        let row = |number, manager| Flattened {
+            id: text.into(),
+            details: Details {
+                city: text.into(),
+                floor: number,
+                owner: Some(User {
+                    name: text.into(),
+                    age: number,
+                    manager,
+                }),
+            },
+        };
+        let manager = Manager { email: text.into() };
+        assert_eq!(
+            rows,
+            [row(Some(41), Some(manager)), row(None, None)],
+            "{text}"
+        );
+    }
+    // Empty text in a required field.
+    let rows: Vec<Flattened> = deserialize_from_csv(&b"Id,City,Owner.Name\n1,,\n"[..])?;
+    assert_eq!(
+        (rows[0].details.city.as_str(), &rows[0].details.owner),
+        ("", &None)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_bad_flattened_value_is_still_an_error() {
+    let csv = "Id,City,Floor,Owner.Name,Owner.Age\n1,Oslo,2,Jo,old\n";
+    let error = match deserialize_from_csv::<Flattened, _>(csv.as_bytes()) {
+        Ok(rows) => panic!("expected an error, got {rows:?}"),
+        Err(error) => error.to_string(),
+    };
+    assert!(
+        error.contains("line 2") && error.contains("\"old\""),
+        "{error}"
+    );
+}
+
+/// A flattened map of text has no place for a nested parent, so it gets the columns.
+#[test]
+fn a_flattened_map_of_text_keeps_dotted_columns() -> anyhow::Result<()> {
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(rename = "Id")]
+        id: String,
+        #[serde(flatten)]
+        rest: HashMap<String, String>,
+    }
+    let csv = "Id,Zip,Owner.Name,Parent.Name\n1,0041,Jo,\n";
+    let rows: Vec<Row> = deserialize_from_csv(csv.as_bytes())?;
+    let mut rest: Vec<_> = rows[0].rest.iter().collect();
+    rest.sort();
+    let text: Vec<_> = rest.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    assert_eq!(text, ["Owner.Name=Jo", "Parent.Name=", "Zip=0041"]);
+    assert_eq!(rows[0].id, "1");
+    Ok(())
+}
+
+/// The rows after a header that does not read must not be read by position.
+#[test]
+fn a_bad_header_is_an_error() {
+    let csv = b"Id,Na\xFFme\n001,Acme\n";
+    let result = deserialize_from_csv::<(String, String), _>(&csv[..]);
+    assert!(result.is_err(), "{result:?}");
+}
