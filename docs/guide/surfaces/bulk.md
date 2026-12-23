@@ -30,6 +30,10 @@ client.bulk().update("Account", &records).await?;
 client.bulk().delete("Account", &["001...".to_string()]).await?; // delete by IDs
 ```
 
+A failed job is a `StatusError` with Salesforce's own message, such as
+`Job failed: InvalidBatch : ...`. Rows that fail inside a job that completes are not an
+error: check `number_records_failed`.
+
 ### Winter '27 (v68.0) operations
 
 `JobOperation::Refresh` replaces all data in a marketing object data set.

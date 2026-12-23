@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the `metadata` feature on, `ForceError` has a new `Metadata` variant. Exhaustive matches on `ForceError` without a wildcard must handle it.
 - SOAP: `SObject` has a new public field, `relationships`. Struct literals must add it (or use `..Default::default()`). Query results now include parent records and child subqueries there instead of dropping them, so typed structs with `#[serde(deny_unknown_fields)]` see the new keys.
 - DPoP: with the `dpop` feature, `AuthenticationError` has a new `Dpop` variant. A DPoP-bound token is now accepted when the authenticator has a `Dpop` signer; SOAP, Metadata, the Data Cloud token exchange and `force-pubsub` refuse such a token with `UnsupportedTokenType` (new `AccessToken::bearer_secret`) instead of the token manager refusing it for everyone. `full` now pulls in `p256` and `zeroize`.
+- `BulkQueryJobInfo` has a new public field, `error_message`. Struct literals must add it.
 - `HttpError` has a new variant. Code that matches every `HttpError` variant without a wildcard must handle `ApiVersionRetired`, and code that checked `StatusError { status_code: 410, .. }` should match `ApiVersionRetired { .. }` or call `ForceError::is_api_version_retired()`.
 
 #### `force-lake`
@@ -95,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- Bulk: a failed job reports Salesforce's own message (`Job failed: InvalidBatch : ...`) from `insert`, `update`, `delete`, `IngestJob::poll` and `poll_until_complete`, and from Bulk queries when Salesforce sends one. Only `SmartIngest` did before; the others said "failed during processing", which is now used only when there is no message.
 - Bulk query results and `deserialize_from_csv` read a dotted column (`Owner.Name`) into a nested struct field. An `Option` parent used to read back as `None` with no error. Flat fields renamed to `Owner.Name` still work. A flattened `HashMap<String, Value>` now also gets a nested `Owner` entry.
 - Reading Bulk CSV with a header row that is not valid UTF-8 is an error. The rows used to be read by position.
 - Device Flow docs said to use a Connected App. Since 2026-11-30 Salesforce [accepts the flow](https://help.salesforce.com/s/articleView?id=005461280&type=1) only from a local External Client App with no other OAuth flow. The guide, rustdoc, troubleshooting page and agent skill now give the requirements.
