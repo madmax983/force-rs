@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### `force`, `force-macros`
+- Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
+- `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data.
+
 #### `force`
 - `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
 - `api_catalog`: REST APIs in API Catalog (`/api-catalog/rest-apis`, v69.0+). List, inspect and delete REST APIs and versions, list operations, and manage MuleSoft connections, with typed `RestApiId`, `RestApiVersionId` and `RestApiConnectionId`. Set `api_version` to v69.0 or `latest`; the default does not have these endpoints.

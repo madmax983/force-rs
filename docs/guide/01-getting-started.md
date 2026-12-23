@@ -31,6 +31,7 @@ Every gate in `crates/force/Cargo.toml`. "Pulls in" lists the dependency edges f
 | `composite` | `rest` | Composite API (batch, tree, sub-requests). |
 | `composite_graph` | `composite` | Composite Graph API (dependency-ordered graphs). |
 | `schema` | `rest` | Schema tooling: Iceberg schema generation, struct/data-dictionary generators. |
+| `macros` | `dep:force-macros` | `#[derive(SObject)]` and `soql!` (see [Macros](surfaces/macros.md)). |
 | `data_utility` | `composite` | Data utilities layered on Composite (mass SOQL ops). |
 | `jwt` | `dep:jsonwebtoken` | JWT Bearer auth flow (server-to-server). |
 | `username_password` | — | Username-password auth flow (deprecated by Salesforce; gated as a speed bump). |
@@ -69,11 +70,11 @@ full = ["rest", "files", "bulk", "composite", "tooling", "jwt", "auth_code",
         "saml_bearer", "device_flow", "ui", "graphql", "data_cloud", "apex_rest", "consent", "models",
         "agent_api", "account_engagement", "analytics", "soap",
         "api_catalog", "dpop", "prompt_templates", "agent_testing",
-        "invocable_actions", "streaming"]
+        "invocable_actions", "streaming", "macros"]
 all  = ["full", "schema", "data_utility", "composite_graph", "cpq", "metadata"]
 ```
 
-- `full`: the standard surfaces plus the `jwt`, `auth_code`, `saml_bearer` and `device_flow` flows and `dpop`. It omits
+- `full`: the standard surfaces plus the `jwt`, `auth_code`, `saml_bearer` and `device_flow` flows, `dpop` and `macros`. It omits
   `schema`, `data_utility`, `composite_graph`, `cpq` and `metadata`.
 - `all`: `full` plus those five.
 

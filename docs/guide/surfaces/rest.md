@@ -32,7 +32,7 @@ while let Some(next) = page.next_records_url.clone() {
 `query_stream::<T>(soql)` returns a `Stream` that fetches pages as you read.
 
 > SOQL strings are raw. Never `format!` untrusted input into a query; use bind
-> values / `SoqlQueryBuilder` and `escape_soql`.
+> values / `SoqlQueryBuilder` and `escape_soql`, or [`soql!`](macros.md).
 
 ## CRUD & upsert
 
