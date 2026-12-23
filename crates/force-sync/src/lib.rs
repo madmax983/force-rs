@@ -41,7 +41,7 @@ pub use capture::{
 };
 pub use config::{ConflictPolicy, LaneThresholds, ObjectSync, Owner, ParentReference};
 pub use error::ForceSyncError;
-pub use identity::SyncKey;
+pub use identity::{JournalId, SyncKey, TaskId};
 pub use model::{ChangeEnvelope, ChangeOperation, SourceCursor, SourceSystem};
 pub use plan::{ApplyLane, MergeOutcome, PlanDecision, PlannerContext, merge_payload, plan_change};
 pub use reconcile::DriftItem;

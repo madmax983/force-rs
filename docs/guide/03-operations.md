@@ -12,9 +12,10 @@ errors, API versions and observability. The knobs are on `ClientConfig`
 use std::time::Duration;
 use force::client::ForceClientBuilder;
 use force::config::{ClientConfig, Environment};
+use force::types::ApiVersion;
 
 let config = ClientConfig {
-    api_version: "v68.0".to_string(),
+    api_version: ApiVersion::V68.into(),
     environment: Environment::Production,
     timeout: Duration::from_secs(30),
     max_retries: 3,
@@ -27,7 +28,7 @@ let client = ForceClientBuilder::new()
     .await?;
 ```
 
-Defaults (`ClientConfig::default`): `api_version = "v68.0"`, `environment =
+Defaults (`ClientConfig::default`): `api_version = v68.0`, `environment =
 Production`, `timeout = 30s`, `max_retries = 3`.
 
 ## Timeouts
@@ -207,11 +208,14 @@ non-2xx gives `StatusError` with the Salesforce `errorCode` and `message` in `me
 
 ## API version pinning
 
-`ClientConfig.api_version` is a `String` like `v68.0`. The default is
-`ApiVersion::DEFAULT.to_string()` = **`v68.0`** (Winter '27), from
+`ClientConfig.api_version` is an `ApiVersionSetting`: `Pinned(ApiVersion)` or `Latest`. The
+default is `ApiVersion::DEFAULT` = **`v68.0`** (Winter '27), from
 `crates/force/src/types/api_version.rs`.
 
-`ApiVersion::LATEST_ALIAS` (`"latest"`) sends requests to `/services/data/latest/`,
+To read it from a string or environment variable, use `"v66.0".parse::<ApiVersionSetting>()?`.
+It accepts `vX.0` and `latest`, and rejects `66.0`.
+
+`ApiVersionSetting::Latest` sends requests to `/services/data/latest/`,
 where the server picks the newest version. Use it only in scripts; pin a number in
 production. `client.rest().versions()` lists the org's versions.
 
@@ -220,8 +224,9 @@ Pin per client:
 <!-- onramp-fragment: ops_pin_api_version -->
 ```rust
 use force::config::ClientConfig;
+use force::types::ApiVersion;
 
-let config = ClientConfig { api_version: "v66.0".to_string(), ..Default::default() };
+let config = ClientConfig { api_version: ApiVersion::V66.into(), ..Default::default() };
 ```
 
 `ApiVersion` provides validation and a support contract:

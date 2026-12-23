@@ -210,7 +210,10 @@ mod tests {
     async fn test_builder_without_dc_still_works() {
         let client = test_client_no_dc().await;
         // Platform APIs should still work
-        assert_eq!(client.config().api_version, "v68.0");
+        assert_eq!(
+            client.config().api_version,
+            crate::types::ApiVersion::V68.into()
+        );
     }
 
     #[tokio::test]
@@ -219,7 +222,7 @@ mod tests {
         let client = builder()
             .authenticate(auth)
             .with_data_cloud(DataCloudConfig {
-                api_version: Some("v64.0".into()),
+                api_version: Some(crate::types::ApiVersion::V64.into()),
                 ..Default::default()
             })
             .build()
@@ -227,7 +230,10 @@ mod tests {
             .must();
 
         // Platform API version unchanged
-        assert_eq!(client.config().api_version, "v68.0");
+        assert_eq!(
+            client.config().api_version,
+            crate::types::ApiVersion::V68.into()
+        );
         // DC handler exists
         assert!(client.data_cloud().is_ok());
     }

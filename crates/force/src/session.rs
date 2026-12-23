@@ -202,14 +202,14 @@ impl<A: crate::auth::authenticator::Authenticator> Session<A> {
         let clean_path = path.trim_start_matches('/');
 
         let path_prefix = "/services/data/";
-        let api_version = &self.config.api_version;
+        let api_version = self.config.api_version.to_string();
 
         if clean_path.is_empty() {
             let mut out =
                 String::with_capacity(instance_url.len() + path_prefix.len() + api_version.len());
             out.push_str(instance_url);
             out.push_str(path_prefix);
-            out.push_str(api_version);
+            out.push_str(&api_version);
             Ok(out)
         } else {
             let mut out = String::with_capacity(
@@ -217,7 +217,7 @@ impl<A: crate::auth::authenticator::Authenticator> Session<A> {
             );
             out.push_str(instance_url);
             out.push_str(path_prefix);
-            out.push_str(api_version);
+            out.push_str(&api_version);
             out.push('/');
             out.push_str(clean_path);
             Ok(out)

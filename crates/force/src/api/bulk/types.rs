@@ -3,6 +3,7 @@
 //! This module provides type definitions for Bulk API operations including job
 //! states, operations, and request/response types.
 
+use crate::types::SalesforceId;
 use serde::{Deserialize, Serialize};
 
 pub(super) fn deserialize_optional_string_or_number<'de, D>(
@@ -169,7 +170,7 @@ impl CreateJobRequest {
 #[serde(rename_all = "camelCase")]
 pub struct JobInfo {
     /// Unique job ID.
-    pub id: String,
+    pub id: SalesforceId,
     /// Job operation.
     pub operation: JobOperation,
     /// SObject type. Empty for `ConsentImport` jobs (missing or `null`).
@@ -417,7 +418,7 @@ mod tests {
         }"#;
 
         let info: JobInfo = serde_json::from_str(json).must();
-        assert_eq!(info.id, "750xx0000000001AAA");
+        assert_eq!(info.id.as_str(), "750xx0000000001AAA");
         assert_eq!(info.operation, JobOperation::Insert);
         assert_eq!(info.object, "Account");
         assert_eq!(info.state, JobState::Open);
@@ -549,7 +550,7 @@ mod tests {
         }"#;
 
         let info: JobInfo = serde_json::from_str(json).must();
-        assert_eq!(info.id, "750xx0000000001AAA");
+        assert_eq!(info.id.as_str(), "750xx0000000001AAA");
         assert_eq!(info.operation, JobOperation::Insert);
         assert_eq!(info.object, "Account");
         assert_eq!(info.state, JobState::Open);

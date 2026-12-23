@@ -16,6 +16,7 @@
 //!   no longer leased holds nothing, so a crashed claimer blocks no one.
 
 use crate::error::ForceSyncError;
+use crate::identity::{JournalId, TaskId};
 
 use super::PgStore;
 
@@ -31,7 +32,7 @@ impl PgStore {
     /// Returns an error if the database transaction fails.
     pub(crate) async fn claim_graph_records(
         &self,
-        claimer_task_id: i64,
+        claimer_task_id: TaskId,
         tenant: &str,
         records: &[(String, String)],
     ) -> Result<bool, ForceSyncError> {
@@ -107,7 +108,7 @@ impl PgStore {
     /// Returns an error if the database read fails.
     pub(crate) async fn graph_claim_blocks(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         tenant: &str,
         object_name: &str,
         external_id: &str,
@@ -146,7 +147,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub(crate) async fn release_graph_claims(
         &self,
-        claimer_task_id: i64,
+        claimer_task_id: TaskId,
     ) -> Result<u64, ForceSyncError> {
         Ok(self
             .pool()
@@ -166,7 +167,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub(crate) async fn record_graph_folded(
         &self,
-        journal_ids: &[i64],
+        journal_ids: &[JournalId],
     ) -> Result<(), ForceSyncError> {
         if journal_ids.is_empty() {
             return Ok(());
@@ -189,7 +190,7 @@ impl PgStore {
     /// # Errors
     ///
     /// Returns an error if the database read fails.
-    pub(crate) async fn graph_folded(&self, journal_id: i64) -> Result<bool, ForceSyncError> {
+    pub(crate) async fn graph_folded(&self, journal_id: JournalId) -> Result<bool, ForceSyncError> {
         let row = self
             .pool()
             .get()

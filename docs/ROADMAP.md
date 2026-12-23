@@ -12,7 +12,7 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 
 | Area | What shipped | Design |
 |------|--------------|--------|
-| Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md) |
+| Foundation | Workspace, `SalesforceId`/`ApiVersion` newtypes, typed IDs in every URL, `thiserror` hierarchy, `ForceClient<Auth>` phantom-type builder, HTTP layer with retry, 429/`Retry-After` and 401 refresh | [001](adr/001-workspace-structure.md)–[007](adr/007-rest-api-design.md), [012](adr/012-http-layer-refactoring.md), [052](adr/052-typed-ids-and-api-version.md) |
 | Auth | Client credentials, JWT bearer (`jwt`), Authorization Code + PKCE (`auth_code`), SAML bearer assertion (`saml_bearer`), Device Flow (`device_flow`), username-password (`username_password`), refresh-token rotation, DPoP proofs with nonce retry (`dpop`) | [002](adr/002-authentication-strategy.md), [025](adr/025-username-password-auth.md), [027](adr/027-authorization-code-pkce-auth.md), [040](adr/040-saml-bearer-flow.md), [042](adr/042-dpop-support.md), [049](adr/049-device-flow.md) |
 | REST | SOQL + `queryMore`, CRUD, upsert, SOSL, Describe, org limits, Versions resource, `FORMULA()` builder (Beta) | [007](adr/007-rest-api-design.md), [017](adr/017-decomposed-rest-api.md) |
 | Files | `ContentVersion` upload/download, `ContentDocumentLink` (`files`) | — |

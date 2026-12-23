@@ -6,6 +6,7 @@
 use crate::auth::Authenticator;
 use crate::error::{ForceError, HttpError, Result};
 use crate::session::Session;
+use crate::types::SalesforceId;
 use reqwest::multipart::{Form, Part};
 use serde_json::json;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ impl<A: Authenticator> FilesHandler<A> {
         title: &str,
         path_on_client: &str,
         file_bytes: Vec<u8>,
-    ) -> Result<String> {
+    ) -> Result<SalesforceId> {
         let url = self.session.resolve_url("sobjects/ContentVersion").await?;
 
         let session = Arc::clone(&self.session);
@@ -114,7 +115,7 @@ impl<A: Authenticator> FilesHandler<A> {
     ///
     /// # Returns
     /// The binary content as a `Vec<u8>`.
-    pub async fn download(&self, content_version_id: &str) -> Result<Vec<u8>> {
+    pub async fn download(&self, content_version_id: &SalesforceId) -> Result<Vec<u8>> {
         let path = format!("sobjects/ContentVersion/{content_version_id}/VersionData");
         let url = self.session.resolve_url(&path).await?;
 
@@ -150,9 +151,9 @@ impl<A: Authenticator> FilesHandler<A> {
     /// The ID of the inserted `ContentDocumentLink`.
     pub async fn link_to_record(
         &self,
-        content_document_id: &str,
-        linked_entity_id: &str,
-    ) -> Result<String> {
+        content_document_id: &SalesforceId,
+        linked_entity_id: &SalesforceId,
+    ) -> Result<SalesforceId> {
         let url = self
             .session
             .resolve_url("sobjects/ContentDocumentLink")
@@ -186,12 +187,14 @@ impl<A: Authenticator> FilesHandler<A> {
 
     /// Parses a Salesforce sObject-create response body, returning the new record
     /// `id` when `success` is `true`, or `error_message` otherwise.
-    fn extract_created_id(body: &[u8], error_message: &'static str) -> Result<String> {
+    fn extract_created_id(body: &[u8], error_message: &'static str) -> Result<SalesforceId> {
         let result: serde_json::Value = serde_json::from_slice(body)
             .map_err(|e| ForceError::Serialization(crate::error::SerializationError::Json(e)))?;
 
         if result["success"].as_bool().unwrap_or(false) {
-            Ok(result["id"].as_str().unwrap_or_default().to_string())
+            Ok(SalesforceId::new(
+                result["id"].as_str().unwrap_or_default(),
+            )?)
         } else {
             Err(ForceError::InvalidInput(error_message.into()))
         }
@@ -205,6 +208,7 @@ mod tests {
     use crate::client::builder;
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::{Must, MustMsg};
+    use crate::test_utils::sf_id;
     use async_trait::async_trait;
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -282,7 +286,7 @@ mod tests {
 
         let bytes = client
             .files()
-            .download("068000000000001AAA")
+            .download(&sf_id("068000000000001AAA"))
             .await
             .must_msg("download should refresh on 401 and retry");
 
@@ -336,7 +340,7 @@ mod tests {
             .await
             .must_msg("upload should refresh on 401 and retry");
 
-        assert_eq!(id, "068000000000001AAA");
+        assert_eq!(id.as_str(), "068000000000001AAA");
         assert_eq!(
             refresh_calls.load(Ordering::SeqCst),
             1,
@@ -366,7 +370,7 @@ mod tests {
             .await
             .must_msg("Failed to upload file");
 
-        assert_eq!(id, "068000000000001AAA");
+        assert_eq!(id.as_str(), "068000000000001AAA");
     }
 
     #[tokio::test]
@@ -387,7 +391,7 @@ mod tests {
 
         let files = FilesHandler::new(client.session());
         let bytes = files
-            .download("068000000000001AAA")
+            .download(&sf_id("068000000000001AAA"))
             .await
             .must_msg("Failed to download file");
 
@@ -403,7 +407,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/sobjects/ContentDocumentLink"))
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
-                "id": "06A000000000001AAA",
+                "id": "06A000000000001EAA",
                 "success": true,
                 "errors": []
             })))
@@ -412,10 +416,10 @@ mod tests {
 
         let files = FilesHandler::new(client.session());
         let link_id = files
-            .link_to_record("069000000000001AAA", "001000000000001AAA")
+            .link_to_record(&sf_id("069000000000001AAA"), &sf_id("001000000000001AAA"))
             .await
             .must_msg("Failed to link file to record");
 
-        assert_eq!(link_id, "06A000000000001AAA");
+        assert_eq!(link_id.as_str(), "06A000000000001EAA");
     }
 }

@@ -1313,7 +1313,7 @@ mod integration_tests {
             .await;
 
         let config = ClientConfig {
-            api_version: "v59.0".into(),
+            api_version: crate::types::ApiVersion::V59.into(),
             ..Default::default()
         };
         let client = builder()

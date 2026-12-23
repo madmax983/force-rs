@@ -130,9 +130,10 @@ for (id, record) in &result {
 ## Analytics (`analytics`)
 
 ```rust
-let results = client.analytics().run_report("00O3000000B5Yn2", true).await?;
+let report = force::types::SalesforceId::new("00O3000000B5Yn2")?;
+let results = client.analytics().run_report(&report, true).await?;
 let total = &results.fact_map["T!T"].aggregates[0].label;
-let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).await?;
+let instance = client.analytics().run_report_async(&report, true).await?;
 ```
 
 ## Account Engagement (`account_engagement`)
@@ -140,7 +141,7 @@ let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).awai
 ```rust
 let ae = client.account_engagement("0Uv000000000001AAA"); // business unit id
 let page = ae.query_prospects("id,email", &[("limit", "50")]).await?; // fields required
-let one = ae.get_prospect("42", "id,email,score").await?; // integer ids
+let one = ae.get_prospect(42.into(), "id,email,score").await?; // integer ids
 ```
 
 ## SOAP (`soap`)

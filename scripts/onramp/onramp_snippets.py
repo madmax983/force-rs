@@ -188,6 +188,7 @@ UPGRADE_FRAGMENT_PREAMBLES: dict[str, str] = {
             refresh_token: None,
         });
     """,
+    "upgrade_typed_ids": UPGRADE_CLIENT_STUB,
     "upgrade_org_limits": UPGRADE_CLIENT_STUB,
     "upgrade_object_infos": UPGRADE_CLIENT_STUB,
     "upgrade_query_raw": UPGRADE_CLIENT_STUB

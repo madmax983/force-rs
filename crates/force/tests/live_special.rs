@@ -29,7 +29,7 @@ async fn live_special_data_cloud_query() -> anyhow::Result<()> {
     };
 
     let client_config = force::config::ClientConfig {
-        api_version: cfg.api_version.clone(),
+        api_version: cfg.api_version,
         ..Default::default()
     };
     let client = force::client::builder()

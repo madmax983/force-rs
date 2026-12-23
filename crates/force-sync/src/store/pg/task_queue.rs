@@ -1,5 +1,6 @@
 //! Task queue helpers for the `PostgreSQL` sync store.
 
+use crate::identity::{JournalId, TaskId};
 use std::convert::TryFrom;
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use super::time::PgTimestamp;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeasedTask {
     /// The leased task ID.
-    pub task_id: i64,
+    pub task_id: TaskId,
     /// The worker that owns the lease.
     pub lease_owner: String,
     /// When the lease expires.
@@ -43,9 +44,9 @@ fn compute_lease_deadline(lease_for: Duration) -> Result<LeaseDeadline, ForceSyn
 
 async fn enqueue_apply_task_query<C>(
     client: &C,
-    journal_id: i64,
+    journal_id: JournalId,
     priority: i32,
-) -> Result<i64, ForceSyncError>
+) -> Result<TaskId, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
@@ -108,7 +109,7 @@ where
 
 async fn update_task_status_unguarded<C>(
     client: &C,
-    task_id: i64,
+    task_id: TaskId,
     status: &str,
     last_error: Option<&str>,
     next_attempt_at: Option<Timestamp>,
@@ -138,7 +139,7 @@ where
 
 async fn update_task_status_guarded<C>(
     client: &C,
-    task_id: i64,
+    task_id: TaskId,
     status: &str,
     last_error: Option<&str>,
     next_attempt_at: Option<Timestamp>,
@@ -172,7 +173,7 @@ where
 
 async fn update_task_status<C>(
     client: &C,
-    task_id: i64,
+    task_id: TaskId,
     status: &str,
     last_error: Option<&str>,
     next_attempt_at: Option<Timestamp>,
@@ -207,9 +208,9 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn enqueue_apply_task(
         &self,
-        journal_id: i64,
+        journal_id: JournalId,
         priority: i32,
-    ) -> Result<i64, ForceSyncError> {
+    ) -> Result<TaskId, ForceSyncError> {
         let client = self.pool().get().await?;
         enqueue_apply_task_query(&**client, journal_id, priority).await
     }
@@ -291,7 +292,7 @@ impl PgStore {
     /// # Errors
     ///
     /// Returns an error if the database write fails.
-    pub async fn ack_task(&self, task_id: i64) -> Result<u64, ForceSyncError> {
+    pub async fn ack_task(&self, task_id: TaskId) -> Result<u64, ForceSyncError> {
         let client = self.pool().get().await?;
         update_task_status(&**client, task_id, "done", None, None, None).await
     }
@@ -306,7 +307,7 @@ impl PgStore {
     pub async fn ack_task_for_worker(
         &self,
         worker_id: &str,
-        task_id: i64,
+        task_id: TaskId,
     ) -> Result<u64, ForceSyncError> {
         let client = self.pool().get().await?;
         update_task_status(&**client, task_id, "done", None, None, Some(worker_id)).await
@@ -319,7 +320,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn retry_task(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
@@ -346,7 +347,7 @@ impl PgStore {
     pub async fn retry_task_for_worker(
         &self,
         worker_id: &str,
-        task_id: i64,
+        task_id: TaskId,
         next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
@@ -370,7 +371,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn fail_task(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
         let error = error.as_ref().to_owned();
@@ -388,7 +389,7 @@ impl PgStore {
     pub async fn fail_task_for_worker(
         &self,
         worker_id: &str,
-        task_id: i64,
+        task_id: TaskId,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError> {
         let error = error.as_ref().to_owned();
@@ -415,8 +416,8 @@ impl PgStore {
     /// Returns an error if the database read fails.
     pub async fn apply_task_keys(
         &self,
-        task_ids: &[i64],
-    ) -> Result<Vec<(i64, Option<(String, String, String)>)>, ForceSyncError> {
+        task_ids: &[TaskId],
+    ) -> Result<Vec<(TaskId, Option<(String, String, String)>)>, ForceSyncError> {
         let client = self.pool().get().await?;
         let rows = client
             .query(
@@ -454,9 +455,9 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn enqueue_apply_task_in_tx<C>(
         client: &C,
-        journal_id: i64,
+        journal_id: JournalId,
         priority: i32,
-    ) -> Result<i64, ForceSyncError>
+    ) -> Result<TaskId, ForceSyncError>
     where
         C: GenericClient + Sync + ?Sized,
     {
@@ -486,7 +487,7 @@ impl PgStore {
     /// # Errors
     ///
     /// Returns an error if the database write fails.
-    pub async fn ack_task_in_tx<C>(client: &C, task_id: i64) -> Result<u64, ForceSyncError>
+    pub async fn ack_task_in_tx<C>(client: &C, task_id: TaskId) -> Result<u64, ForceSyncError>
     where
         C: GenericClient + Sync + ?Sized,
     {
@@ -500,7 +501,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn retry_task_in_tx<C>(
         client: &C,
-        task_id: i64,
+        task_id: TaskId,
         next_attempt_at: Timestamp,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError>
@@ -526,7 +527,7 @@ impl PgStore {
     /// Returns an error if the database write fails.
     pub async fn fail_task_in_tx<C>(
         client: &C,
-        task_id: i64,
+        task_id: TaskId,
         error: impl AsRef<str>,
     ) -> Result<u64, ForceSyncError>
     where

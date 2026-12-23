@@ -1,5 +1,6 @@
 //! Narrow runtime orchestration for the v0.1 vertical slice.
 
+use crate::identity::{JournalId, TaskId};
 use std::{
     collections::{BTreeMap, HashMap},
     time::Duration,
@@ -44,7 +45,7 @@ use force::types::SalesforceId;
 const DEFER_SECONDS: i64 = 5;
 
 struct ApplyTaskContext {
-    journal_id: i64,
+    journal_id: JournalId,
     envelope: ChangeEnvelope,
     current_payload: Option<Value>,
 }
@@ -52,7 +53,7 @@ struct ApplyTaskContext {
 /// The journal row, current payload and sync link behind one apply task.
 struct ApplySubject {
     /// The task's journal row.
-    journal_id: i64,
+    journal_id: JournalId,
     envelope: ChangeEnvelope,
     /// The envelope the planner reads when it differs from the journal row:
     /// a Salesforce upsert with its parent references as external IDs.
@@ -210,7 +211,7 @@ impl<A: Authenticator> SyncEngine<A> {
     #[cfg(feature = "durable")]
     pub(crate) async fn prepare_apply(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         let subject = self.load_apply_subject(task_id).await?;
@@ -231,7 +232,7 @@ impl<A: Authenticator> SyncEngine<A> {
     /// and the subject it was made from.
     async fn prepare_subject(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         subject: Option<ApplySubject>,
         batch_size: usize,
     ) -> Result<(ApplyPlan, Option<ApplySubject>), ForceSyncError> {
@@ -261,7 +262,7 @@ impl<A: Authenticator> SyncEngine<A> {
     /// Plans a task whose record no graph claims.
     async fn plan_unblocked(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         subject: &ApplySubject,
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
@@ -304,7 +305,7 @@ impl<A: Authenticator> SyncEngine<A> {
     pub(crate) async fn finalize_apply(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         resolution: &ApplyResolution,
     ) -> Result<bool, ForceSyncError> {
         let subject = self.load_apply_subject(task_id).await?;
@@ -548,7 +549,7 @@ impl<A: Authenticator> SyncEngine<A> {
         external_id: &str,
         link: Option<&SyncLink>,
         name: &str,
-    ) -> Result<Result<(Value, JournalChange, Vec<i64>), String>, ForceSyncError> {
+    ) -> Result<Result<(Value, JournalChange, Vec<JournalId>), String>, ForceSyncError> {
         let parent_object = parent.object_name();
         let after_cursor = link
             .filter(|link| {
@@ -741,7 +742,7 @@ impl<A: Authenticator> SyncEngine<A> {
     async fn finalize_subject(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         subject: Option<&ApplySubject>,
         resolution: &ApplyResolution,
     ) -> Result<bool, ForceSyncError> {
@@ -755,7 +756,7 @@ impl<A: Authenticator> SyncEngine<A> {
     async fn settle_subject(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         subject: Option<&ApplySubject>,
         resolution: &ApplyResolution,
     ) -> Result<bool, ForceSyncError> {
@@ -861,7 +862,7 @@ impl<A: Authenticator> SyncEngine<A> {
     async fn finalize_remote(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         subject: Option<&ApplySubject>,
         call: &RemoteCall,
         outcome: &RemoteOutcome,
@@ -971,7 +972,7 @@ impl<A: Authenticator> SyncEngine<A> {
     async fn fail_missing_journal(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
     ) -> Result<bool, ForceSyncError> {
         self.store
             .fail_task_for_worker(lease_owner, task_id, MISSING_JOURNAL_ROW)
@@ -981,7 +982,7 @@ impl<A: Authenticator> SyncEngine<A> {
 
     async fn load_apply_subject(
         &self,
-        task_id: i64,
+        task_id: TaskId,
     ) -> Result<Option<ApplySubject>, ForceSyncError> {
         let Some(context) = self.load_apply_task_context(task_id).await? else {
             return Ok(None);
@@ -1003,7 +1004,7 @@ impl<A: Authenticator> SyncEngine<A> {
 
     async fn load_apply_task_context(
         &self,
-        task_id: i64,
+        task_id: TaskId,
     ) -> Result<Option<ApplyTaskContext>, ForceSyncError> {
         let client = self.store.pool().get().await?;
         let row = client
@@ -1127,7 +1128,7 @@ impl<A: Authenticator> SyncEngineBuilder<A> {
 }
 
 fn build_apply_task_context(row: &tokio_postgres::Row) -> Result<ApplyTaskContext, ForceSyncError> {
-    let journal_id: i64 = row.get("journal_id");
+    let journal_id: JournalId = row.get("journal_id");
     let tenant: String = row.get("tenant");
     let object_name: String = row.get("object_name");
     let external_id: String = row.get("external_id");

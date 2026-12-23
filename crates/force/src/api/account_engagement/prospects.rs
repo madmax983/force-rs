@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -21,7 +21,7 @@ const OBJECT: &str = "objects/prospects";
 pub struct Prospect {
     /// Account Engagement numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Email address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
@@ -94,7 +94,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_prospect(&self, id: &str, fields: &str) -> Result<Prospect> {
+    pub async fn get_prospect(&self, id: AccountEngagementId, fields: &str) -> Result<Prospect> {
         self.read_object(OBJECT, id, fields).await
     }
 
@@ -124,7 +124,11 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn update_prospect(&self, id: &str, prospect: &Prospect) -> Result<Prospect> {
+    pub async fn update_prospect(
+        &self,
+        id: AccountEngagementId,
+        prospect: &Prospect,
+    ) -> Result<Prospect> {
         self.update_object(OBJECT, id, prospect).await
     }
 
@@ -133,7 +137,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or returns a non-success status.
-    pub async fn delete_prospect(&self, id: &str) -> Result<()> {
+    pub async fn delete_prospect(&self, id: AccountEngagementId) -> Result<()> {
         self.delete_object(OBJECT, id).await
     }
 }
@@ -225,8 +229,8 @@ mod tests {
             .await;
 
         let handler = handler_for(&server).await;
-        let prospect = handler.get_prospect("1", "id,email").await.must();
-        assert_eq!(prospect.id, Some(1));
+        let prospect = handler.get_prospect(1.into(), "id,email").await.must();
+        assert_eq!(prospect.id, Some(1.into()));
         assert_eq!(prospect.score, Some(42));
     }
 
@@ -253,7 +257,7 @@ mod tests {
             ..Default::default()
         };
         let created = handler.create_prospect(&input).await.must();
-        assert_eq!(created.id, Some(5));
+        assert_eq!(created.id, Some(5.into()));
     }
 
     #[tokio::test]
@@ -274,7 +278,7 @@ mod tests {
             score: Some(100),
             ..Default::default()
         };
-        let updated = handler.update_prospect("5", &input).await.must();
+        let updated = handler.update_prospect(5.into(), &input).await.must();
         assert_eq!(updated.score, Some(100));
     }
 
@@ -289,7 +293,7 @@ mod tests {
             .await;
 
         let handler = handler_for(&server).await;
-        handler.delete_prospect("5").await.must();
+        handler.delete_prospect(5.into()).await.must();
     }
 
     #[tokio::test]

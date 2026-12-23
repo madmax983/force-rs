@@ -5,11 +5,11 @@
 
 use crate::api::rest_operation::{RestOperation, resolve_next_records_url};
 use crate::error::ForceError;
-use crate::types::ApiVersion;
+use crate::types::{ApiVersion, ApiVersionSetting};
 use serde::{Deserialize, Serialize};
 
 /// First version that accepts `testLevel` and rejects `showAllMethods`.
-const TEST_LEVEL_MIN_MAJOR: u16 = 68;
+const TEST_LEVEL_MIN: ApiVersion = ApiVersion::V68;
 
 /// Largest `pageSize` that the server accepts.
 const MAX_PAGE_SIZE: u32 = 10_000;
@@ -72,29 +72,24 @@ pub struct TestDiscoveryRequest {
 impl TestDiscoveryRequest {
     /// Checks the request against the configured API version.
     ///
-    /// `api_version` is the `ClientConfig.api_version` value. The `latest`
-    /// alias counts as v68.0 or later. An unknown string skips the version
-    /// rules.
+    /// `api_version` is the `ClientConfig.api_version` value. `Latest` counts
+    /// as v68.0 or later.
     ///
     /// # Errors
     ///
     /// Returns [`ForceError::InvalidInput`] if `test_level` is set below v68.0,
     /// if `show_all_methods` is set on v68.0 or later, or if `page_size` is
     /// out of range.
-    pub fn validate(&self, api_version: &str) -> crate::error::Result<()> {
-        // `latest` is v68.0+. An unknown string skips the version rules; the
-        // server rejects it.
-        let is_v68_or_later = if ApiVersion::is_latest_alias(api_version) {
-            Some(true)
-        } else {
-            ApiVersion::config_major(api_version).map(|m| m >= TEST_LEVEL_MIN_MAJOR)
-        };
-        if self.test_level.is_some() && is_v68_or_later == Some(false) {
+    pub fn validate(&self, api_version: ApiVersionSetting) -> crate::error::Result<()> {
+        let is_v68_or_later = api_version
+            .pinned()
+            .is_none_or(|version| version >= TEST_LEVEL_MIN);
+        if self.test_level.is_some() && !is_v68_or_later {
             return Err(ForceError::InvalidInput(format!(
                 "testLevel needs API v68.0 or later; configured {api_version}"
             )));
         }
-        if self.show_all_methods.is_some() && is_v68_or_later == Some(true) {
+        if self.show_all_methods.is_some() && is_v68_or_later {
             return Err(ForceError::InvalidInput(format!(
                 "showAllMethods is only valid up to API v67.0; use test_level on {api_version}"
             )));
@@ -193,7 +188,7 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
         &self,
         request: &TestDiscoveryRequest,
     ) -> crate::error::Result<TestDiscoveryResult> {
-        request.validate(&self.session().config.api_version)?;
+        request.validate(self.session().config.api_version)?;
         let url = self.session().resolve_url("tooling/tests/").await?;
         let http_request = self
             .session()
@@ -252,7 +247,7 @@ mod tests {
         builder()
             .authenticate(MockAuthenticator::new("t", &server.uri()))
             .config(ClientConfig {
-                api_version: version.to_owned(),
+                api_version: version.parse().must(),
                 ..ClientConfig::default()
             })
             .build()
@@ -281,34 +276,17 @@ mod tests {
             test_level: Some(DiscoveryTestLevel::RunLocalTests),
             ..Default::default()
         };
-        assert!(level.validate("v68.0").is_ok());
-        assert!(level.validate("latest").is_ok());
-        assert!(level.validate("v67.0").is_err());
+        assert!(level.validate(ApiVersion::V68.into()).is_ok());
+        assert!(level.validate(ApiVersionSetting::Latest).is_ok());
+        assert!(level.validate(ApiVersion::V67.into()).is_err());
 
         let show = TestDiscoveryRequest {
             show_all_methods: Some(true),
             ..Default::default()
         };
-        assert!(show.validate("v67.0").is_ok());
-        assert!(show.validate("v68.0").is_err());
-        assert!(show.validate("latest").is_err());
-    }
-
-    #[test]
-    fn test_validate_unknown_version_passes_through() {
-        // Only `latest` counts as v68+. Other strings are the server's problem.
-        for v in ["garbage", "68.0", "v68"] {
-            let level = TestDiscoveryRequest {
-                test_level: Some(DiscoveryTestLevel::RunAllTestsInOrg),
-                ..Default::default()
-            };
-            assert!(level.validate(v).is_ok(), "{v}");
-            let show = TestDiscoveryRequest {
-                show_all_methods: Some(true),
-                ..Default::default()
-            };
-            assert!(show.validate(v).is_ok(), "{v}");
-        }
+        assert!(show.validate(ApiVersion::V67.into()).is_ok());
+        assert!(show.validate(ApiVersion::V68.into()).is_err());
+        assert!(show.validate(ApiVersionSetting::Latest).is_err());
     }
 
     #[test]
@@ -317,7 +295,7 @@ mod tests {
             show_all_methods: Some(false),
             ..Default::default()
         };
-        assert!(req.validate("v68.0").is_err());
+        assert!(req.validate(ApiVersion::V68.into()).is_err());
     }
 
     #[test]
@@ -350,10 +328,10 @@ mod tests {
             page_size: Some(n),
             ..Default::default()
         };
-        assert!(req(1).validate("v68.0").is_ok());
-        assert!(req(10_000).validate("v68.0").is_ok());
-        assert!(req(0).validate("v68.0").is_err());
-        assert!(req(10_001).validate("v68.0").is_err());
+        assert!(req(1).validate(ApiVersion::V68.into()).is_ok());
+        assert!(req(10_000).validate(ApiVersion::V68.into()).is_ok());
+        assert!(req(0).validate(ApiVersion::V68.into()).is_err());
+        assert!(req(10_001).validate(ApiVersion::V68.into()).is_err());
     }
 
     #[tokio::test]

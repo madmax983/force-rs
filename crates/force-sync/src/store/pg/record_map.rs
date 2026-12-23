@@ -4,6 +4,7 @@
 //! It usually carries no external ID, so capture resolves the record key from
 //! the record ID in the event header.
 
+use crate::identity::JournalId;
 use tokio_postgres::GenericClient;
 
 use serde_json::Value;
@@ -46,7 +47,7 @@ impl PgStore {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JournalChange {
     /// The journal row's ID.
-    pub(crate) journal_id: i64,
+    pub(crate) journal_id: JournalId,
     /// Whether the change upserts or deletes the record.
     pub(crate) operation: ChangeOperation,
     /// The journal payload.

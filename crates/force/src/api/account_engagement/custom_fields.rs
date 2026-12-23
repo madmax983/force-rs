@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ const OBJECT: &str = "objects/custom-fields";
 pub struct CustomField {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Display name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -65,7 +65,11 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_custom_field(&self, id: &str, fields: &str) -> Result<CustomField> {
+    pub async fn get_custom_field(
+        &self,
+        id: AccountEngagementId,
+        fields: &str,
+    ) -> Result<CustomField> {
         self.read_object(OBJECT, id, fields).await
     }
 
@@ -83,7 +87,11 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn update_custom_field(&self, id: &str, field: &CustomField) -> Result<CustomField> {
+    pub async fn update_custom_field(
+        &self,
+        id: AccountEngagementId,
+        field: &CustomField,
+    ) -> Result<CustomField> {
         self.update_object(OBJECT, id, field).await
     }
 
@@ -92,7 +100,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or returns a non-success status.
-    pub async fn delete_custom_field(&self, id: &str) -> Result<()> {
+    pub async fn delete_custom_field(&self, id: AccountEngagementId) -> Result<()> {
         self.delete_object(OBJECT, id).await
     }
 }
@@ -160,6 +168,6 @@ mod tests {
             ..Default::default()
         };
         let created = handler.create_custom_field(&input).await.must();
-        assert_eq!(created.id, Some(9));
+        assert_eq!(created.id, Some(9.into()));
     }
 }

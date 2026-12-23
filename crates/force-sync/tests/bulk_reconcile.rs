@@ -205,7 +205,7 @@ async fn bulk_upsert_uses_the_external_id_field() {
         .await
         .unwrap_or_else(|error| panic!("unexpected bulk apply error: {error}"));
 
-    assert_eq!(result.jobs[0].id, "750xx0000000001AAA");
+    assert_eq!(result.jobs[0].id.as_str(), "750xx0000000001AAA");
 }
 
 #[tokio::test]

@@ -203,10 +203,7 @@ impl<A: Authenticator> AuthenticatedBuilder<A> {
         #[cfg(feature = "data_cloud")]
         let dc_session = self.dc_config.map(|dc_config| {
             // Resolve DC-specific API version (or inherit platform)
-            let dc_api_version = dc_config
-                .api_version
-                .clone()
-                .unwrap_or_else(|| config.api_version.clone());
+            let dc_api_version = dc_config.api_version.unwrap_or(config.api_version);
 
             let dc_client_config = ClientConfig {
                 api_version: dc_api_version,
@@ -295,7 +292,7 @@ mod tests {
 
         // Verify client is configured with defaults
         let config = client.config();
-        assert_eq!(config.api_version, "v68.0");
+        assert_eq!(config.api_version, crate::types::ApiVersion::V68.into());
         assert_eq!(config.environment, Environment::Production);
         assert_eq!(config.timeout, std::time::Duration::from_secs(30));
         assert_eq!(config.max_retries, 3);
@@ -304,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn test_latest_alias_resolves_versionless_url() {
         let config = ClientConfig {
-            api_version: crate::types::ApiVersion::LATEST_ALIAS.to_string(),
+            api_version: crate::types::ApiVersionSetting::Latest,
             ..ClientConfig::default()
         };
         let client = ForceClientBuilder::new()
@@ -331,7 +328,7 @@ mod tests {
     #[tokio::test]
     async fn test_full_builder_flow() {
         let config = ClientConfig {
-            api_version: "v68.0".to_string(),
+            api_version: crate::types::ApiVersion::V68.into(),
             environment: Environment::Sandbox,
             timeout: std::time::Duration::from_secs(30),
             max_retries: 3,
@@ -347,14 +344,17 @@ mod tests {
             .await
             .must();
 
-        assert_eq!(client.config().api_version, "v68.0");
+        assert_eq!(
+            client.config().api_version,
+            crate::types::ApiVersion::V68.into()
+        );
         assert_eq!(client.config().environment, Environment::Sandbox);
     }
 
     #[tokio::test]
     async fn test_builder_config_after_auth() {
         let config = ClientConfig {
-            api_version: "v61.0".to_string(),
+            api_version: crate::types::ApiVersion::V61.into(),
             environment: Environment::Production,
             timeout: std::time::Duration::from_secs(45),
             max_retries: 5,
@@ -370,6 +370,9 @@ mod tests {
             .await
             .must();
 
-        assert_eq!(client.config().api_version, "v61.0");
+        assert_eq!(
+            client.config().api_version,
+            crate::types::ApiVersion::V61.into()
+        );
     }
 }

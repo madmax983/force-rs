@@ -22,6 +22,7 @@ use crate::auth::authenticator::Authenticator;
 use crate::auth::token::{AccessToken, TokenResponse};
 use crate::auth::token_manager::TokenManager;
 use crate::error::{ForceError, HttpError, Result};
+use crate::types::ApiVersionSetting;
 use async_trait::async_trait;
 use secrecy::SecretString;
 use serde::Deserialize;
@@ -64,7 +65,7 @@ pub struct DataCloudConfig {
     /// API version override for Data Cloud API calls.
     ///
     /// Default: uses the platform `ClientConfig::api_version`.
-    pub api_version: Option<String>,
+    pub api_version: Option<ApiVersionSetting>,
 }
 
 // ─── Token Exchange Response ─────────────────────────────────────────────────
@@ -229,6 +230,7 @@ impl<A: Authenticator> Authenticator for DataCloudAuthenticator<A> {
 mod tests {
     use super::*;
     use crate::test_utils::must::Must;
+    use crate::types::ApiVersion;
     use secrecy::ExposeSecret;
 
     // ── DataCloudConfig tests ────────────────────────────────────────────
@@ -255,17 +257,17 @@ mod tests {
     #[test]
     fn test_data_cloud_config_with_api_version() {
         let config = DataCloudConfig {
-            api_version: Some("v64.0".into()),
+            api_version: Some(ApiVersion::V64.into()),
             ..Default::default()
         };
-        assert_eq!(config.api_version.as_deref(), Some("v64.0"));
+        assert_eq!(config.api_version, Some(ApiVersion::V64.into()));
     }
 
     #[test]
     fn test_data_cloud_config_clone() {
         let config = DataCloudConfig {
             token_exchange_url: Some("https://test.com/a360".into()),
-            api_version: Some("v63.0".into()),
+            api_version: Some(ApiVersion::V63.into()),
         };
         let cloned = config.clone();
         assert_eq!(config.token_exchange_url, cloned.token_exchange_url);

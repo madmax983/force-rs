@@ -46,6 +46,7 @@ use crate::api::bulk::types::{
 };
 use crate::auth::Authenticator;
 use crate::error::Result;
+use crate::types::SalesforceId;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -71,7 +72,7 @@ pub struct JobComplete;
 /// valid state transitions at compile time.
 #[derive(Debug)]
 pub struct IngestJob<S, A: Authenticator> {
-    job_id: String,
+    job_id: SalesforceId,
     inner: Arc<crate::session::Session<A>>,
     _state: PhantomData<S>,
 }
@@ -79,7 +80,10 @@ pub struct IngestJob<S, A: Authenticator> {
 impl<S: Send + Sync, A: Authenticator> IngestJob<S, A> {
     /// Creates a test-only job handle in any state.
     #[cfg(test)]
-    pub(crate) fn new_for_test(job_id: String, inner: Arc<crate::session::Session<A>>) -> Self {
+    pub(crate) fn new_for_test(
+        job_id: SalesforceId,
+        inner: Arc<crate::session::Session<A>>,
+    ) -> Self {
         Self {
             job_id,
             inner,
@@ -163,7 +167,7 @@ impl<A: Authenticator> IngestJob<Open, A> {
         Ok(Self::new(job_info.id, Arc::clone(&handler.inner)))
     }
 
-    pub(crate) fn new(job_id: String, inner: Arc<crate::session::Session<A>>) -> Self {
+    pub(crate) fn new(job_id: SalesforceId, inner: Arc<crate::session::Session<A>>) -> Self {
         Self {
             job_id,
             inner,
@@ -346,7 +350,7 @@ impl<A: Authenticator> IngestJob<InProgress, A> {
 impl<A: Authenticator> IngestJob<JobComplete, A> {
     /// Returns the job ID.
     #[must_use]
-    pub fn job_id(&self) -> &str {
+    pub fn job_id(&self) -> &SalesforceId {
         &self.job_id
     }
 
@@ -490,12 +494,14 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// let job = client.bulk().get_job("750xx0000000001AAA").await?;
+    /// use force::types::SalesforceId;
+    ///
+    /// let job = client.bulk().get_job(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// println!("Job state: {:?}", job.state);
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_job(&self, job_id: &str) -> Result<JobInfo> {
+    pub async fn get_job(&self, job_id: &SalesforceId) -> Result<JobInfo> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/ingest/{}", job_id))
@@ -536,18 +542,24 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use force::types::SalesforceId;
+    ///
     /// use force::api::bulk::{UpdateJobRequest, JobState};
     ///
     /// let request = UpdateJobRequest {
     ///     state: JobState::UploadComplete,
     /// };
     ///
-    /// let job = client.bulk().update_job("750xx0000000001AAA", request).await?;
+    /// let job = client.bulk().update_job(&SalesforceId::new("750xx0000000001AAA")?, request).await?;
     /// assert_eq!(job.state, JobState::UploadComplete);
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn update_job(&self, job_id: &str, request: UpdateJobRequest) -> Result<JobInfo> {
+    pub async fn update_job(
+        &self,
+        job_id: &SalesforceId,
+        request: UpdateJobRequest,
+    ) -> Result<JobInfo> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/ingest/{}", job_id))
@@ -587,11 +599,13 @@ impl<A: Authenticator> BulkHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// client.bulk().delete_job("750xx0000000001AAA").await?;
+    /// use force::types::SalesforceId;
+    ///
+    /// client.bulk().delete_job(&SalesforceId::new("750xx0000000001AAA")?).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn delete_job(&self, job_id: &str) -> Result<()> {
+    pub async fn delete_job(&self, job_id: &SalesforceId) -> Result<()> {
         let url = self
             .inner
             .resolve_url(&format!("jobs/ingest/{}", job_id))
@@ -838,6 +852,7 @@ mod tests {
     use crate::client::{ForceClient, builder};
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::{Must, MustMsg};
+    use crate::test_utils::sf_id;
     use wiremock::matchers::{bearer_token, body_bytes, header, method, path, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -919,7 +934,7 @@ mod tests {
         };
 
         let job = handler.create_job(request).await.must();
-        assert_eq!(job.id, "750xx0000000001AAA");
+        assert_eq!(job.id.as_str(), "750xx0000000001AAA");
         assert_eq!(job.operation, JobOperation::Insert);
         assert_eq!(job.object, "Account");
         assert_eq!(job.state, JobState::Open);
@@ -987,7 +1002,7 @@ mod tests {
                 serde_json::json!({"operation": "consentImport"}),
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "750xx000000000AAAA",
+                "id": "750xx000000000AAAQ",
                 "operation": "consentImport",
                 "createdDate": "2026-10-01T00:00:00.000Z",
                 "createdById": "005xx0000000001AAA",
@@ -1111,8 +1126,8 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let job = handler.get_job("750xx0000000001AAA").await.must();
-        assert_eq!(job.id, "750xx0000000001AAA");
+        let job = handler.get_job(&sf_id("750xx0000000001AAA")).await.must();
+        assert_eq!(job.id.as_str(), "750xx0000000001AAA");
         assert_eq!(job.state, JobState::JobComplete);
         assert_eq!(job.number_records_processed, Some(100));
         assert_eq!(job.number_records_failed, Some(2));
@@ -1137,7 +1152,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.get_job("750xx0000000999AAA").await;
+        let result = handler.get_job(&sf_id("750xx0000000999AAA")).await;
         let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
@@ -1181,7 +1196,7 @@ mod tests {
         };
 
         let job = handler
-            .update_job("750xx0000000001AAA", request)
+            .update_job(&sf_id("750xx0000000001AAA"), request)
             .await
             .must();
         assert_eq!(job.state, JobState::UploadComplete);
@@ -1210,7 +1225,9 @@ mod tests {
             state: JobState::Aborted,
         };
 
-        let result = handler.update_job("750xx0000000001AAA", request).await;
+        let result = handler
+            .update_job(&sf_id("750xx0000000001AAA"), request)
+            .await;
         let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
@@ -1241,7 +1258,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.delete_job("750xx0000000001AAA").await;
+        let result = handler.delete_job(&sf_id("750xx0000000001AAA")).await;
         assert!(result.is_ok());
     }
 
@@ -1264,7 +1281,7 @@ mod tests {
         let client = create_test_client(mock_server.uri()).await;
         let handler = client.bulk();
 
-        let result = handler.delete_job("750xx0000000999AAA").await;
+        let result = handler.delete_job(&sf_id("750xx0000000999AAA")).await;
         let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
@@ -1865,8 +1882,7 @@ mod tests {
             .await;
 
         let client = create_test_client(mock_server.uri()).await;
-        let job =
-            IngestJob::<Open, _>::new_for_test("750xx0000000009AAA".to_string(), client.session());
+        let job = IngestJob::<Open, _>::new_for_test(sf_id("750xx0000000009AAA"), client.session());
 
         job.abort().await.must();
     }
@@ -1908,7 +1924,7 @@ mod tests {
 
         let client = create_test_client(mock_server.uri()).await;
         let job = IngestJob::<JobComplete, _>::new_for_test(
-            "750xx0000000009AAA".to_string(),
+            sf_id("750xx0000000009AAA"),
             client.session(),
         );
 

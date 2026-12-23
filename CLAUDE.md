@@ -215,7 +215,7 @@ crates/force/src/
 ├── types.rs               # types module root (re-exports)
 ├── types/
 │   ├── salesforce_id.rs   # SalesforceId newtype (15/18 char validation)
-│   ├── api_version.rs     # ApiVersion newtype (v68.0 format, release_name, latest alias)
+│   ├── api_version.rs     # ApiVersion newtype (v68.0 format, release_name), ApiVersionSetting (pinned or latest)
 │   ├── query.rs           # QueryResult, DynamicSObject
 │   ├── sobject.rs
 │   ├── describe.rs
@@ -297,7 +297,7 @@ crates/force/src/
     │   └── types.rs       # StartSessionRequest, SendMessageRequest, AgentMessage, SessionEndReason
     ├── account_engagement/ # Feature: account_engagement (Pardot API v5)
     │   ├── mod.rs         # AccountEngagementHandler + host selection + BU header + escape hatch
-    │   ├── types.rs       # QueryResponse<T> ({values, nextPageToken, nextPageUrl})
+    │   ├── types.rs       # AccountEngagementId, QueryResponse<T> ({values, nextPageToken, nextPageUrl})
     │   ├── prospects.rs   # Prospect (full CRUD)
     │   ├── lists.rs       # List + ListMembership (full CRUD)
     │   ├── campaigns.rs   # Campaign (query/get/create)
@@ -711,6 +711,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-049](docs/adr/049-device-flow.md) - OAuth 2.0 Device Flow
 - [ADR-050](docs/adr/050-sobject-tree-api.md) - sObject Tree API in the `composite` feature
 - [ADR-051](docs/adr/051-ci-on-xtask-smop.md) - CI tasks run through `cargo xtask`, scripted with smop
+- [ADR-052](docs/adr/052-typed-ids-and-api-version.md) - Typed IDs in URLs, a typed API version, and typed force-sync row IDs
 - [ADR-053](docs/adr/053-force-macros-crate.md) - A `force-macros` crate for `#[derive(SObject)]` and `soql!`
 
 ## Contributing

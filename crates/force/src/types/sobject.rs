@@ -3,7 +3,7 @@
 //! This module provides types for working with Salesforce SObjects (Standard Objects),
 //! including dynamic field access and typed SObject representations.
 
-use crate::types::SalesforceId;
+use crate::types::{ApiVersionSetting, SalesforceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -38,11 +38,15 @@ impl Attributes {
     ///
     /// The URL format follows Salesforce's REST API convention.
     #[must_use]
-    pub fn new(type_name: impl Into<String>, id: &SalesforceId, api_version: &str) -> Self {
+    pub fn new(
+        type_name: impl Into<String>,
+        id: &SalesforceId,
+        api_version: impl Into<ApiVersionSetting>,
+    ) -> Self {
         let type_ = type_name.into();
         let url = format!(
             "/services/data/{}/sobjects/{}/{}",
-            api_version,
+            api_version.into(),
             type_,
             id.as_str()
         );
@@ -65,11 +69,11 @@ impl Attributes {
 /// # Examples
 ///
 /// ```
-/// use force::types::{DynamicSObject, SalesforceId, Attributes};
+/// use force::types::{ApiVersion, Attributes, DynamicSObject, SalesforceId};
 /// use serde_json::json;
 ///
 /// let id = SalesforceId::new("001000000000001AAA").unwrap();
-/// let attrs = Attributes::new("Account", &id, "v68.0");
+/// let attrs = Attributes::new("Account", &id, ApiVersion::V68);
 ///
 /// let mut account = DynamicSObject::new(attrs);
 /// account.set_field("Name", "Acme Corp");
@@ -224,6 +228,7 @@ mod tests {
 
     use super::*;
     use crate::test_utils::must::Must;
+    use crate::types::ApiVersion;
     use serde_json::json;
 
     #[test]
@@ -271,7 +276,7 @@ mod tests {
     #[test]
     fn test_attributes_new() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
 
         assert_eq!(attrs.type_, "Account");
         assert_eq!(
@@ -283,7 +288,7 @@ mod tests {
     #[test]
     fn test_attributes_object_type() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Contact", &id, "v68.0");
+        let attrs = Attributes::new("Contact", &id, ApiVersion::V68);
 
         assert_eq!(attrs.object_type(), "Contact");
     }
@@ -291,7 +296,7 @@ mod tests {
     #[test]
     fn test_attributes_serialize() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
 
         let json = serde_json::to_string(&attrs).must();
         assert!(json.contains("\"type\":\"Account\""));
@@ -312,7 +317,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_new() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let sobject = DynamicSObject::new(attrs);
 
         assert_eq!(sobject.object_type(), "Account");
@@ -322,7 +327,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_set_and_get_field() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("Name", "Acme Corp");
@@ -341,7 +346,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_get_field_as() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("AnnualRevenue", 1_000_000);
@@ -353,7 +358,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_get_field_as_type_mismatch() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("Name", "Acme Corp");
@@ -369,7 +374,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_has_field() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("Name", "Acme Corp");
@@ -381,7 +386,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_remove_field() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("Name", "Acme Corp");
@@ -395,7 +400,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_field_names() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         sobject.set_field("Name", "Acme Corp");
@@ -410,7 +415,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_field_count() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         assert_eq!(sobject.field_count(), 0);
@@ -425,7 +430,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_serialize() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
         sobject.set_field("Name", "Acme Corp");
 
@@ -472,7 +477,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_to_value() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
         sobject.set_field("Name", "Acme Corp");
 
@@ -485,7 +490,7 @@ mod tests {
     #[test]
     fn test_manual_construction_basic() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut account = DynamicSObject::new(attrs);
         account.set_field("Name", "Acme Corp");
 
@@ -499,7 +504,7 @@ mod tests {
     #[test]
     fn test_manual_construction_multiple_fields() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut account = DynamicSObject::new(attrs);
         account.set_field("Name", "Acme Corp");
         account.set_field("Industry", "Technology");
@@ -511,7 +516,7 @@ mod tests {
     #[test]
     fn test_manual_construction_empty() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let account = DynamicSObject::new(attrs);
 
         assert_eq!(account.field_count(), 0);
@@ -532,7 +537,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_remove_field_nonexistent() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut sobject = DynamicSObject::new(attrs);
 
         // Removing a field that doesn't exist should return None
@@ -543,7 +548,7 @@ mod tests {
     #[test]
     fn test_dynamic_sobject_get_field_nonexistent() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let sobject = DynamicSObject::new(attrs);
 
         assert!(sobject.get_field("NonexistentField").is_none());
@@ -554,7 +559,7 @@ mod tests {
     #[test]
     fn test_roundtrip_serialization() {
         let id = SalesforceId::new("001000000000001AAA").must();
-        let attrs = Attributes::new("Account", &id, "v68.0");
+        let attrs = Attributes::new("Account", &id, ApiVersion::V68);
         let mut original = DynamicSObject::new(attrs);
         original.set_field("Name", "Acme Corp");
         original.set_field("Industry", "Technology");

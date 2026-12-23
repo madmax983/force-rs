@@ -9,6 +9,7 @@ use super::types::{
     ReportTypeCategory,
 };
 use crate::error::Result;
+use crate::types::SalesforceId;
 
 impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Runs a report synchronously using its saved metadata.
@@ -23,7 +24,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Returns an error if the request fails or the response cannot be parsed.
     pub async fn run_report(
         &self,
-        report_id: &str,
+        report_id: &SalesforceId,
         include_details: bool,
     ) -> Result<ReportResults> {
         let details = if include_details { "true" } else { "false" };
@@ -45,7 +46,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Returns an error if the request fails or the response cannot be parsed.
     pub async fn run_report_with_metadata(
         &self,
-        report_id: &str,
+        report_id: &SalesforceId,
         include_details: bool,
         metadata: &ReportMetadataRequest,
     ) -> Result<ReportResults> {
@@ -66,7 +67,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Returns an error if the request fails or the response cannot be parsed.
     pub async fn run_report_async(
         &self,
-        report_id: &str,
+        report_id: &SalesforceId,
         include_details: bool,
     ) -> Result<ReportInstance> {
         let details = if include_details { "true" } else { "false" };
@@ -85,7 +86,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Returns an error if the request fails or the response cannot be parsed.
     pub async fn run_report_async_with_metadata(
         &self,
-        report_id: &str,
+        report_id: &SalesforceId,
         include_details: bool,
         metadata: &ReportMetadataRequest,
     ) -> Result<ReportInstance> {
@@ -104,7 +105,10 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn list_report_instances(&self, report_id: &str) -> Result<Vec<ReportInstance>> {
+    pub async fn list_report_instances(
+        &self,
+        report_id: &SalesforceId,
+    ) -> Result<Vec<ReportInstance>> {
         self.get(
             &format!("reports/{report_id}/instances"),
             None,
@@ -124,8 +128,8 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// Returns an error if the request fails or the response cannot be parsed.
     pub async fn get_report_instance(
         &self,
-        report_id: &str,
-        instance_id: &str,
+        report_id: &SalesforceId,
+        instance_id: &SalesforceId,
     ) -> Result<ReportResults> {
         self.get(
             &format!("reports/{report_id}/instances/{instance_id}"),
@@ -140,7 +144,11 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails.
-    pub async fn delete_report_instance(&self, report_id: &str, instance_id: &str) -> Result<()> {
+    pub async fn delete_report_instance(
+        &self,
+        report_id: &SalesforceId,
+        instance_id: &SalesforceId,
+    ) -> Result<()> {
         self.delete_empty(
             &format!("reports/{report_id}/instances/{instance_id}"),
             "Analytics delete_report_instance failed",
@@ -153,7 +161,7 @@ impl<A: crate::auth::Authenticator> AnalyticsHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be parsed.
-    pub async fn describe_report(&self, report_id: &str) -> Result<ReportDescribe> {
+    pub async fn describe_report(&self, report_id: &SalesforceId) -> Result<ReportDescribe> {
         self.get(
             &format!("reports/{report_id}/describe"),
             None,
@@ -224,6 +232,7 @@ mod tests {
     use crate::client::{ForceClient, builder};
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::Must;
+    use crate::test_utils::sf_id;
     use wiremock::matchers::{body_partial_json, header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -288,7 +297,7 @@ mod tests {
 
         let results = client
             .analytics()
-            .run_report("00O3000000B5Yn2", true)
+            .run_report(&sf_id("00O3000000B5Yn2"), true)
             .await
             .must();
 
@@ -309,7 +318,9 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/reports/00O000"))
+            .and(path(
+                "/services/data/v68.0/analytics/reports/00O000000000000",
+            ))
             .and(query_param("includeDetails", "false"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "allData": true,
@@ -319,7 +330,11 @@ mod tests {
             .mount(&server)
             .await;
 
-        let results = client.analytics().run_report("00O000", false).await.must();
+        let results = client
+            .analytics()
+            .run_report(&sf_id("00O000000000000"), false)
+            .await
+            .must();
         assert!(!results.has_detail_rows);
         assert_eq!(results.fact_map["T!T"].rows.len(), 0);
     }
@@ -356,7 +371,7 @@ mod tests {
 
         let results = client
             .analytics()
-            .run_report_with_metadata("00O3000000B5Yn2", true, &req)
+            .run_report_with_metadata(&sf_id("00O3000000B5Yn2"), true, &req)
             .await
             .must();
         assert!(results.all_data);
@@ -367,24 +382,24 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("POST"))
-            .and(path("/services/data/v68.0/analytics/reports/00O/instances"))
+            .and(path("/services/data/v68.0/analytics/reports/00O000000000001/instances"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "id": "0LG000000000001",
                 "status": "New",
                 "requestDate": "2026-07-12T18:02:11Z",
                 "queryable": false,
                 "hasDetailRows": false,
-                "url": "/services/data/v68.0/analytics/reports/00O/instances/0LG000000000001"
+                "url": "/services/data/v68.0/analytics/reports/00O000000000001/instances/0LG000000000001"
             })))
             .mount(&server)
             .await;
 
         let instance = client
             .analytics()
-            .run_report_async("00O", false)
+            .run_report_async(&sf_id("00O000000000001"), false)
             .await
             .must();
-        assert_eq!(instance.id, "0LG000000000001");
+        assert_eq!(instance.id.as_str(), "0LG000000000001");
         assert_eq!(instance.status, InstanceStatus::New);
     }
 
@@ -393,15 +408,21 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/reports/00O/instances"))
+            .and(path(
+                "/services/data/v68.0/analytics/reports/00O000000000001/instances",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
-                { "id": "0LG2", "status": "Success" },
-                { "id": "0LG1", "status": "Running" }
+                { "id": "0LG000000000002", "status": "Success" },
+                { "id": "0LG000000000001", "status": "Running" }
             ])))
             .mount(&server)
             .await;
 
-        let instances = client.analytics().list_report_instances("00O").await.must();
+        let instances = client
+            .analytics()
+            .list_report_instances(&sf_id("00O000000000001"))
+            .await
+            .must();
         assert_eq!(instances.len(), 2);
         assert_eq!(instances[0].status, InstanceStatus::Success);
         assert_eq!(instances[1].status, InstanceStatus::Running);
@@ -414,10 +435,10 @@ mod tests {
         // Pending instance: status present, no fact map.
         Mock::given(method("GET"))
             .and(path(
-                "/services/data/v68.0/analytics/reports/00O/instances/0LGpending",
+                "/services/data/v68.0/analytics/reports/00O000000000001/instances/0LG00000pending",
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "attributes": { "id": "0LGpending", "status": "Running" },
+                "attributes": { "id": "0LG00000pending", "status": "Running" },
                 "status": "Running"
             })))
             .mount(&server)
@@ -425,7 +446,7 @@ mod tests {
 
         let pending = client
             .analytics()
-            .get_report_instance("00O", "0LGpending")
+            .get_report_instance(&sf_id("00O000000000001"), &sf_id("0LG00000pending"))
             .await
             .must();
         assert_eq!(pending.status, Some(InstanceStatus::Running));
@@ -434,7 +455,7 @@ mod tests {
         // Completed instance: full results.
         Mock::given(method("GET"))
             .and(path(
-                "/services/data/v68.0/analytics/reports/00O/instances/0LGdone",
+                "/services/data/v68.0/analytics/reports/00O000000000001/instances/0LG00000000done",
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(summary_report_body()))
             .mount(&server)
@@ -442,7 +463,7 @@ mod tests {
 
         let done = client
             .analytics()
-            .get_report_instance("00O", "0LGdone")
+            .get_report_instance(&sf_id("00O000000000001"), &sf_id("0LG00000000done"))
             .await
             .must();
         assert!(done.fact_map.contains_key("T!T"));
@@ -454,7 +475,7 @@ mod tests {
 
         Mock::given(method("DELETE"))
             .and(path(
-                "/services/data/v68.0/analytics/reports/00O/instances/0LG",
+                "/services/data/v68.0/analytics/reports/00O000000000001/instances/0LG000000000001",
             ))
             .respond_with(ResponseTemplate::new(204))
             .expect(1)
@@ -463,7 +484,7 @@ mod tests {
 
         client
             .analytics()
-            .delete_report_instance("00O", "0LG")
+            .delete_report_instance(&sf_id("00O000000000001"), &sf_id("0LG000000000001"))
             .await
             .must();
     }
@@ -473,9 +494,11 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/reports/00O/describe"))
+            .and(path(
+                "/services/data/v68.0/analytics/reports/00O000000000001/describe",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "reportMetadata": { "id": "00O", "reportFormat": "MATRIX" },
+                "reportMetadata": { "id": "00O000000000001", "reportFormat": "MATRIX" },
                 "reportTypeMetadata": { "categories": [] },
                 "reportExtendedMetadata": {
                     "detailColumnInfo": {},
@@ -486,7 +509,11 @@ mod tests {
             .mount(&server)
             .await;
 
-        let describe = client.analytics().describe_report("00O").await.must();
+        let describe = client
+            .analytics()
+            .describe_report(&sf_id("00O000000000001"))
+            .await
+            .must();
         assert_eq!(
             describe.report_metadata.report_format,
             Some(ReportFormat::Matrix)
@@ -503,11 +530,11 @@ mod tests {
             .and(path("/services/data/v68.0/analytics/reports"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
                 {
-                    "id": "00O1",
+                    "id": "00O000000000001",
                     "name": "Closed Won This Quarter",
-                    "url": "/services/data/v68.0/analytics/reports/00O1",
-                    "describeUrl": "/services/data/v68.0/analytics/reports/00O1/describe",
-                    "instancesUrl": "/services/data/v68.0/analytics/reports/00O1/instances"
+                    "url": "/services/data/v68.0/analytics/reports/00O000000000001",
+                    "describeUrl": "/services/data/v68.0/analytics/reports/00O000000000001/describe",
+                    "instancesUrl": "/services/data/v68.0/analytics/reports/00O000000000001/instances"
                 }
             ])))
             .mount(&server)
@@ -515,7 +542,7 @@ mod tests {
 
         let reports = client.analytics().list_reports().await.must();
         assert_eq!(reports.len(), 1);
-        assert_eq!(reports[0].id.as_deref(), Some("00O1"));
+        assert_eq!(reports[0].id, Some(sf_id("00O000000000001")));
         assert_eq!(reports[0].name.as_deref(), Some("Closed Won This Quarter"));
         assert!(reports[0].describe_url.is_some());
     }
@@ -604,7 +631,9 @@ mod tests {
         let (server, client) = setup().await;
 
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/analytics/reports/00Obad"))
+            .and(path(
+                "/services/data/v68.0/analytics/reports/00O000000000bad",
+            ))
             .respond_with(
                 ResponseTemplate::new(404).set_body_json(serde_json::json!([{
                     "message": "The requested resource does not exist",
@@ -614,7 +643,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client.analytics().run_report("00Obad", true).await;
+        let result = client
+            .analytics()
+            .run_report(&sf_id("00O000000000bad"), true)
+            .await;
         let Err(err) = result else {
             panic!("Expected an error");
         };

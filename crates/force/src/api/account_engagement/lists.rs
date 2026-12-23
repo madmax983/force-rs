@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ const LIST_MEMBERSHIPS: &str = "objects/list-memberships";
 pub struct List {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Internal list name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -38,10 +38,10 @@ pub struct List {
     pub is_dynamic: Option<bool>,
     /// Containing folder id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder_id: Option<i64>,
+    pub folder_id: Option<AccountEngagementId>,
     /// Associated campaign id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub campaign_id: Option<i64>,
+    pub campaign_id: Option<AccountEngagementId>,
     /// Creation timestamp (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
@@ -59,13 +59,13 @@ pub struct List {
 pub struct ListMembership {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// The list this membership belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub list_id: Option<i64>,
+    pub list_id: Option<AccountEngagementId>,
     /// The prospect this membership belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub prospect_id: Option<i64>,
+    pub prospect_id: Option<AccountEngagementId>,
     /// Whether the prospect opted out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opted_out: Option<bool>,
@@ -105,7 +105,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_list(&self, id: &str, fields: &str) -> Result<List> {
+    pub async fn get_list(&self, id: AccountEngagementId, fields: &str) -> Result<List> {
         self.read_object(LISTS, id, fields).await
     }
 
@@ -123,7 +123,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn update_list(&self, id: &str, list: &List) -> Result<List> {
+    pub async fn update_list(&self, id: AccountEngagementId, list: &List) -> Result<List> {
         self.update_object(LISTS, id, list).await
     }
 
@@ -132,7 +132,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or returns a non-success status.
-    pub async fn delete_list(&self, id: &str) -> Result<()> {
+    pub async fn delete_list(&self, id: AccountEngagementId) -> Result<()> {
         self.delete_object(LISTS, id).await
     }
 
@@ -157,7 +157,11 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_list_membership(&self, id: &str, fields: &str) -> Result<ListMembership> {
+    pub async fn get_list_membership(
+        &self,
+        id: AccountEngagementId,
+        fields: &str,
+    ) -> Result<ListMembership> {
         self.read_object(LIST_MEMBERSHIPS, id, fields).await
     }
 
@@ -180,7 +184,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// Returns an error if the request fails or the response cannot be decoded.
     pub async fn update_list_membership(
         &self,
-        id: &str,
+        id: AccountEngagementId,
         membership: &ListMembership,
     ) -> Result<ListMembership> {
         self.update_object(LIST_MEMBERSHIPS, id, membership).await
@@ -191,7 +195,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or returns a non-success status.
-    pub async fn delete_list_membership(&self, id: &str) -> Result<()> {
+    pub async fn delete_list_membership(&self, id: AccountEngagementId) -> Result<()> {
         self.delete_object(LIST_MEMBERSHIPS, id).await
     }
 }
@@ -255,7 +259,7 @@ mod tests {
             ..Default::default()
         };
         let created = handler.create_list(&input).await.must();
-        assert_eq!(created.id, Some(11));
+        assert_eq!(created.id, Some(11.into()));
     }
 
     #[tokio::test]
@@ -275,8 +279,8 @@ mod tests {
             .query_list_memberships("id,listId,prospectId", &[])
             .await
             .must();
-        assert_eq!(page.values[0].list_id, Some(10));
-        assert_eq!(page.values[0].prospect_id, Some(5));
+        assert_eq!(page.values[0].list_id, Some(10.into()));
+        assert_eq!(page.values[0].prospect_id, Some(5.into()));
     }
 
     #[tokio::test]
@@ -296,12 +300,12 @@ mod tests {
 
         let handler = handler_for(&server).await;
         let input = ListMembership {
-            list_id: Some(10),
-            prospect_id: Some(5),
+            list_id: Some(10.into()),
+            prospect_id: Some(5.into()),
             ..Default::default()
         };
         let created = handler.create_list_membership(&input).await.must();
-        assert_eq!(created.id, Some(77));
+        assert_eq!(created.id, Some(77.into()));
     }
 
     #[tokio::test]
@@ -314,6 +318,6 @@ mod tests {
             .await;
 
         let handler = handler_for(&server).await;
-        handler.delete_list_membership("77").await.must();
+        handler.delete_list_membership(77.into()).await.must();
     }
 }
