@@ -4,7 +4,7 @@ What is left to build in the `force-rs` workspace, after a summary of what shipp
 Details: [CHANGELOG.md](../CHANGELOG.md). Usage: [guide/surfaces/](guide/surfaces/README.md).
 Specs for unbuilt work: [vantage/](vantage/README.md). Decisions: [adr/](adr/README.md).
 
-Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
+Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes (preview).
 
 ## Shipped
 
@@ -47,8 +47,21 @@ Last reviewed: 2026-12-04, against `trunk-dev` at the v0.6.0 release.
 
 ## Next
 
-Every ranked item has shipped. Open work is in the narrowed specs below and in
-[docs/vantage/](vantage/README.md).
+Spring '27 (API v69.0) work, in order. Other open work is in the narrowed specs below
+and in [docs/vantage/](vantage/README.md).
+
+1. **v69.0 as the default version.** `ApiVersion::V69` exists; `DEFAULT` and
+   `MAX_TESTED` stay at v68.0 until production orgs have Spring '27 (expected February 2027).
+2. **[API Catalog REST APIs](https://help.salesforce.com/s/articleView?id=release-notes.rn_api_catalog_connect_rest_api_endpoints.htm&release=266&type=5)**
+   (`api_catalog`): list, inspect and delete REST APIs, versions and connections under
+   `/api-catalog/rest-apis` (v69.0+).
+3. **[Apex symbols for sObjects](https://help.salesforce.com/s/articleView?id=release-notes.rn_apex_symbol_api_updates.htm&release=266&type=5)**
+   (`tooling`, Beta): `category=sobject` and the `minVersion`/`maxVersion` fields.
+4. **[GraphQL](https://help.salesforce.com/s/articleView?id=release-notes.rn_api_graphql.htm&release=266&type=5)**
+   (`graphql`): `Accept-Language` for labels and read-only queries over `GET`.
+5. **Marketing Cloud Engagement** (`force-marketingcloud`):
+   [automations by `CustomerKey`](https://help.salesforce.com/s/articleView?id=release-notes.rn_mce_automation_api_customerkey.htm&release=266&type=5)
+   and the [Package Manager API](https://help.salesforce.com/s/articleView?id=release-notes.rn_mce_package_manager_api.htm&release=266&type=5).
 
 ### Narrowed specs
 

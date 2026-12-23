@@ -51,6 +51,9 @@ let deployed = md.poll_deploy(&deploy_id, MetadataPollPolicy::default()).await?;
 println!("deployed {} components", deployed.number_components_deployed);
 ```
 
+`TestLevel::RunRelevantTests` runs only the tests that Salesforce finds relevant to
+the deployed Apex. Mark a class `@IsTest(critical=true)` to always run it.
+
 ## Methods
 
 | Method | Call | Returns |

@@ -5,10 +5,14 @@
 //!
 //! # Salesforce API
 //!
-//! **Endpoint:** `GET /services/data/v68.0/tooling/executeAnonymous/?anonymousBody={code}`
+//! **Endpoint:** `/services/data/vXX.0/tooling/executeAnonymous`
 //!
-//! The code is URL-encoded and sent as a query parameter. Salesforce compiles
-//! and executes the Apex code in the context of the authenticated user's org.
+//! - v69.0 and later: `POST` with `{"anonymousBody": code}`. This keeps the code
+//!   out of access logs and has no URL length limit.
+//! - Below v69.0: `GET` with the code in the `anonymousBody` query parameter.
+//!
+//! Salesforce compiles and executes the Apex code in the context of the
+//! authenticated user's org.
 //!
 //! # Examples
 //!
@@ -26,12 +30,16 @@
 //! ```
 
 use crate::api::rest_operation::RestOperation;
+use crate::types::ApiVersion;
 use serde::{Deserialize, Serialize};
+
+/// First version that accepts `POST` on `executeAnonymous`.
+const POST_MIN_VERSION: ApiVersion = ApiVersion::V69;
 
 /// Result of executing anonymous Apex code via the Tooling API.
 ///
 /// This struct maps directly to the JSON response from
-/// `GET /services/data/v68.0/tooling/executeAnonymous/`.
+/// `/services/data/vXX.0/tooling/executeAnonymous`.
 ///
 /// Three outcome states are possible:
 ///
@@ -85,8 +93,10 @@ impl ExecuteAnonymousResult {
 impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     /// Executes anonymous Apex code in the authenticated org.
     ///
-    /// The code string is URL-encoded and sent as the `anonymousBody` query
-    /// parameter to the Tooling API's `executeAnonymous` endpoint.
+    /// With `api_version` v69.0 or later the code goes in a `POST` body.
+    /// Earlier versions only accept `GET`, with the code in the URL. The
+    /// `latest` alias also uses `GET`: it can resolve to v68.0, and every
+    /// version still accepts `GET`.
     ///
     /// # Arguments
     ///
@@ -131,12 +141,16 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
             .resolve_url("tooling/executeAnonymous")
             .await?;
 
-        let request = self
-            .session()
-            .get(&url)
-            .query(&[("anonymousBody", code)])
-            .build()
-            .map_err(crate::error::HttpError::from)?;
+        // `latest` has no number, so it takes the `GET` path.
+        let accepts_post = ApiVersion::config_major(&self.session().config.api_version)
+            .is_some_and(|major| major >= POST_MIN_VERSION.major());
+        let request = if accepts_post {
+            let body = serde_json::json!({ "anonymousBody": code });
+            self.session().post(&url).json(&body)
+        } else {
+            self.session().get(&url).query(&[("anonymousBody", code)])
+        };
+        let request = request.build().map_err(crate::error::HttpError::from)?;
 
         self.session()
             .send_request_and_decode(request, "Execute anonymous Apex failed")
@@ -150,7 +164,7 @@ mod tests {
     use crate::client::builder;
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::Must;
-    use wiremock::matchers::{method, path, query_param};
+    use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     // ── Deserialization tests ────────────────────────────────────────
@@ -400,6 +414,101 @@ mod tests {
                 .exception_stack_trace
                 .as_deref()
                 .is_some_and(|t| t.contains("AnonymousBlock"))
+        );
+    }
+
+    async fn versioned_client(
+        server: &MockServer,
+        version: &str,
+    ) -> crate::client::ForceClient<MockAuthenticator> {
+        builder()
+            .config(crate::config::ClientConfig {
+                api_version: version.parse().must(),
+                ..Default::default()
+            })
+            .authenticate(MockAuthenticator::new("test_token", &server.uri()))
+            .build()
+            .await
+            .must()
+    }
+
+    fn success_body() -> serde_json::Value {
+        serde_json::json!({
+            "line": -1,
+            "column": -1,
+            "compiled": true,
+            "success": true,
+            "compileProblem": null,
+            "exceptionMessage": null,
+            "exceptionStackTrace": null
+        })
+    }
+
+    #[tokio::test]
+    async fn test_execute_anonymous_posts_body_from_v69() {
+        // Quotes, `&` and newlines must survive without URL encoding.
+        let apex_code = "String s = 'a&b=c';\nSystem.debug(s + \"é\");";
+        for version in ["v69.0", "v70.0"] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path(format!(
+                    "/services/data/{version}/tooling/executeAnonymous"
+                )))
+                .and(body_json(serde_json::json!({ "anonymousBody": apex_code })))
+                .and(query_param_is_missing("anonymousBody"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(success_body()))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let client = versioned_client(&server, version).await;
+            let result = client.tooling().execute_anonymous(apex_code).await.must();
+            assert!(result.is_success(), "{version}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_anonymous_uses_get_below_v69_and_on_latest() {
+        for version in ["v55.0", "v68.0", "latest"] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/services/data/{version}/tooling/executeAnonymous"
+                )))
+                .and(query_param("anonymousBody", "Integer i = 1;"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(success_body()))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let client = versioned_client(&server, version).await;
+            let result = client
+                .tooling()
+                .execute_anonymous("Integer i = 1;")
+                .await
+                .must();
+            assert!(result.is_success(), "{version}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_anonymous_post_is_not_retried_on_server_error() {
+        // The Apex may have run before the 5xx, so a resend could run it twice.
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/services/data/v69.0/tooling/executeAnonymous"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = versioned_client(&server, "v69.0").await;
+        assert!(
+            client
+                .tooling()
+                .execute_anonymous("insert new Account(Name = 'x');")
+                .await
+                .is_err()
         );
     }
 

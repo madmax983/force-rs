@@ -152,8 +152,17 @@ device. No redirect URI, no secret in the app.
 
 **Feature gate:** `device_flow`.
 
-**Connected App:** check **Enable for Device Flow**. Add the `refresh_token`
-scope to stay signed in.
+**App:** a local **External Client App**. Since 2026-11-30 Salesforce
+[rejects this flow](https://help.salesforce.com/s/articleView?id=005461280&type=1)
+from Connected Apps, packaged apps and any app that does not meet all of these:
+
+- *Distribution State* is **Local**.
+- **Enable Device Flow** is on, and no other OAuth flow is.
+- The callback URL is `https://localhost`, a custom URL scheme, your My Domain, a
+  custom domain set up in the org, or a Salesforce domain. The flow never calls it.
+
+Add the `refresh_token` scope to stay signed in. An app that also needs another flow
+needs a second External Client App.
 
 <!-- onramp-fragment: device_flow -->
 ```rust
@@ -178,6 +187,8 @@ After `wait_for_token`, pass the flow to the builder: it reuses that token
 instead of prompting again.
 
 **Gotchas:**
+- `The device flow is supported only for local external client apps` means the app
+  breaks one of the rules above.
 - `authenticate` blocks until the user acts, up to the 10-minute code lifetime.
 - Polls wait `interval` (default 5 s, max 60 s); `slow_down` adds 5 s.
 - Denial and expiry are `AuthenticationError::TokenRequestFailed` starting with

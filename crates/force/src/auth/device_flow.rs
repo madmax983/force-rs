@@ -10,7 +10,7 @@
 //!
 //! As an [`Authenticator`], `DeviceFlow` does all three steps on its own and
 //! shows the code through its prompt (stderr by default, see
-//! [`DeviceFlow::on_prompt`]). A `refresh_token` (Connected App scope
+//! [`DeviceFlow::on_prompt`]). A `refresh_token` (app scope
 //! `refresh_token`) is stored and used first on every later token request,
 //! so the user is asked again only once it is revoked or expired.
 //!
@@ -176,7 +176,18 @@ type PromptFn = dyn Fn(&DeviceAuthorization) + Send + Sync;
 /// Use with [`ForceClientBuilder::authenticate`](crate::client::ForceClientBuilder),
 /// or drive the steps yourself with [`start`](Self::start),
 /// [`poll`](Self::poll) and [`wait_for_token`](Self::wait_for_token).
-/// The Connected App must have **Enable for Device Flow** checked.
+///
+/// # App requirements
+///
+/// Since 2026-11-30 Salesforce [rejects this flow][kb] from Connected Apps and
+/// packaged apps. The app must be an External Client App with:
+///
+/// - the distribution state **Local**;
+/// - **Enable Device Flow** on, and no other OAuth flow;
+/// - a callback URL of `https://localhost`, a custom URL scheme, your My Domain,
+///   a custom domain set up in the org, or a Salesforce domain.
+///
+/// [kb]: https://help.salesforce.com/s/articleView?id=005461280&type=1
 #[derive(Clone)]
 pub struct DeviceFlow {
     client_id: String,
@@ -216,7 +227,7 @@ fn default_prompt(a: &DeviceAuthorization) {
 }
 
 impl DeviceFlow {
-    /// Creates a flow for the Connected App `client_id` (consumer key).
+    /// Creates a flow for the External Client App `client_id` (consumer key).
     pub fn new(client_id: impl Into<String>, token_url: impl Into<String>) -> Self {
         Self {
             client_id: client_id.into(),

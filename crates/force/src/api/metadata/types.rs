@@ -59,6 +59,9 @@ pub enum TestLevel {
     NoTestRun,
     /// Only the tests named in [`DeployOptions::run_tests`].
     RunSpecifiedTests,
+    /// Only the tests that Salesforce finds relevant to the deployed Apex,
+    /// plus classes marked `@IsTest(critical=true)`.
+    RunRelevantTests,
     /// All local tests (the production default when Apex is deployed).
     RunLocalTests,
     /// All tests, including managed-package tests.
@@ -72,6 +75,7 @@ impl TestLevel {
         match self {
             Self::NoTestRun => "NoTestRun",
             Self::RunSpecifiedTests => "RunSpecifiedTests",
+            Self::RunRelevantTests => "RunRelevantTests",
             Self::RunLocalTests => "RunLocalTests",
             Self::RunAllTestsInOrg => "RunAllTestsInOrg",
         }
@@ -504,6 +508,7 @@ mod tests {
         for (level, s) in [
             (TestLevel::NoTestRun, "NoTestRun"),
             (TestLevel::RunSpecifiedTests, "RunSpecifiedTests"),
+            (TestLevel::RunRelevantTests, "RunRelevantTests"),
             (TestLevel::RunLocalTests, "RunLocalTests"),
             (TestLevel::RunAllTestsInOrg, "RunAllTestsInOrg"),
         ] {
