@@ -17,6 +17,7 @@ use force::auth::{AccessToken, Authenticator, TokenResponse};
 use force::client::{ForceClient, builder};
 use force::config::ClientConfig;
 use force::error::{ConfigError, ForceError};
+use force::types::{ApiVersion, ApiVersionSetting};
 use force_pubsub::{PubSubConfig, PubSubHandler};
 use serde::Deserialize;
 
@@ -97,7 +98,7 @@ impl Authenticator for EnvAuthenticator {
 #[derive(Debug, Clone)]
 struct LiveConfig {
     auth: LiveAuth,
-    api_version: String,
+    api_version: ApiVersionSetting,
     test_timeout: Duration,
     pubsub_endpoint: String,
     pubsub_topic: String,
@@ -422,7 +423,7 @@ fn load_live_config() -> Option<LiveConfig> {
 
     Some(LiveConfig {
         auth,
-        api_version: std::env::var("SF_API_VERSION").unwrap_or_else(|_| "v62.0".to_string()),
+        api_version: api_version_from_env(),
         test_timeout: Duration::from_secs(env_u64("SF_LIVE_TEST_TIMEOUT_SECS", 120)),
         pubsub_endpoint: env_string("SF_PUBSUB_ENDPOINT")
             .unwrap_or_else(|| DEFAULT_PUBSUB_ENDPOINT.to_string()),
@@ -430,9 +431,18 @@ fn load_live_config() -> Option<LiveConfig> {
     })
 }
 
+/// Parses an API version from the environment, or `v62.0` when unset.
+fn api_version_from_env() -> ApiVersionSetting {
+    let raw = env_string("SF_API_VERSION");
+    raw.map_or(ApiVersionSetting::Pinned(ApiVersion::V62), |v| {
+        v.parse()
+            .unwrap_or_else(|e| panic!("invalid SF_API_VERSION {v:?}: {e}"))
+    })
+}
+
 async fn create_live_client(config: &LiveConfig) -> force::error::Result<ForceClient<LiveAuth>> {
     let client_config = ClientConfig {
-        api_version: config.api_version.clone(),
+        api_version: config.api_version,
         ..Default::default()
     };
 

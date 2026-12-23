@@ -189,18 +189,23 @@ impl<A: crate::auth::Authenticator> SoapHandler<A> {
     ///
     /// The `latest` alias is a REST feature. SOAP needs a numeric version.
     fn soap_url(&self, instance_url: &str) -> Result<String> {
-        if crate::types::ApiVersion::is_latest_alias(&self.inner.config.api_version) {
-            return Err(crate::error::ForceError::InvalidInput(
-                "SOAP needs a numeric api_version (for example v68.0); 'latest' is a REST alias"
-                    .to_string(),
-            ));
-        }
-        let version = self.inner.config.api_version.trim_start_matches('v');
+        let version = self
+            .inner
+            .config
+            .api_version
+            .pinned()
+            .ok_or_else(|| {
+                crate::error::ForceError::InvalidInput(
+                    "SOAP needs a pinned api_version (for example v68.0); 'latest' is a REST alias"
+                        .to_string(),
+                )
+            })?
+            .number();
         let base = instance_url.trim_end_matches('/');
         let mut url = String::with_capacity(base.len() + version.len() + 16);
         url.push_str(base);
         url.push_str("/services/Soap/u/");
-        url.push_str(version);
+        url.push_str(&version);
         Ok(url)
     }
 

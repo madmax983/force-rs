@@ -11,15 +11,19 @@ Run reports and dashboards and read their results and metadata over
 Synchronous runs return at most 2000 detail rows; for more, use an async instance.
 
 ```rust
+use force::types::SalesforceId;
+
+let report = SalesforceId::new("00O3000000B5Yn2")?;
+
 // Synchronous run with detail rows.
-let results = client.analytics().run_report("00O3000000B5Yn2", true).await?;
+let results = client.analytics().run_report(&report, true).await?;
 let grand_total = &results.fact_map["T!T"].aggregates[0];
 println!("total = {}", grand_total.label);
 
 // Asynchronous run: start an instance, then poll for results.
-let instance = client.analytics().run_report_async("00O3000000B5Yn2", true).await?;
+let instance = client.analytics().run_report_async(&report, true).await?;
 let done = client.analytics()
-    .get_report_instance("00O3000000B5Yn2", &instance.id)
+    .get_report_instance(&report, &instance.id)
     .await?;
 ```
 
@@ -44,9 +48,12 @@ let done = client.analytics()
 ## Dashboards
 
 ```rust
-let dash = client.analytics().get_dashboard_results("01Z3000000ABCDE").await?;
-let status = client.analytics().refresh_dashboard("01Z3000000ABCDE").await?;
-let poll = client.analytics().get_dashboard_status("01Z3000000ABCDE").await?;
+use force::types::SalesforceId;
+
+let id = SalesforceId::new("01Z3000000ABCDE")?;
+let dash = client.analytics().get_dashboard_results(&id).await?;
+let status = client.analytics().refresh_dashboard(&id).await?;
+let poll = client.analytics().get_dashboard_status(&id).await?;
 ```
 
 | Method | Purpose |

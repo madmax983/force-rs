@@ -4,7 +4,7 @@
 //! operations for compiling and downloading personal data exports.
 
 use super::ConsentHandler;
-use super::types::{PortabilityRequest, PortabilityResponse};
+use super::types::{PortabilityRequest, PortabilityRequestId, PortabilityResponse};
 use crate::error::{HttpError, Result};
 
 impl<A: crate::auth::Authenticator> ConsentHandler<A> {
@@ -59,9 +59,9 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     ///
     /// ```no_run
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> Result<(), Box<dyn std::error::Error>> {
-    /// # use force::api::consent::PortabilityStatus;
+    /// # use force::api::consent::{PortabilityRequestId, PortabilityStatus};
     /// let status = client.consent()
-    ///     .check_portability_status("req-001")
+    ///     .check_portability_status(&PortabilityRequestId::new("req-001")?)
     ///     .await?;
     ///
     /// match status.status {
@@ -72,8 +72,11 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn check_portability_status(&self, request_id: &str) -> Result<PortabilityResponse> {
-        let url = self.resolve_portability_url(request_id).await?;
+    pub async fn check_portability_status(
+        &self,
+        request_id: &PortabilityRequestId,
+    ) -> Result<PortabilityResponse> {
+        let url = self.resolve_portability_url(request_id.as_str()).await?;
         let request = self.inner.get(&url).build().map_err(HttpError::from)?;
         self.inner
             .send_request_and_decode(request, "Portability status check failed")
@@ -83,11 +86,15 @@ impl<A: crate::auth::Authenticator> ConsentHandler<A> {
 
 #[cfg(test)]
 mod tests {
-    use crate::api::consent::{PortabilityRequest, PortabilityStatus};
+    use crate::api::consent::{PortabilityRequest, PortabilityRequestId, PortabilityStatus};
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::Must;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn request_id(id: &str) -> PortabilityRequestId {
+        PortabilityRequestId::new(id).must()
+    }
 
     async fn setup() -> (MockServer, crate::client::ForceClient<MockAuthenticator>) {
         let server = MockServer::start().await;
@@ -118,7 +125,7 @@ mod tests {
         let req = PortabilityRequest::new("Contact", vec!["003xx000003GYk1".to_string()]);
         let resp = client.consent().request_portability(&req).await.must();
 
-        assert_eq!(resp.request_id, "req-001");
+        assert_eq!(resp.request_id.as_str(), "req-001");
         assert_eq!(resp.status, PortabilityStatus::Pending);
         assert!(resp.download_url.is_none());
     }
@@ -160,7 +167,7 @@ mod tests {
 
         let resp = client
             .consent()
-            .check_portability_status("req-001")
+            .check_portability_status(&request_id("req-001"))
             .await
             .must();
 
@@ -184,7 +191,7 @@ mod tests {
 
         let resp = client
             .consent()
-            .check_portability_status("req-001")
+            .check_portability_status(&request_id("req-001"))
             .await
             .must();
 
@@ -210,7 +217,7 @@ mod tests {
 
         let resp = client
             .consent()
-            .check_portability_status("req-002")
+            .check_portability_status(&request_id("req-002"))
             .await
             .must();
 
@@ -235,7 +242,7 @@ mod tests {
 
         let result = client
             .consent()
-            .check_portability_status("nonexistent")
+            .check_portability_status(&request_id("nonexistent"))
             .await;
         assert!(result.is_err());
     }

@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ const OBJECT: &str = "objects/campaigns";
 pub struct Campaign {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Campaign name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -31,10 +31,10 @@ pub struct Campaign {
     pub cost: Option<f64>,
     /// Containing folder id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder_id: Option<i64>,
+    pub folder_id: Option<AccountEngagementId>,
     /// Parent campaign id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent_campaign_id: Option<i64>,
+    pub parent_campaign_id: Option<AccountEngagementId>,
     /// Creation timestamp (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
@@ -68,7 +68,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_campaign(&self, id: &str, fields: &str) -> Result<Campaign> {
+    pub async fn get_campaign(&self, id: AccountEngagementId, fields: &str) -> Result<Campaign> {
         self.read_object(OBJECT, id, fields).await
     }
 
@@ -140,6 +140,6 @@ mod tests {
             ..Default::default()
         };
         let created = handler.create_campaign(&input).await.must();
-        assert_eq!(created.id, Some(4));
+        assert_eq!(created.id, Some(4.into()));
     }
 }

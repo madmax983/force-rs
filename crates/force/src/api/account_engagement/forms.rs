@@ -2,7 +2,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::AccountEngagementHandler;
-use super::types::QueryResponse;
+use super::types::{AccountEngagementId, QueryResponse};
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -18,16 +18,16 @@ const OBJECT: &str = "objects/forms";
 pub struct Form {
     /// Numeric id (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
+    pub id: Option<AccountEngagementId>,
     /// Form name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Associated campaign id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub campaign_id: Option<i64>,
+    pub campaign_id: Option<AccountEngagementId>,
     /// Containing folder id.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder_id: Option<i64>,
+    pub folder_id: Option<AccountEngagementId>,
     /// HTML embed code (read-only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_code: Option<String>,
@@ -67,7 +67,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or the response cannot be decoded.
-    pub async fn get_form(&self, id: &str, fields: &str) -> Result<Form> {
+    pub async fn get_form(&self, id: AccountEngagementId, fields: &str) -> Result<Form> {
         self.read_object(OBJECT, id, fields).await
     }
 
@@ -85,7 +85,7 @@ impl<A: crate::auth::Authenticator> AccountEngagementHandler<A> {
     /// # Errors
     ///
     /// Returns an error if the request fails or returns a non-success status.
-    pub async fn delete_form(&self, id: &str) -> Result<()> {
+    pub async fn delete_form(&self, id: AccountEngagementId) -> Result<()> {
         self.delete_object(OBJECT, id).await
     }
 }
@@ -146,7 +146,7 @@ mod tests {
             ..Default::default()
         };
         let created = handler.create_form(&input).await.must();
-        assert_eq!(created.id, Some(13));
+        assert_eq!(created.id, Some(13.into()));
     }
 
     #[tokio::test]
@@ -159,6 +159,6 @@ mod tests {
             .await;
 
         let handler = handler_for(&server).await;
-        handler.delete_form("13").await.must();
+        handler.delete_form(13.into()).await.must();
     }
 }

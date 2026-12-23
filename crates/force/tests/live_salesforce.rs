@@ -36,6 +36,7 @@ use force::config::ClientConfig;
 use force::error::ForceError;
 use force::error::HttpError;
 use force::error::Result;
+use force::types::{ApiVersion, ApiVersionSetting};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -491,7 +492,7 @@ fn load_runtime_config() -> LiveRuntimeConfig {
 
 struct LiveConfig {
     auth: LiveAuth,
-    api_version: String,
+    api_version: ApiVersionSetting,
     runtime: LiveRuntimeConfig,
 }
 
@@ -518,9 +519,20 @@ fn load_live_auth() -> Option<LiveAuth> {
     try_sf_cli_auth()
 }
 
+/// Parses an API version from the environment, or `v62.0` when unset.
+fn api_version_from_env() -> ApiVersionSetting {
+    let raw = std::env::var("SF_API_VERSION")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    raw.map_or(ApiVersionSetting::Pinned(ApiVersion::V62), |v| {
+        v.parse()
+            .unwrap_or_else(|e| panic!("invalid SF_API_VERSION {v:?}: {e}"))
+    })
+}
+
 fn load_live_config() -> Option<LiveConfig> {
     let auth = load_live_auth()?;
-    let api_version = std::env::var("SF_API_VERSION").unwrap_or_else(|_| "v62.0".to_string());
+    let api_version = api_version_from_env();
     Some(LiveConfig {
         auth,
         api_version,
@@ -530,7 +542,7 @@ fn load_live_config() -> Option<LiveConfig> {
 
 async fn create_live_client(config: &LiveConfig) -> Result<ForceClient<LiveAuth>> {
     let client_config = ClientConfig {
-        api_version: config.api_version.clone(),
+        api_version: config.api_version,
         ..Default::default()
     };
 
@@ -1914,7 +1926,7 @@ mod data_cloud_tests {
     /// Creates a client with Data Cloud configured.
     async fn create_dc_client(config: &LiveConfig) -> Result<ForceClient<LiveAuth>> {
         let client_config = ClientConfig {
-            api_version: config.api_version.clone(),
+            api_version: config.api_version,
             ..Default::default()
         };
 

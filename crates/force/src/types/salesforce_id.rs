@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str::FromStr;
 
 /// A validated Salesforce record ID.
 ///
@@ -27,6 +28,16 @@ use std::fmt;
 /// // 18-character ID
 /// let id = SalesforceId::new("001000000000001AAA").unwrap();
 /// assert_eq!(id.as_str(), "001000000000001AAA");
+/// ```
+///
+/// API methods that put an ID in a URL take this type, so an unchecked string
+/// cannot redirect the request:
+///
+/// ```compile_fail,E0308
+/// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) {
+/// use force::api::RestOperation;
+/// let _ = client.rest().delete("Account", "../Contact/003000000000001AAA").await;
+/// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -170,6 +181,22 @@ impl TryFrom<String> for SalesforceId {
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::new(value)
+    }
+}
+
+impl TryFrom<&str> for SalesforceId {
+    type Error = SalesforceIdError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl FromStr for SalesforceId {
+    type Err = SalesforceIdError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::new(s)
     }
 }
 
@@ -318,6 +345,16 @@ mod tests {
 
         // Their checksums should differ
         assert_ne!(id1.to_18().as_str(), id2.to_18().as_str());
+    }
+
+    #[test]
+    fn test_parse_and_try_from_str() {
+        let parsed: SalesforceId = "001000000000001AAA".parse().must();
+        assert_eq!(parsed, SalesforceId::try_from("001000000000001AAA").must());
+        assert_eq!(
+            "../../sobjects/001".parse::<SalesforceId>(),
+            Err(SalesforceIdError::InvalidCharacters)
+        );
     }
 
     #[test]

@@ -142,11 +142,11 @@ impl<A: Authenticator> CompositeGraphRequest<A> {
         // sub-request URL to be the absolute path from the API root
         // (`/services/data/v62.0/query?...`). A bare `query?q=...` is otherwise
         // rejected with `PROCESSING_HALTED: "... is not a valid url"`.
-        let api_version = self.handler.inner.config.api_version.as_str();
+        let api_version = self.handler.inner.config.api_version.to_string();
         let mut graphs = self.graphs;
         for graph in &mut graphs {
             for request in &mut graph.composite_request {
-                request.url = normalize_graph_subrequest_url(&request.url, api_version);
+                request.url = normalize_graph_subrequest_url(&request.url, &api_version);
             }
         }
 
@@ -676,7 +676,7 @@ mod tests {
 
         let mock_server = MockServer::start().await;
         let config = ClientConfig {
-            api_version: "v62.0".to_string(),
+            api_version: crate::types::ApiVersion::V62.into(),
             environment: Environment::Production,
             timeout: std::time::Duration::from_secs(30),
             max_retries: 3,

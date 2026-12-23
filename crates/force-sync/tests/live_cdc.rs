@@ -49,7 +49,7 @@ use force::api::RestOperation as _;
 use force::auth::{AccessToken, Authenticator, TokenResponse};
 use force::client::{ForceClient, builder};
 use force::config::ClientConfig;
-use force::types::SalesforceId;
+use force::types::{ApiVersion, ApiVersionSetting, SalesforceId};
 use force_pubsub::{PubSubConfig, PubSubHandler, ReplayPreset};
 use serde_json::{Map, Value, json};
 
@@ -208,13 +208,22 @@ fn load_live_auth() -> Option<LiveAuth> {
 
 struct CdcTier {
     auth: LiveAuth,
-    api_version: String,
+    api_version: ApiVersionSetting,
     pubsub_endpoint: String,
     object_name: String,
     external_id_field: String,
     update_field: String,
     record_fields: Map<String, Value>,
     topic: Option<String>,
+}
+
+/// Parses an API version from the environment, or `v62.0` when unset.
+fn api_version_from_env() -> ApiVersionSetting {
+    let raw = env_string("SF_API_VERSION");
+    raw.map_or(ApiVersionSetting::Pinned(ApiVersion::V62), |v| {
+        v.parse()
+            .unwrap_or_else(|e| panic!("invalid SF_API_VERSION {v:?}: {e}"))
+    })
 }
 
 /// Loads the tier, or prints why the test skips.
@@ -244,7 +253,7 @@ fn load_cdc_tier(test_name: &str) -> Result<Option<CdcTier>> {
 
     Ok(Some(CdcTier {
         auth,
-        api_version: env_string("SF_API_VERSION").unwrap_or_else(|| "v62.0".to_owned()),
+        api_version: api_version_from_env(),
         pubsub_endpoint: env_string("SF_PUBSUB_ENDPOINT")
             .unwrap_or_else(|| DEFAULT_PUBSUB_ENDPOINT.to_owned()),
         object_name: env_string("SF_SYNC_CDC_OBJECT").unwrap_or_else(|| "Account".to_owned()),
@@ -261,7 +270,7 @@ impl CdcTier {
     async fn client(&self) -> Result<ForceClient<LiveAuth>> {
         Ok(builder()
             .config(ClientConfig {
-                api_version: self.api_version.clone(),
+                api_version: self.api_version,
                 ..ClientConfig::default()
             })
             .authenticate(self.auth.clone())

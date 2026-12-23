@@ -87,7 +87,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/services/data/v68.0/jobs/ingest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "Open",
                 "operation": "insert",
                 "object": "Account",
@@ -102,7 +102,9 @@ mod tests {
         // exercises internal buffer flushes, but the HTTP contract is a
         // single PUT containing all rows with one header.
         Mock::given(method("PUT"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID/batches"))
+            .and(path(
+                "/services/data/v68.0/jobs/ingest/750000000000001AAA/batches",
+            ))
             .and(body_string("id,name\n001,Batch1\n002,Batch2\n003,Batch3\n"))
             .respond_with(ResponseTemplate::new(201))
             .expect(1)
@@ -111,9 +113,9 @@ mod tests {
 
         // Mock: Close Job
         Mock::given(method("PATCH"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "UploadComplete",
                 "operation": "insert",
                 "object": "Account",
@@ -126,9 +128,9 @@ mod tests {
 
         // Mock: Poll (Complete)
         Mock::given(method("GET"))
-            .and(path("/services/data/v68.0/jobs/ingest/JOB_ID"))
+            .and(path("/services/data/v68.0/jobs/ingest/750000000000001AAA"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "id": "JOB_ID",
+                "id": "750000000000001AAA",
                 "state": "JobComplete",
                 "operation": "insert",
                 "object": "Account",

@@ -42,6 +42,7 @@
 
 mod workflows;
 
+use crate::identity::TaskId;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -230,29 +231,29 @@ pub(crate) trait SyncOps: Send + Sync {
         lease_owner: &str,
         limit: i64,
         lease_for: Duration,
-    ) -> Result<Vec<(i64, Option<String>)>, ForceSyncError>;
+    ) -> Result<Vec<(TaskId, Option<String>)>, ForceSyncError>;
     async fn release_tasks(
         &self,
         lease_owner: &str,
-        task_ids: &[i64],
+        task_ids: &[TaskId],
         reason: &str,
     ) -> Result<(), ForceSyncError>;
     async fn fail_task(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         reason: &str,
     ) -> Result<(), ForceSyncError>;
     async fn prepare_apply(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError>;
     async fn execute_remote(&self, call: &RemoteCall) -> RemoteOutcome;
     async fn finalize_apply(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         resolution: &ApplyResolution,
     ) -> Result<bool, ForceSyncError>;
 }
@@ -289,7 +290,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
         lease_owner: &str,
         limit: i64,
         lease_for: Duration,
-    ) -> Result<Vec<(i64, Option<String>)>, ForceSyncError> {
+    ) -> Result<Vec<(TaskId, Option<String>)>, ForceSyncError> {
         let leased = self
             .store()
             .lease_ready_or_expired_tasks(lease_owner, limit, lease_for)
@@ -297,7 +298,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
         if leased.is_empty() {
             return Ok(Vec::new());
         }
-        let task_ids: Vec<i64> = leased.iter().map(|task| task.task_id).collect();
+        let task_ids: Vec<TaskId> = leased.iter().map(|task| task.task_id).collect();
         Ok(self
             .store()
             .apply_task_keys(&task_ids)
@@ -310,7 +311,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
     async fn release_tasks(
         &self,
         lease_owner: &str,
-        task_ids: &[i64],
+        task_ids: &[TaskId],
         reason: &str,
     ) -> Result<(), ForceSyncError> {
         for task_id in task_ids {
@@ -324,7 +325,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
     async fn fail_task(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         reason: &str,
     ) -> Result<(), ForceSyncError> {
         self.store()
@@ -335,7 +336,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
 
     async fn prepare_apply(
         &self,
-        task_id: i64,
+        task_id: TaskId,
         batch_size: usize,
     ) -> Result<ApplyPlan, ForceSyncError> {
         Self::prepare_apply(self, task_id, batch_size).await
@@ -348,7 +349,7 @@ impl<A: Authenticator + 'static> SyncOps for SyncEngine<A> {
     async fn finalize_apply(
         &self,
         lease_owner: &str,
-        task_id: i64,
+        task_id: TaskId,
         resolution: &ApplyResolution,
     ) -> Result<bool, ForceSyncError> {
         Self::finalize_apply(self, lease_owner, task_id, resolution).await

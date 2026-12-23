@@ -271,10 +271,10 @@ impl<A: Authenticator> BatchRequest<A> {
         // Construct the composite batch URL
         let url = self.handler.inner.resolve_url("composite/batch").await?;
 
-        let api_version = self.handler.inner.config.api_version.as_str();
+        let api_version = self.handler.inner.config.api_version.to_string();
         let mut batch_requests = self.requests;
         for request in &mut batch_requests {
-            request.url = normalize_subrequest_url(std::mem::take(&mut request.url), api_version);
+            request.url = normalize_subrequest_url(std::mem::take(&mut request.url), &api_version);
         }
 
         let request_body = BatchRequestBody {

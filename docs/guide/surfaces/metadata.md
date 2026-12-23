@@ -67,8 +67,8 @@ println!("deployed {} components", deployed.number_components_deployed);
 | `retrieve_and_wait(&request, policy)` | `retrieve` + poll | `RetrieveResult` |
 
 `RetrieveRequest::unpackaged(types)` retrieves named components (a `package.xml` in code);
-`RetrieveRequest::packages(names)` retrieves whole packages. Its `api_version` defaults to the
-client's version.
+`RetrieveRequest::packages(names)` retrieves whole packages. Its `api_version`
+(`Option<ApiVersion>`) defaults to the client's version.
 
 ## Polling
 

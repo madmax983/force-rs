@@ -11,6 +11,7 @@ use super::types::{
 use crate::api::soap::envelope::escape_text;
 use crate::api::soap::parse::{Node, parse_document};
 use crate::error::{ForceError, Result};
+use crate::types::ApiVersion;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
@@ -103,10 +104,10 @@ pub fn deploy_recent_validation_body(validation_id: &AsyncProcessId) -> String {
 }
 
 /// `retrieve` body. `api_version` is used when the request sets none.
-pub fn retrieve_body(request: &RetrieveRequest, api_version: &str) -> String {
-    let version = request.api_version.as_deref().unwrap_or(api_version);
+pub fn retrieve_body(request: &RetrieveRequest, api_version: ApiVersion) -> String {
+    let version = request.api_version.unwrap_or(api_version).number();
     let mut out = String::from("<met:retrieve><met:retrieveRequest>");
-    element(&mut out, "apiVersion", version);
+    element(&mut out, "apiVersion", &version);
     for name in &request.package_names {
         element(&mut out, "packageNames", name);
     }
@@ -124,7 +125,7 @@ pub fn retrieve_body(request: &RetrieveRequest, api_version: &str) -> String {
             element(&mut out, "name", &t.name);
             out.push_str("</met:types>");
         }
-        element(&mut out, "version", version);
+        element(&mut out, "version", &version);
         out.push_str("</met:unpackaged>");
     }
     out.push_str("</met:retrieveRequest></met:retrieve>");
@@ -356,7 +357,7 @@ mod tests {
             PackageTypeMembers::new("CustomObject", ["Account"]),
         ]);
         req.specific_files.push("classes/A.cls".into());
-        let b = retrieve_body(&req, "68.0");
+        let b = retrieve_body(&req, ApiVersion::V68);
         assert_eq!(
             b,
             "<met:retrieve><met:retrieveRequest><met:apiVersion>68.0</met:apiVersion>\
@@ -365,7 +366,7 @@ mod tests {
 <met:types><met:members>Account</met:members><met:name>CustomObject</met:name></met:types>\
 <met:version>68.0</met:version></met:unpackaged></met:retrieveRequest></met:retrieve>"
         );
-        let p = retrieve_body(&RetrieveRequest::packages(["Pkg"]), "60.0");
+        let p = retrieve_body(&RetrieveRequest::packages(["Pkg"]), ApiVersion::V60);
         assert!(p.contains("<met:packageNames>Pkg</met:packageNames>"));
         assert!(!p.contains("unpackaged"));
     }

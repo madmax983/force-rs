@@ -138,23 +138,21 @@ impl<A: crate::auth::Authenticator> MetadataHandler<A> {
         Self { inner }
     }
 
-    /// The configured API version without the `v` prefix, like `68.0`.
-    fn version(&self) -> Result<&str> {
-        let configured = self.inner.config.api_version.as_str();
-        if crate::types::ApiVersion::is_latest_alias(configured) {
-            return Err(crate::error::ForceError::InvalidInput(
-                "the Metadata API needs a numeric api_version (for example v68.0); 'latest' is a REST alias"
+    /// The configured API version. The Metadata API has no `latest` alias.
+    fn version(&self) -> Result<crate::types::ApiVersion> {
+        self.inner.config.api_version.pinned().ok_or_else(|| {
+            crate::error::ForceError::InvalidInput(
+                "the Metadata API needs a pinned api_version (for example v68.0); 'latest' is a REST alias"
                     .to_string(),
-            ));
-        }
-        Ok(configured.trim_start_matches('v'))
+            )
+        })
     }
 
     fn endpoint(&self, instance_url: &str) -> Result<String> {
         Ok(format!(
             "{}/services/Soap/m/{}",
             instance_url.trim_end_matches('/'),
-            self.version()?
+            self.version()?.number()
         ))
     }
 

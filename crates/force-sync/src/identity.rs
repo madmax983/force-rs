@@ -1,6 +1,92 @@
 //! Canonical identity types for synced records.
 
+use std::error::Error;
+use std::fmt;
+
+use bytes::BytesMut;
+use serde::{Deserialize, Serialize};
+use tokio_postgres::types::{FromSql, IsNull, ToSql, Type};
+
 use crate::error::ForceSyncError;
+
+/// Defines a row ID that Postgres and JSON see as a plain `bigint`.
+macro_rules! row_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name(i64);
+
+        impl $name {
+            /// Wraps a row ID read from the database.
+            #[must_use]
+            pub const fn new(id: i64) -> Self {
+                Self(id)
+            }
+
+            /// The ID as an integer.
+            #[must_use]
+            pub const fn get(self) -> i64 {
+                self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+
+        impl ToSql for $name {
+            fn to_sql(
+                &self,
+                ty: &Type,
+                out: &mut BytesMut,
+            ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+                self.0.to_sql(ty, out)
+            }
+
+            fn accepts(ty: &Type) -> bool {
+                <i64 as ToSql>::accepts(ty)
+            }
+
+            tokio_postgres::types::to_sql_checked!();
+        }
+
+        impl<'a> FromSql<'a> for $name {
+            fn from_sql(
+                ty: &Type,
+                raw: &'a [u8],
+            ) -> Result<Self, Box<dyn Error + Sync + Send>> {
+                i64::from_sql(ty, raw).map(Self)
+            }
+
+            fn accepts(ty: &Type) -> bool {
+                <i64 as FromSql>::accepts(ty)
+            }
+        }
+    };
+}
+
+row_id! {
+    /// ID of a `sync_task` row, the unit that is leased and acknowledged.
+    ///
+    /// A [`JournalId`] is not accepted in its place:
+    ///
+    /// ```compile_fail,E0308
+    /// # async fn example(store: force_sync::PgStore, journal_id: force_sync::JournalId) {
+    /// let _ = store.ack_task(journal_id).await;
+    /// # }
+    /// ```
+    TaskId
+}
+
+row_id! {
+    /// ID of a `sync_journal` row, one recorded change.
+    JournalId
+}
 
 /// Canonical identity for a synced record.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -69,7 +155,36 @@ impl SyncKey {
 
 #[cfg(test)]
 mod tests {
-    use super::SyncKey;
+    use super::{JournalId, SyncKey, TaskId};
+    use bytes::BytesMut;
+    use tokio_postgres::types::{FromSql, ToSql, Type};
+
+    #[test]
+    fn row_ids_serialize_as_plain_integers() {
+        let Ok(json) = serde_json::to_string(&TaskId::new(42)) else {
+            panic!("task ID should serialize");
+        };
+        assert_eq!(json, "42");
+        let Ok(id) = serde_json::from_str::<TaskId>("42") else {
+            panic!("task ID should deserialize");
+        };
+        assert_eq!(id, TaskId::new(42));
+        assert_eq!(JournalId::new(7).to_string(), "7");
+    }
+
+    #[test]
+    fn row_ids_use_the_bigint_wire_format() {
+        assert!(<JournalId as ToSql>::accepts(&Type::INT8));
+        assert!(!<JournalId as ToSql>::accepts(&Type::TEXT));
+        assert!(<JournalId as FromSql>::accepts(&Type::INT8));
+        let mut buf = BytesMut::new();
+        assert!(JournalId::new(7).to_sql(&Type::INT8, &mut buf).is_ok());
+        assert_eq!(&buf[..], &7_i64.to_be_bytes());
+        let Ok(read) = JournalId::from_sql(&Type::INT8, &buf) else {
+            panic!("journal ID should decode");
+        };
+        assert_eq!(read.get(), 7);
+    }
 
     #[test]
     fn sync_key_requires_non_empty_parts() {

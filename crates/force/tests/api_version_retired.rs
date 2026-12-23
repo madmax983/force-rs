@@ -40,7 +40,7 @@ async fn server_with_token() -> MockServer {
 
 fn config_with_version(version: &str) -> ClientConfig {
     ClientConfig {
-        api_version: version.to_string(),
+        api_version: version.parse().expect("valid API version"),
         max_retries: 3,
         ..ClientConfig::default()
     }

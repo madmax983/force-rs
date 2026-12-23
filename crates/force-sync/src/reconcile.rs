@@ -1,5 +1,6 @@
 //! Postgres-first reconcile helpers for force-sync.
 
+use crate::identity::{JournalId, TaskId};
 use futures::FutureExt;
 use tokio_postgres::GenericClient;
 
@@ -9,7 +10,7 @@ use crate::{PgStore, error::ForceSyncError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriftItem {
     /// Journal row identifier to repair.
-    pub journal_id: i64,
+    pub journal_id: JournalId,
     /// Canonical tenant identifier.
     pub tenant: String,
     /// Salesforce object name.
@@ -71,7 +72,10 @@ where
         .collect())
 }
 
-async fn enqueue_repair_in_tx<C>(client: &C, journal_id: i64) -> Result<i64, ForceSyncError>
+async fn enqueue_repair_in_tx<C>(
+    client: &C,
+    journal_id: JournalId,
+) -> Result<TaskId, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
@@ -84,8 +88,8 @@ where
 
 async fn existing_repair_task_in_tx<C>(
     client: &C,
-    journal_id: i64,
-) -> Result<Option<i64>, ForceSyncError>
+    journal_id: JournalId,
+) -> Result<Option<TaskId>, ForceSyncError>
 where
     C: GenericClient + Sync + ?Sized,
 {
@@ -121,7 +125,10 @@ pub async fn detect_drift(store: &PgStore, limit: i64) -> Result<Vec<DriftItem>,
 /// # Errors
 ///
 /// Returns an error if the task cannot be written.
-pub async fn enqueue_repair(store: &PgStore, journal_id: i64) -> Result<i64, ForceSyncError> {
+pub async fn enqueue_repair(
+    store: &PgStore,
+    journal_id: JournalId,
+) -> Result<TaskId, ForceSyncError> {
     store
         .with_transaction(|tx| async move { enqueue_repair_in_tx(tx, journal_id).await }.boxed())
         .await
