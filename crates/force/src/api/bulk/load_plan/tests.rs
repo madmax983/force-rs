@@ -783,6 +783,27 @@ async fn unreadable_results_are_unknown_and_can_be_undone() {
 }
 
 #[tokio::test]
+async fn one_unreadable_result_file_does_not_hide_the_other() {
+    let org = two_accounts();
+    org.lock().break_request = Some(("GET", "failedResults"));
+    let report = apply_with(&org).await;
+    assert!(matches!(&report.outcomes()[0], RowOutcome::Created(_)));
+    assert_eq!(report.outcomes()[1], RowOutcome::Updated(id(ACME)));
+
+    let org = two_accounts();
+    org.lock().break_request = Some(("GET", "successfulResults"));
+    org.lock()
+        .refuse_name
+        .insert("Initech".to_string(), "VALIDATION:no".to_string());
+    let report = apply_with(&org).await;
+    assert_eq!(
+        report.outcomes()[0],
+        RowOutcome::Failed("VALIDATION:no".to_string())
+    );
+    assert!(matches!(&report.outcomes()[1], RowOutcome::Unknown(_)));
+}
+
+#[tokio::test]
 async fn a_job_that_never_started_is_not_processed() {
     for broken in [("PUT", "batches"), ("PATCH", "ingest"), ("POST", "ingest")] {
         let org = two_accounts();

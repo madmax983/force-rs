@@ -369,10 +369,10 @@ impl<'a, A: Authenticator> Sender<'a, A> {
         };
         let (mut results, missing) = match job {
             None => (HashMap::new(), missing),
-            Some(job) => match self.results(&job, key).await {
-                Ok(results) => (results, missing),
-                Err(error) => (HashMap::new(), Sent::Unknown(error.to_string())),
-            },
+            Some(job) => {
+                let (results, unreadable) = self.results(&job, key).await;
+                (results, unreadable.map_or(missing, Sent::Unknown))
+            }
         };
         sent.extend(rows.iter().map(|row| {
             let result = results.remove(row.key.trim());
@@ -444,23 +444,38 @@ impl<'a, A: Authenticator> Sender<'a, A> {
         let _ = self.handler.update_job(job, abort).await;
     }
 
-    /// The result of each row that Salesforce processed, by its key.
-    async fn results(&self, job: &SalesforceId, key: &str) -> Result<HashMap<String, Sent>> {
+    /// The result of each row that Salesforce processed, by its key, and why some
+    /// results could not be read. One unreadable file does not hide the other.
+    async fn results(
+        &self,
+        job: &SalesforceId,
+        key: &str,
+    ) -> (HashMap<String, Sent>, Option<String>) {
         // Results repeat the uploaded cells, so the key comes back as it was sent.
         let mut results = HashMap::new();
-        for mut row in self.result_rows(job, "successfulResults").await? {
-            let id = SalesforceId::new(row.remove("sf__Id").unwrap_or_default())?.to_18();
-            if let Some(key) = row.remove(key) {
-                results.insert(key.trim().to_string(), Sent::Done(id));
+        let mut unreadable = None;
+        for kind in ["successfulResults", "failedResults"] {
+            let rows = match self.result_rows(job, kind).await {
+                Ok(rows) => rows,
+                Err(error) => {
+                    unreadable = Some(error.to_string());
+                    continue;
+                }
+            };
+            for mut row in rows {
+                let Some(key) = row.remove(key) else { continue };
+                let result = if kind == "failedResults" {
+                    Sent::Failed(row.remove("sf__Error").unwrap_or_default())
+                } else {
+                    match SalesforceId::new(row.remove("sf__Id").unwrap_or_default()) {
+                        Ok(id) => Sent::Done(id.to_18()),
+                        Err(error) => Sent::Unknown(error.to_string()),
+                    }
+                };
+                results.insert(key.trim().to_string(), result);
             }
         }
-        for mut row in self.result_rows(job, "failedResults").await? {
-            let why = row.remove("sf__Error").unwrap_or_default();
-            if let Some(key) = row.remove(key) {
-                results.insert(key.trim().to_string(), Sent::Failed(why));
-            }
-        }
-        Ok(results)
+        (results, unreadable)
     }
 
     async fn result_rows(
