@@ -79,13 +79,12 @@ fn soql_names(decoded: &str) -> Vec<String> {
     let Some((compound, part)) = decoded.split_once('.') else {
         return vec![decoded];
     };
-    let name = if let Some(custom) = compound.strip_suffix("__c") {
-        format!("{custom}__{part}__s")
-    } else if let Some(prefix) = compound.strip_suffix("address") {
-        format!("{prefix}{part}")
-    } else {
-        part.to_string()
-    };
+    let custom = compound.strip_suffix("__c");
+    let address = compound.strip_suffix("address");
+    let name = custom
+        .map(|custom| format!("{custom}__{part}__s"))
+        .or_else(|| address.map(|prefix| format!("{prefix}{part}")))
+        .unwrap_or_else(|| part.to_string());
     vec![name, compound.to_string(), decoded]
 }
 

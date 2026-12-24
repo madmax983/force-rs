@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ClientConfig::api_version` and `DataCloudConfig::api_version` are `ApiVersionSetting` (`Pinned(ApiVersion)` or `Latest`), not strings. `RetrieveRequest::api_version` is `Option<ApiVersion>`. `Attributes::new` and `TestDiscoveryRequest::validate` take the typed version.
 - Removed `QueryLocator`, which nothing used.
 - Tooling: `SymbolCategory` has a new `SObject` variant, and `TypeStub`, field, property and method symbols have new fields (version ranges, and `type_parameters` on `TypeStub`). Exhaustive matches and struct literals must add them.
+- With the `bulk` feature on, `ForceError` has a new `SmartIngest` variant. `SmartIngest` returns it, with the finished jobs, if it stops after Salesforce accepted a job. The cause is in its `source`.
 - With the `metadata` feature on, `ForceError` has a new `Metadata` variant. Exhaustive matches on `ForceError` without a wildcard must handle it.
 - SOAP: `SObject` has a new public field, `relationships`. Struct literals must add it (or use `..Default::default()`). Query results now include parent records and child subqueries there instead of dropping them, so typed structs with `#[serde(deny_unknown_fields)]` see the new keys.
 - DPoP: with the `dpop` feature, `AuthenticationError` has a new `Dpop` variant. A DPoP-bound token is now accepted when the authenticator has a `Dpop` signer; SOAP, Metadata, the Data Cloud token exchange and `force-pubsub` refuse such a token with `UnsupportedTokenType` (new `AccessToken::bearer_secret`) instead of the token manager refusing it for everyone. `full` now pulls in `p256` and `zeroize`.
@@ -24,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LakeCatalog` has a new required method, `snapshot_properties`. `SnapshotData` has a new public field, `properties`, and `MockCatalogLog` a new field, `snapshots`; struct literals must add them (`SnapshotData::new` is unchanged). A JSON number in a date column is now read as a day count or epoch milliseconds instead of being rejected.
 
 #### `force-pubsub`
-- `PubSubError` has a new `ChangeEvent` variant. Exhaustive matches without a wildcard must handle it.
+- `PubSubError` has new `ChangeEvent` and `Record` variants. Exhaustive matches without a wildcard must handle them.
 
 #### `force-sync`
 - Task and journal IDs are `TaskId` and `JournalId`, not `i64`, in `PgStore` methods, `enqueue_repair`, `LeasedTask`, `DeadLetter`, `DriftItem` and `AppendResult`. The database schema and stored durable workflow data do not change.
@@ -35,10 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### `force`, `force-macros`
 - Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
 - `#[derive(SObject)]` writes and reads child records, see [ADR-054](docs/adr/054-sobject-writes-and-children.md). `to_insert()`, `to_update()` and `to_upsert("Key__c")` build a request body without `None`, `Id`, parents, children, system fields and `#[force(read_only)]` / `#[force(create_only)]` fields, so writing a struct back does not blank what it did not read. `to_update_clearing(&["Rating"])` blanks a field on purpose. `#[force(children)]` on a `QueryResult<T>` field selects `(SELECT .. FROM Contacts)`.
+- `#[force(lookup = "Account.Erp_Id__c")]` links a parent record by its external ID when a derived struct is written. Name the object if there can be several: `"Contact:Who.Erp_Id__c"`.
 - `SObject::id_key` gives the name that serde writes for `Id`.
 - `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data, with read-only and create-only fields marked.
 
 #### `force`
+- Four ways to use a struct that derives `SObject`, see [ADR-056](docs/adr/056-derived-structs-end-to-end.md):
+  - `client.save(&records)` (`bulk`) updates records with an `Id` and creates the others, or upserts with `upsert_by("Erp_Id__c")`. It uses sObject Collections, or Bulk API 2.0 above 2,000 records, sends locked rows again, and `report.failed()` gives each failed record with its reason.
+  - `client.insert_nested(&records)` (`composite`) creates records with their `#[force(children)]`. One bad record does not stop the others.
+  - `client.check::<T>()` (`rest`) lists missing fields, wrong types, fields you cannot write and required fields that the struct lacks.
+  - `SmartIngest::execute_records` loads a stream of derived structs. It leaves out read-only fields and parents, which `execute_stream` writes into the CSV.
+- `SmartIngest::poll_policy` sets how long to wait for each job. `ForceClient::from_session` builds a client on a shared session. `QueryResult` implements `From<Vec<T>>` and `FromIterator`.
 - Load plans in the `bulk` feature, see [ADR-055](docs/adr/055-bulk-load-plans.md). `client.bulk().load_plan("Account", LoadKey::external_id("Erp_Id__c")).compare(&rows)` checks rows against describe and compares them with the org. Print the plan to review it, `apply` it to send only what differs and get an outcome for each row, and `undo_load` to put the records back. `max_creates` and `max_updates` refuse a plan that is too big, and `null` leaves a field alone unless it is in `clear_when_null`.
 - `SoqlQueryBuilder::select_children` / `try_select_children` add a child subquery with its own `WHERE`, `ORDER BY` and `LIMIT`.
 - `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
@@ -74,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SOAP API (`soap` feature), see [ADR-048](docs/adr/048-marketing-cloud-soap.md). `client.soap()` calls `Service.asmx` with the `fueloauth` header: `retrieve`, `retrieve_more` and `retrieve_all` (filters as `Filter`/`SimpleOperator`, `ContinueRequest` paging, `ClientIDs`, `QueryAllAccounts`), `create`, `update`, `upsert` (`UpdateAdd`), `delete`, `perform`, `describe` and `raw`. Objects are untyped `SoapObject`s with `SoapObject::data_extension_row` and `properties()` for data extensions. Per-object failures are `Ok` in `SaveResponse`; faults are `MarketingCloudError::Api`. A login-failed fault re-authenticates and retries once.
 
 #### `force-pubsub`
+- `PubSubHandler::changes::<T>(replay)` follows one object and returns each changed record as a derived struct, read again from the org, with `change.changed("Name")` and a `position()` to restart from. `changes_on` takes any change event channel. See [ADR-056](docs/adr/056-derived-structs-end-to-end.md).
+- `PubSubHandler` is `Clone` for every authenticator.
 - `force_pubsub::cdc`: `ChangeEventHeader`, `ChangeType` (with the `GAP_*` types) and `ChangeEvent::decode`, which decodes the `changedFields`/`nulledFields`/`diffFields` bitmaps against the event's Avro schema into `Field` and `Compound.Nested` names (`decode_field_bitmap`). `PubSubHandler::event_schema` returns an event's schema from the cache or `GetSchema`. `apache_avro` is re-exported.
 
 #### Repository
@@ -98,6 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- `SmartIngest` keeps the results of finished jobs when a later one fails (`SmartIngestError::finished`), and names the job that did not finish. They were lost.
+- `SmartIngest` checks the size of a new job's header and first row before it runs the job before it ([#1474](https://github.com/madmax983/force-rs/issues/1474)).
 - A response whose connection breaks partway is an error. What had arrived was used as if it were complete, so a cut-off Bulk query page lost its remaining records and reported success.
 - `ToolingHandler::execute_anonymous` never sends the Apex again after a 503, a timeout or a network error. On versions before v69.0 and on `latest` it goes out as a `GET`, which the client retried up to `max_retries` times, so the Apex could run more than once.
 - Bulk: a required parent record inside a `#[serde(flatten)]` struct is read when all of its columns are empty, as it is without the `flatten`. The row used to fail with `invalid type: unit value` ([#1535](https://github.com/madmax983/force-rs/issues/1535)).

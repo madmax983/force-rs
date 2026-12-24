@@ -1,5 +1,7 @@
 //! `PubSubHandler::changes`: mock gRPC events, with the records read from a mock org.
 
+// The shared mock server unwraps.
+#[allow(clippy::unwrap_used)]
 mod common;
 
 use std::collections::BTreeMap;
@@ -111,6 +113,21 @@ struct Org {
     failures: usize,
 }
 
+impl Org {
+    fn answer(&mut self, soql: String) -> ResponseTemplate {
+        let found = self.records.iter().filter(|(id, _)| soql.contains(**id));
+        let records: Vec<_> = found.map(|(_, record)| record.clone()).collect();
+        self.queries.push(soql);
+        if self.failures > 0 {
+            self.failures -= 1;
+            return ResponseTemplate::new(400);
+        }
+        ResponseTemplate::new(200).set_body_json(json!({
+            "totalSize": records.len(), "done": true, "records": records,
+        }))
+    }
+}
+
 struct Setup {
     changes: Changes<Account, Token>,
     org: Arc<Mutex<Org>>,
@@ -131,19 +148,10 @@ impl Setup {
         Mock::given(method("GET"))
             .and(path("/services/data/v68.0/query"))
             .respond_with(move |request: &Request| {
-                let mut org = state.lock().unwrap_or_else(PoisonError::into_inner);
                 let soql = request.url.query_pairs().next();
-                let soql = soql.map(|(_, soql)| soql.into_owned()).unwrap_or_default();
-                org.queries.push(soql.clone());
-                if org.failures > 0 {
-                    org.failures -= 1;
-                    return ResponseTemplate::new(400);
-                }
-                let found = org.records.iter().filter(|(id, _)| soql.contains(**id));
-                let records: Vec<_> = found.map(|(_, record)| record.clone()).collect();
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "totalSize": records.len(), "done": true, "records": records,
-                }))
+                let soql = soql.map_or_else(String::new, |(_, soql)| soql.into_owned());
+                let mut org = state.lock().unwrap_or_else(PoisonError::into_inner);
+                org.answer(soql)
             })
             .mount(&server)
             .await;

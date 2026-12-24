@@ -592,6 +592,48 @@ async fn unusable_fields_are_refused_before_anything_is_sent() -> anyhow::Result
     Ok(())
 }
 
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+    /// Both APIs report the outcome of the right record, whatever the mix.
+    #[test]
+    fn every_record_gets_its_own_outcome(
+        records in proptest::collection::vec((proptest::bool::ANY, 0..3_usize), 0..250),
+        bulk in proptest::bool::ANY,
+    ) {
+        let accounts: Vec<_> = records
+            .iter()
+            .enumerate()
+            .map(|(index, (update, name))| {
+                let id = format!("0010000002{index:05}AAA");
+                account(update.then_some(id.as_str()), ["Good", "Bad", "Same"][*name])
+            })
+            .collect();
+        let outcomes = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(anyhow::Error::from)
+            .and_then(|runtime| runtime.block_on(async {
+                let (_server, client) = FakeOrg::default().client().await?;
+                let above = if bulk { 0 } else { usize::MAX };
+                let report = quick(client.save(&accounts)).bulk_above(above).await?;
+                anyhow::Ok(report.outcomes().to_vec())
+            }));
+        let outcomes = outcomes.map_err(|e| proptest::test_runner::TestCaseError::fail(e.to_string()))?;
+        let mut created = std::collections::HashSet::new();
+        for (account, outcome) in accounts.iter().zip(&outcomes) {
+            let right = match (outcome, &account.id) {
+                (RowOutcome::Failed(_), _) => account.name == "Bad",
+                (RowOutcome::Updated(id), Some(sent)) => account.name != "Bad" && id.as_str() == sent,
+                (RowOutcome::Created(id), None) => account.name != "Bad" && created.insert(id.clone()),
+                _ => false,
+            };
+            proptest::prop_assert!(right, "{account:?} got {outcome:?}");
+        }
+        proptest::prop_assert_eq!(outcomes.len(), accounts.len());
+    }
+}
+
 mod smart_ingest {
     use force::api::bulk::{JobOperation, SmartIngestResult};
     use force::error::{ForceError, Result};

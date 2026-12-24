@@ -17,7 +17,7 @@ use force::api::RestOperation;
 | [REST](rest.md) | `client.rest()` | `rest` (default) | SOQL, CRUD, upsert, SOSL search, Describe, org limits |
 | [Files](files.md) | `client.files()` | `files` | Upload/download `ContentVersion`, link to records via `ContentDocumentLink` |
 | [Tooling](tooling.md) | `client.tooling()` | `tooling` | Apex/metadata CRUD + execute-anonymous, run-tests, completions |
-| [Bulk](bulk.md) | `client.bulk()` | `bulk` | Bulk API 2.0 high-volume ingest & streaming query; preview, apply and undo a load |
+| [Bulk](bulk.md) | `client.bulk()` | `bulk` | Bulk API 2.0 high-volume ingest & streaming query; preview, apply and undo a load; `client.save` for derived structs |
 | [Composite](composite.md) | `client.composite()` | `composite` | Batch (25), sObject Tree (200 nested inserts) & graph (500) requests in one round-trip |
 | [UI](ui.md) | `client.ui()` | `ui` | Layout-aware records, object info, list views, lookups, favorites |
 | [GraphQL](graphql.md) | `client.graphql()` | `graphql` | Field-precise queries & relationships in one request; label language, GET queries |
