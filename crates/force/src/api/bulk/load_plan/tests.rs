@@ -10,6 +10,8 @@ use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::*;
+use crate::api::bulk::sender;
+use crate::api::save::RowOutcome;
 use crate::api::sobject::WritableField;
 use crate::client::{ForceClient, builder};
 use crate::test_utils::mock_auth::MockAuthenticator;
@@ -725,7 +727,10 @@ async fn a_refused_row_is_reported_by_its_index() {
     let plan = bulk.load_plan("Account", erp()).compare(&rows).await.must();
     let report = plan.apply().await.must();
     let failed: Vec<_> = report.failed().collect();
-    assert_eq!(failed, [(1, "VALIDATION:no"), (2, "VALIDATION:no")]);
+    assert_eq!(
+        failed,
+        [(1, "[VALIDATION] no".into()), (2, "[VALIDATION] no".into())]
+    );
     assert_eq!(report.created(), 1);
 
     let undone = bulk.undo_load(&report.undo_log()).await.must();
@@ -832,19 +837,19 @@ async fn a_large_load_is_split_into_files() {
     let org = two_accounts();
     let (_server, client) = org.client().await;
     let bulk = client.bulk();
-    let mut batch = apply::Batch::new("Erp_Id__c");
+    let mut batch = sender::Batch::new(Some("Erp_Id__c"));
     let keys = ["N-0", "N-1", "N-2"];
     for (index, key) in keys.iter().enumerate() {
-        batch.push(index, key, std::iter::once(("Name", Some("Same"))));
+        batch.push(index, Some(key), std::iter::once(("Name", Some("Same"))));
     }
-    let mut sender = apply::Sender::new(&bulk, "Account", quick());
+    let mut sender = sender::Sender::new(&bulk, "Account", quick());
     // The header is 15 bytes and each row 9.
     sender.max_upload_bytes = 33;
     let sent = sender.send(super::super::JobOperation::Insert, batch).await;
     assert_eq!(sent.len(), 3);
     assert!(
         sent.iter()
-            .all(|(_, sent)| matches!(sent, apply::Sent::Done(_)))
+            .all(|(_, sent)| matches!(sent, RowOutcome::Created(_)))
     );
     let uploads = &org.lock().uploads;
     assert_eq!(uploads[0].1, "Erp_Id__c,Name\nN-0,Same\nN-1,Same\n");

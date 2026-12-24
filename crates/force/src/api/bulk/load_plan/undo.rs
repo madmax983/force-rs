@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use super::FieldChange;
-use super::apply::{Batch, Sender, Sent};
-use super::cell::{NULL_CELL, same};
+use super::cell::same;
 use super::org::{self, Record};
+use crate::api::bulk::sender::{Batch, NULL_CELL, Sender};
 use crate::api::bulk::{BulkHandler, BulkPollPolicy, JobOperation};
+use crate::api::save::RowOutcome;
 use crate::auth::Authenticator;
 use crate::error::{ForceError, Result};
 use crate::types::SalesforceId;
@@ -152,15 +153,15 @@ impl<A: Authenticator> BulkHandler<A> {
         .await?;
 
         let mut outcomes = vec![UndoOutcome::RecordGone; ids.len()];
-        let mut restores = Batch::new("Id");
-        let mut deletes = Batch::new("Id");
+        let mut restores = Batch::new(Some("Id"));
+        let mut deletes = Batch::new(Some("Id"));
         for (index, id) in ids.iter().enumerate() {
             let Some([record]) = current.get(id.as_str()).map(Vec::as_slice) else {
                 continue;
             };
             if let Some(update) = log.updated.get(index) {
                 match restore(&fields, record, &update.changes) {
-                    Ok(cells) => restores.push(index, id.as_str(), cells.into_iter()),
+                    Ok(cells) => restores.push(index, Some(id.as_str()), cells.into_iter()),
                     Err(outcome) => outcomes[index] = outcome,
                 }
             } else if let Some(create) = log.created.get(index - log.updated.len()) {
@@ -177,7 +178,7 @@ impl<A: Authenticator> BulkHandler<A> {
                     .map(|(name, _)| name.clone())
                     .collect();
                 if changed.is_empty() {
-                    deletes.push(index, id.as_str(), std::iter::empty());
+                    deletes.push(index, Some(id.as_str()), std::iter::empty());
                 } else {
                     outcomes[index] = UndoOutcome::ChangedSince(changed);
                 }
@@ -191,10 +192,10 @@ impl<A: Authenticator> BulkHandler<A> {
         ] {
             for (index, sent) in sender.send(operation, batch).await {
                 outcomes[index] = match sent {
-                    Sent::Done(_) => done.clone(),
-                    Sent::Failed(why) => UndoOutcome::Failed(why),
-                    Sent::NotProcessed(why) => UndoOutcome::NotProcessed(why),
-                    Sent::Unknown(why) => UndoOutcome::Unknown(why),
+                    RowOutcome::Failed(error) => UndoOutcome::Failed(error.to_string()),
+                    RowOutcome::NotProcessed(why) => UndoOutcome::NotProcessed(why),
+                    RowOutcome::Unknown(why) => UndoOutcome::Unknown(why),
+                    _ => done.clone(),
                 };
             }
         }

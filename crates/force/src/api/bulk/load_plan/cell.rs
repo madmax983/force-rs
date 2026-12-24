@@ -6,11 +6,9 @@ use jiff::civil::{Date, Time};
 use serde_json::Value;
 
 use super::RowProblem;
+use crate::api::bulk::sender::NULL_CELL;
 use crate::types::SalesforceId;
 use crate::types::describe::{FieldDescribe, FieldType};
-
-/// What Bulk API CSV reads as "set this field to null".
-pub(super) const NULL_CELL: &str = "#N/A";
 
 /// More than any Salesforce number needs, so `1E999999` cannot fill memory.
 const MAX_EXPONENT: u32 = 100;

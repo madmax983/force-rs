@@ -21,6 +21,9 @@ mod load_plan;
 mod rows;
 
 #[cfg(feature = "bulk")]
+pub(crate) mod sender;
+
+#[cfg(feature = "bulk")]
 pub(crate) mod smart_ingest;
 
 pub use chunking::{ChunkingBlocker, chunking_blockers};
@@ -39,9 +42,12 @@ pub use csv::{
 
 #[cfg(feature = "bulk")]
 pub use load_plan::{
-    FieldChange, LoadKey, LoadPlan, LoadPlanBuilder, LoadReport, RowOutcome, RowPlan, RowProblem,
-    UndoLog, UndoOutcome,
+    FieldChange, LoadKey, LoadPlan, LoadPlanBuilder, LoadReport, RowPlan, RowProblem, UndoLog,
+    UndoOutcome,
 };
+
+#[cfg(feature = "bulk")]
+pub use crate::api::save::RowOutcome;
 
 #[cfg(feature = "bulk")]
 pub use smart_ingest::{DEFAULT_MAX_UPLOAD_BYTES, SmartIngest, SmartIngestResult};
