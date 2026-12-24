@@ -4,7 +4,9 @@
 //! Salesforce Bulk API 2.0 from async streams.
 
 use super::BulkHandler;
+use crate::api::bulk::BulkPollPolicy;
 use crate::api::bulk::csv;
+use crate::api::bulk::poll::wait_until_complete;
 use crate::api::bulk::types::{
     CreateJobRequest, JobInfo, JobOperation, JobState, UpdateJobRequest,
 };
@@ -339,46 +341,6 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok(())
     }
 
-    async fn poll_for_completion(&self, job_id: &SalesforceId) -> Result<JobInfo> {
-        let poll_policy = crate::api::bulk::BulkPollPolicy::default();
-        let mut attempt = 0;
-
-        loop {
-            let job_info = self.handler.get_job(job_id).await?;
-
-            match job_info.state {
-                JobState::JobComplete => return Ok(job_info),
-                JobState::Failed => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 500,
-                        message: format!(
-                            "Job failed: {}",
-                            job_info.error_message.unwrap_or_default()
-                        ),
-                    }
-                    .into());
-                }
-                JobState::Aborted => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 400,
-                        message: "Job was aborted".to_string(),
-                    }
-                    .into());
-                }
-                _ => {
-                    if attempt >= poll_policy.max_attempts {
-                        return Err(crate::error::HttpError::Timeout {
-                            timeout_seconds: poll_policy.timeout_seconds(),
-                        }
-                        .into());
-                    }
-                    tokio::time::sleep(poll_policy.backoff_for_attempt(attempt)).await;
-                    attempt += 1;
-                }
-            }
-        }
-    }
-
     fn serialize_record_parts<T>(record: &T) -> Result<(Vec<u8>, Vec<u8>)>
     where
         T: Serialize + Sync,
@@ -409,7 +371,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         }
 
         self.close_job_internal(&job_id).await?;
-        self.poll_for_completion(&job_id).await
+        wait_until_complete(BulkPollPolicy::default(), || self.handler.get_job(&job_id)).await
     }
 
     async fn abort_job_best_effort(&self, job_id: &SalesforceId) {

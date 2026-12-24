@@ -39,6 +39,7 @@
 
 use super::BulkHandler;
 use crate::api::bulk::BulkPollPolicy;
+use crate::api::bulk::poll::{JobStatus, wait_until_complete};
 #[cfg(feature = "bulk")]
 use crate::api::bulk::smart_ingest::SmartIngest;
 use crate::api::bulk::types::{
@@ -246,24 +247,7 @@ impl<A: Authenticator> IngestJob<InProgress, A> {
     ///
     /// Returns an error if polling fails or job has failed/aborted.
     pub async fn poll(self) -> Result<Self> {
-        let job_info = self.get_job_info().await?;
-
-        if matches!(job_info.state, JobState::Failed) {
-            return Err(crate::error::HttpError::StatusError {
-                status_code: 500,
-                message: "Job failed during processing".to_string(),
-            }
-            .into());
-        }
-
-        if matches!(job_info.state, JobState::Aborted) {
-            return Err(crate::error::HttpError::StatusError {
-                status_code: 400,
-                message: "Job was aborted".to_string(),
-            }
-            .into());
-        }
-
+        self.get_job_info().await?.check_complete()?;
         Ok(self)
     }
 
@@ -286,46 +270,12 @@ impl<A: Authenticator> IngestJob<InProgress, A> {
         self,
         poll_policy: BulkPollPolicy,
     ) -> Result<IngestJob<JobComplete, A>> {
-        let mut attempt = 0;
-        loop {
-            let job_info = self.get_job_info().await?;
-
-            match job_info.state {
-                JobState::JobComplete => {
-                    return Ok(IngestJob {
-                        job_id: self.job_id,
-                        inner: self.inner,
-                        _state: PhantomData,
-                    });
-                }
-                JobState::Failed => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 500,
-                        message: "Job failed during processing".to_string(),
-                    }
-                    .into());
-                }
-                JobState::Aborted => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 400,
-                        message: "Job was aborted".to_string(),
-                    }
-                    .into());
-                }
-                _ => {
-                    // Job still in progress, wait with exponential backoff
-                    if attempt >= poll_policy.max_attempts {
-                        return Err(crate::error::HttpError::Timeout {
-                            timeout_seconds: poll_policy.timeout_seconds(),
-                        }
-                        .into());
-                    }
-
-                    tokio::time::sleep(poll_policy.backoff_for_attempt(attempt)).await;
-                    attempt += 1;
-                }
-            }
-        }
+        wait_until_complete(poll_policy, || self.get_job_info()).await?;
+        Ok(IngestJob {
+            job_id: self.job_id,
+            inner: self.inner,
+            _state: PhantomData,
+        })
     }
 
     /// Helper to get job info.
@@ -1767,6 +1717,79 @@ mod tests {
     }
 
     // Include existing tests as well to avoid regression
+    async fn mount_job_status(server: &MockServer, state: &str, error_message: Option<&str>) {
+        let mut body = serde_json::json!({
+            "id": "750xx0000000008AAA",
+            "operation": "insert",
+            "object": "Account",
+            "state": state,
+            "createdDate": "2024-01-01T00:00:00.000Z",
+            "createdById": "005xx0000000001AAA"
+        });
+        if let Some(message) = error_message {
+            body["errorMessage"] = message.into();
+        }
+        Mock::given(method("GET"))
+            .and(path("/services/data/v68.0/jobs/ingest/750xx0000000008AAA"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(server)
+            .await;
+    }
+
+    async fn in_progress_job(server: &MockServer) -> IngestJob<InProgress, MockAuthenticator> {
+        let client = create_test_client(server.uri()).await;
+        IngestJob {
+            job_id: SalesforceId::new("750xx0000000008AAA").must(),
+            inner: Arc::clone(&client.bulk().inner),
+            _state: PhantomData,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_failed_ingest_job_reports_salesforce_error_message() {
+        let server = MockServer::start().await;
+        mount_job_status(
+            &server,
+            "Failed",
+            Some("InvalidBatch : Field name not found"),
+        )
+        .await;
+
+        let once = in_progress_job(&server).await.poll().await;
+        let waited = in_progress_job(&server).await.poll_until_complete().await;
+
+        for error in [once.err(), waited.err()] {
+            let message = error.must().to_string();
+            assert!(
+                message.contains("Job failed: InvalidBatch : Field name not found"),
+                "{message}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_aborted_ingest_job_is_an_error() {
+        let server = MockServer::start().await;
+        mount_job_status(&server, "Aborted", None).await;
+
+        let once = in_progress_job(&server).await.poll().await;
+        let waited = in_progress_job(&server).await.poll_until_complete().await;
+
+        for error in [once.err(), waited.err()] {
+            let message = error.must().to_string();
+            assert!(message.contains("Job was aborted"), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_poll_once_accepts_running_and_complete_jobs() {
+        for state in ["InProgress", "JobComplete"] {
+            let server = MockServer::start().await;
+            mount_job_status(&server, state, None).await;
+            assert!(in_progress_job(&server).await.poll().await.is_ok());
+        }
+    }
+
     #[tokio::test]
     async fn test_upload_csv_data() {
         let mock_server = MockServer::start().await;

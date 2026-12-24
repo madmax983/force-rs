@@ -7,6 +7,7 @@ pub(crate) mod chunking;
 pub(crate) mod handler;
 pub(crate) mod ingest;
 pub(crate) mod policy;
+pub(crate) mod poll;
 pub(crate) mod query;
 pub(crate) mod types;
 

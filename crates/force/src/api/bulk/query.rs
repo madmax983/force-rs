@@ -41,7 +41,7 @@
 //! ```
 
 use crate::api::bulk::BulkPollPolicy;
-use crate::api::bulk::types::JobState;
+use crate::api::bulk::poll::wait_until_complete;
 use crate::error::Result;
 use crate::types::SalesforceId;
 use futures::Stream;
@@ -105,6 +105,10 @@ pub struct BulkQueryJobInfo {
     /// Total processing time in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_processing_time: Option<i64>,
+    /// Why the job failed, if Salesforce says. The API reference lists this field only
+    /// for ingest jobs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
     /// API version.
     #[serde(
         default,
@@ -634,54 +638,13 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
         // Create query job
         let request = BulkQueryRequest::new(soql);
         let job = self.create_query_job(request).await?;
-        self.poll_query_job_until_complete(&job.id, poll_policy)
-            .await?;
+        wait_until_complete(poll_policy, || self.get_query_job(&job.id)).await?;
 
         // Return results stream
         self.query_results(&job.id).await
     }
-
-    #[cfg(feature = "bulk")]
-    async fn poll_query_job_until_complete(
-        &self,
-        job_id: &SalesforceId,
-        poll_policy: BulkPollPolicy,
-    ) -> Result<()> {
-        let mut attempt = 0;
-        loop {
-            let job_info = self.get_query_job(job_id).await?;
-
-            match job_info.state {
-                JobState::JobComplete => return Ok(()),
-                JobState::Failed => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 500,
-                        message: "Query job failed during processing".to_string(),
-                    }
-                    .into());
-                }
-                JobState::Aborted => {
-                    return Err(crate::error::HttpError::StatusError {
-                        status_code: 400,
-                        message: "Query job was aborted".to_string(),
-                    }
-                    .into());
-                }
-                _ => {
-                    if attempt >= poll_policy.max_attempts {
-                        return Err(crate::error::HttpError::Timeout {
-                            timeout_seconds: poll_policy.timeout_seconds(),
-                        }
-                        .into());
-                    }
-
-                    tokio::time::sleep(poll_policy.backoff_for_attempt(attempt)).await;
-                    attempt += 1;
-                }
-            }
-        }
-    }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1508,6 +1471,7 @@ mod tests {
                 "id": "750xx0000000009AAA",
                 "operation": "query",
                 "state": "Failed",
+                "errorMessage": "INVALID_TYPE: sObject type 'InvalidObject' is not supported",
                 "createdDate": "2024-01-01T00:00:00.000Z",
                 "createdById": "005xx0000000001AAA"
             })))
@@ -1522,7 +1486,13 @@ mod tests {
         let Err(err) = result else {
             panic!("Expected an error");
         };
-        assert!(err.to_string().contains(""));
+        let message = err.to_string();
+        assert!(
+            message.contains(
+                "Query job failed: INVALID_TYPE: sObject type 'InvalidObject' is not supported"
+            ),
+            "{message}"
+        );
     }
 
     #[cfg(feature = "bulk")]
@@ -1647,6 +1617,14 @@ mod tests {
         let Err(err) = result else {
             panic!("Expected an error");
         };
-        assert!(err.to_string().contains(""));
+        assert!(
+            matches!(
+                err,
+                crate::error::ForceError::Http(crate::error::HttpError::Timeout {
+                    timeout_seconds: 0
+                })
+            ),
+            "{err:?}"
+        );
     }
 }
