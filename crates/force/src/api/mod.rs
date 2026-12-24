@@ -71,6 +71,8 @@ pub mod streaming;
 #[cfg(feature = "metadata")]
 pub mod metadata;
 
+#[cfg(any(feature = "bulk", feature = "composite"))]
+pub(crate) mod decimal;
 pub(crate) mod query_stream;
 pub(crate) mod rest_operation;
 pub(crate) mod sobject;

@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::api::RestOperation;
+use crate::api::decimal::canonical_number;
 use crate::api::escape_soql;
 use crate::api::rest::RestHandler;
 use crate::api::sobject::{Link, WritableField};
@@ -238,8 +239,7 @@ fn key_form(field: &FieldDescribe, value: &Value) -> Option<String> {
         _ => return None,
     };
     if is_number(field) {
-        let number: f64 = text.parse().ok()?;
-        number.is_finite().then(|| number.to_string())
+        canonical_number(&text)
     } else if field.type_ == FieldType::Id {
         Some(SalesforceId::new(text).ok()?.to_18().to_string())
     } else if field.case_sensitive {
@@ -268,6 +268,12 @@ mod tests {
         let number = MockFieldDescribeBuilder::new("Key__c", FieldType::Double).build();
         let values = [json!("7.0"), json!(7), json!("x"), json!("inf")];
         assert_eq!(lists(&number, &values), ["7"]);
+        // `f64` holds both as 9007199254740992.
+        let values = [json!(9_007_199_254_740_993_i64), json!("9007199254740992")];
+        assert_eq!(
+            lists(&number, &values),
+            ["9007199254740992,9007199254740993"]
+        );
 
         let id = MockFieldDescribeBuilder::new("Id", FieldType::Id).build();
         let values = [json!("001000000000001"), json!("001000000000001AAA")];

@@ -42,8 +42,6 @@ pub use csv::{
 };
 
 #[cfg(feature = "bulk")]
-pub(crate) use load_plan::canonical_number;
-#[cfg(feature = "bulk")]
 pub use load_plan::{
     FieldChange, LoadKey, LoadPlan, LoadPlanBuilder, LoadReport, RowPlan, RowProblem, UndoLog,
     UndoOutcome,
