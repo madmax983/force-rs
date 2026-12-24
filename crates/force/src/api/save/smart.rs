@@ -70,6 +70,7 @@ impl<'r, T, A: Authenticator> Save<'r, T, A> {
 
     /// Fields to clear in the org when a record has them as `None`.
     ///
+    /// A new record gets them blank too, instead of the field's default value.
     /// For every other field, `None` means "leave it alone".
     pub fn clear_when_null<I, S>(mut self, fields: I) -> Self
     where
@@ -215,7 +216,7 @@ fn prepare<T: SObject + Serialize>(
                 }
                 key
             }
-            None => match take_id(&mut object) {
+            None => match take_id(&mut object, T::id_key()) {
                 Ok(id) => id.map(|id| Value::from(id.as_str())),
                 Err(why) => {
                     prepared.outcomes[index] = RowOutcome::NotProcessed(why);
@@ -231,7 +232,7 @@ fn prepare<T: SObject + Serialize>(
             }
             match object.remove(field.key()) {
                 Some(value) if !value.is_null() => values.push((*field, value)),
-                _ if key.is_some() && clear.iter().any(|name| name == field.name()) => {
+                _ if clear.iter().any(|name| name == field.name()) => {
                     values.push((*field, Value::Null));
                 }
                 _ => {}
@@ -269,12 +270,13 @@ fn refuse_repeated_keys(prepared: &mut Prepared) {
     });
 }
 
-/// Removes the record's ID. `None` if it has none, or a blank one.
+/// Removes the record's ID, which serde wrote as `key`. `None` if it has none, or a
+/// blank one.
 pub fn take_id(
     object: &mut Map<String, Value>,
+    key: Option<&str>,
 ) -> std::result::Result<Option<SalesforceId>, String> {
-    let name = object.keys().find(|key| key.eq_ignore_ascii_case("id"));
-    let Some(id) = name.cloned().and_then(|name| object.remove(&name)) else {
+    let Some(id) = object.remove(key.unwrap_or("Id")) else {
         return Ok(None);
     };
     if is_blank(&id) {
@@ -382,7 +384,7 @@ impl<A: Authenticator> Lanes<'_, A> {
         };
         let mut cells = Vec::with_capacity(rows.len());
         for row in rows {
-            match RowCells::new(row, operation == Operation::Create) {
+            match RowCells::new(row) {
                 Ok(row_cells) => cells.push((row.index, row_cells)),
                 Err(why) => outcomes[row.index] = RowOutcome::NotProcessed(why),
             }
@@ -415,14 +417,10 @@ impl RowCells {
     /// # Errors
     ///
     /// Returns why a CSV file cannot hold a value.
-    fn new(row: &Row, create: bool) -> std::result::Result<Self, String> {
+    fn new(row: &Row) -> std::result::Result<Self, String> {
         let mut values = Vec::with_capacity(row.values.len());
         for (field, value) in &row.values {
-            let cell = cell(field.name(), value)?;
-            // A new record has nothing to clear.
-            if cell.is_some() || !create {
-                values.push((field.name(), cell));
-            }
+            values.push((field.name(), cell(field.name(), value)?));
         }
         let key = row.key.as_ref().map(|key| cell("the key", key));
         Ok(Self {

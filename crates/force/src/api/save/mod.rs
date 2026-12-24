@@ -2,10 +2,14 @@
 
 #[cfg(feature = "bulk")]
 mod collections;
+#[cfg(feature = "composite")]
+mod nested;
 mod outcome;
 #[cfg(feature = "bulk")]
 mod smart;
 
+#[cfg(feature = "composite")]
+pub(crate) use nested::insert_nested;
 pub use outcome::{RowOutcome, SaveFailure, SaveReport};
 #[cfg(feature = "bulk")]
 pub use smart::Save;

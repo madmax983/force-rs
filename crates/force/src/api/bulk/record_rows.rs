@@ -13,6 +13,7 @@ use crate::error::{ForceError, Result};
 #[derive(Debug)]
 pub struct Columns {
     object: &'static str,
+    id_key: Option<&'static str>,
     key: Option<Key>,
     fields: Vec<WritableField>,
 }
@@ -60,6 +61,7 @@ impl Columns {
         }
         Ok(Self {
             object: T::NAME,
+            id_key: T::id_key(),
             key,
             fields,
         })
@@ -75,7 +77,7 @@ impl Columns {
         match self.key {
             None => {}
             Some(Key::Id) => {
-                let id = take_id(&mut object).map_err(ForceError::InvalidInput)?;
+                let id = take_id(&mut object, self.id_key).map_err(ForceError::InvalidInput)?;
                 cells.push(("Id", id.map_or_else(String::new, |id| id.to_string())));
             }
             Some(Key::External(field)) => cells.push(column(&mut object, field)?),

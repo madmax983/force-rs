@@ -288,6 +288,64 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         crate::api::save::Save::new(self.bulk(), records)
     }
 
+    /// Creates records together with their `#[force(children)]` records.
+    ///
+    /// Each record and everything below it is created as a whole or not at all, and one
+    /// bad record does not stop the others. The records are sent 200 at a time, children
+    /// included. IDs in the records are ignored: every record is new.
+    ///
+    /// Salesforce creates at most 200 records, 5 levels and 5 types together, so a record
+    /// with more below it is reported as not processed.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    /// use force::types::QueryResult;
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Contact {
+    ///     last_name: String,
+    /// }
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     name: String,
+    ///     #[force(children)]
+    ///     contacts: QueryResult<Contact>,
+    /// }
+    ///
+    /// let contacts = vec![Contact { last_name: "Doe".into() }];
+    /// let accounts = [Account { name: "Acme".into(), contacts: contacts.into() }];
+    /// let report = client.insert_nested(&accounts).await?;
+    /// for (path, id) in report.child_ids(0) {
+    ///     println!("{path} is {id}"); // Contacts[0] is 003...
+    /// }
+    /// for failure in report.failed() {
+    ///     eprintln!("{}: {}", failure.record.name, failure.message);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, and sends nothing, if a record does not serialize to a JSON
+    /// object. A record that Salesforce refuses is not an error: see
+    /// [`SaveReport::failed`](crate::api::save::SaveReport::failed).
+    #[cfg(feature = "composite")]
+    pub async fn insert_nested<'r, T>(
+        &self,
+        records: &'r [T],
+    ) -> crate::error::Result<crate::api::save::SaveReport<'r, T>>
+    where
+        T: crate::api::SObject + serde::Serialize + Sync,
+    {
+        crate::api::save::insert_nested(self.composite(), records).await
+    }
+
     /// Creates a Data Cloud API handler for this client.
     ///
     /// The Data Cloud handler provides access to the Salesforce Data Cloud

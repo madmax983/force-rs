@@ -1,6 +1,6 @@
 //! What happened to each record of a save.
 
-use crate::error::ApiError;
+use crate::error::{ApiError, ForceError, HttpError};
 use crate::types::SalesforceId;
 
 /// What happened to one input row.
@@ -140,5 +140,23 @@ impl<'r, T> SaveReport<'r, T> {
                     outcome: outcome.clone(),
                 })
             })
+    }
+}
+
+/// Whether the records of a request that ended with `error` may be saved.
+pub fn may_have_run(error: &ForceError) -> bool {
+    match error {
+        ForceError::Http(error) => match error {
+            HttpError::StatusError { status_code, .. } => *status_code >= 500,
+            HttpError::RequestFailed(error) => !(error.is_connect() || error.is_builder()),
+            HttpError::Timeout { .. } | HttpError::PayloadTooLarge { .. } => true,
+            HttpError::RateLimitExceeded { .. }
+            | HttpError::InvalidUrl(_)
+            | HttpError::RequestBuildError(_)
+            | HttpError::ApiVersionRetired { .. } => false,
+        },
+        // The answer to a request that ran could not be read.
+        ForceError::Serialization(_) | ForceError::Io(_) => true,
+        _ => false,
     }
 }

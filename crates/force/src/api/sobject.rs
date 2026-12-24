@@ -440,6 +440,10 @@ impl<T: SObject> SObject for Option<T> {
     fn push_writable(out: &mut Vec<WritableField>) {
         T::push_writable(out);
     }
+
+    fn id_key() -> Option<&'static str> {
+        T::id_key()
+    }
 }
 
 /// The type of a `#[force(children)]` field: a [`QueryResult`] of an [`SObject`],

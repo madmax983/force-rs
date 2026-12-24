@@ -533,24 +533,40 @@ async fn no_request_is_sent_without_something_to_write() -> anyhow::Result<()> {
     #[serde(rename_all = "PascalCase")]
     #[force(object = "Account")]
     struct Rating {
+        #[serde(rename(serialize = "record_id"))]
         id: String,
         rating: Option<String>,
     }
     let org = FakeOrg::default();
     let (_server, client) = org.client().await?;
     assert!(client.save::<Account>(&[]).await?.is_complete());
-    let same = [Rating {
+    let unchanged = [Rating {
         id: ID.into(),
         rating: None,
     }];
-    let report = client.save(&same).await?;
+    let report = client.save(&unchanged).await?;
     assert!(matches!(report.outcomes()[0], RowOutcome::Unchanged(_)));
     assert_eq!(org.paths(), [""; 0]);
 
-    let report = client.save(&same).clear_when_null(["Rating"]).await?;
-    assert_eq!(report.updated(), 1);
-    assert_eq!(org.body(0)["records"][0]["Rating"], Value::Null);
-    assert!(org.body(0)["records"][0].get("Rating").is_some());
+    // The second record is new: without the null it would get the field's default.
+    let two = [
+        Rating {
+            id: ID.into(),
+            rating: None,
+        },
+        Rating {
+            id: String::new(),
+            rating: None,
+        },
+    ];
+    let report = client.save(&two).clear_when_null(["Rating"]).await?;
+    assert_eq!((report.updated(), report.created()), (1, 1));
+    for body in [org.body(0), org.body(1)] {
+        assert_eq!(body["records"][0].get("Rating"), Some(&Value::Null));
+    }
+    let save = client.save(&two[1..]).clear_when_null(["Rating"]);
+    assert_eq!(quick(save).bulk_above(0).await?.created(), 1);
+    assert_eq!(org.lock().csv, "Rating\n#N/A\n");
     Ok(())
 }
 

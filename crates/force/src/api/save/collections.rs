@@ -5,8 +5,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::RowOutcome;
+use super::outcome::may_have_run;
 use crate::auth::Authenticator;
-use crate::error::{ApiError, ForceError, HttpError, Result};
+use crate::error::{ApiError, HttpError, Result};
 use crate::session::Session;
 use crate::types::SalesforceId;
 
@@ -124,22 +125,4 @@ async fn send_chunk<A: Authenticator>(
     session
         .send_request_and_decode(request, "Saving records failed")
         .await
-}
-
-/// Whether the records of a request that ended with `error` may be saved.
-pub(super) fn may_have_run(error: &ForceError) -> bool {
-    match error {
-        ForceError::Http(error) => match error {
-            HttpError::StatusError { status_code, .. } => *status_code >= 500,
-            HttpError::RequestFailed(error) => !(error.is_connect() || error.is_builder()),
-            HttpError::Timeout { .. } | HttpError::PayloadTooLarge { .. } => true,
-            HttpError::RateLimitExceeded { .. }
-            | HttpError::InvalidUrl(_)
-            | HttpError::RequestBuildError(_)
-            | HttpError::ApiVersionRetired { .. } => false,
-        },
-        // The answer to a request that ran could not be read.
-        ForceError::Serialization(_) | ForceError::Io(_) => true,
-        _ => false,
-    }
 }
