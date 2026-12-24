@@ -152,13 +152,13 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                 continue;
             }
         };
-        if let Role::Lookup { lookup, .. } = &role {
-            if !linked.insert(lookup.relationship.to_ascii_lowercase()) {
-                fail(Error::new(
-                    field.span(),
-                    format!("two fields look up `{}`; keep one", lookup.relationship),
-                ));
-            }
+        if let Role::Lookup { lookup, .. } = &role
+            && !linked.insert(lookup.relationship.to_ascii_lowercase())
+        {
+            fail(Error::new(
+                field.span(),
+                format!("two fields look up `{}`; keep one", lookup.relationship),
+            ));
         }
         if let Role::Column { name, .. } | Role::Parent(name) | Role::Children { name, .. } = &role
             && !seen.insert(name.to_ascii_lowercase())
@@ -276,24 +276,7 @@ impl Body {
                 lookup,
                 key,
                 access,
-            } => {
-                let Lookup {
-                    object,
-                    relationship,
-                    field,
-                    path,
-                } = lookup;
-                let object = match object {
-                    Some(object) => quote!(::core::option::Option::Some(#object)),
-                    None => quote!(::core::option::Option::None),
-                };
-                let create_only = access == Access::CreateOnly;
-                self.writes.push(quote! {
-                    out.push(#krate::WritableField::lookup(
-                        #path, #key, #object, #relationship, #field, #create_only,
-                    ));
-                });
-            }
+            } => self.push_lookup(&lookup, &key, access, krate),
             Role::Parent(name) => {
                 let optional = option_of(ty).is_some();
                 self.shapes.push(quote_spanned! {ty.span()=>
@@ -360,6 +343,25 @@ impl Body {
                 #first #(.or(#rest))*
             }
         })
+    }
+
+    fn push_lookup(&mut self, lookup: &Lookup, key: &str, access: Access, krate: &Path) {
+        let Lookup {
+            object,
+            relationship,
+            field,
+            path,
+        } = lookup;
+        let object = object.as_ref().map_or_else(
+            || quote!(::core::option::Option::None),
+            |object| quote!(::core::option::Option::Some(#object)),
+        );
+        let create_only = access == Access::CreateOnly;
+        self.writes.push(quote! {
+            out.push(#krate::WritableField::lookup(
+                #path, #key, #object, #relationship, #field, #create_only,
+            ));
+        });
     }
 
     /// The trait items for child records. Without any, the trait defaults do.

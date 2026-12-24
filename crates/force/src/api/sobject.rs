@@ -378,7 +378,7 @@ pub trait SObject {
     }
 }
 
-pub(crate) fn writable<T: SObject>(keep: impl Fn(&WritableField) -> bool) -> Vec<WritableField> {
+pub fn writable<T: SObject>(keep: impl Fn(&WritableField) -> bool) -> Vec<WritableField> {
     let mut fields = Vec::new();
     T::push_writable(&mut fields);
     fields.retain(keep);
@@ -392,7 +392,7 @@ fn write_body<T: SObject + Serialize>(record: &T, fields: &[WritableField]) -> R
 }
 
 /// The JSON object that serde makes of `record`.
-pub(crate) fn to_object<T: Serialize>(record: &T, name: &str) -> Result<Map<String, Value>> {
+pub fn to_object<T: Serialize>(record: &T, name: &str) -> Result<Map<String, Value>> {
     match serde_json::to_value(record).map_err(SerializationError::from)? {
         Value::Object(values) => Ok(values),
         _ => Err(ForceError::InvalidInput(format!(
@@ -402,7 +402,7 @@ pub(crate) fn to_object<T: Serialize>(record: &T, name: &str) -> Result<Map<Stri
 }
 
 /// Moves the `fields` that have a value out of `values`, under their Salesforce names.
-pub(crate) fn take_fields(
+pub fn take_fields(
     values: &mut Map<String, Value>,
     fields: &[WritableField],
 ) -> Map<String, Value> {
@@ -411,19 +411,7 @@ pub(crate) fn take_fields(
         let Some(value) = values.remove(field.key).filter(|value| !value.is_null()) else {
             continue;
         };
-        let Some(link) = field.link else {
-            body.insert(field.name.to_string(), value);
-            continue;
-        };
-        let mut parent = Map::new();
-        if let Some(object) = link.object {
-            parent.insert(
-                "attributes".to_string(),
-                serde_json::json!({ "type": object }),
-            );
-        }
-        parent.insert(link.field.to_string(), value);
-        body.insert(link.relationship.to_string(), Value::Object(parent));
+        field.insert(&mut body, value);
     }
     body
 }
@@ -606,6 +594,23 @@ impl WritableField {
                 field,
             }),
         }
+    }
+
+    /// Adds this field with `value` to a JSON body.
+    pub(crate) fn insert(&self, body: &mut Map<String, Value>, value: Value) {
+        let Some(link) = self.link else {
+            body.insert(self.name.to_string(), value);
+            return;
+        };
+        let mut parent = Map::new();
+        if let Some(object) = link.object {
+            parent.insert(
+                "attributes".to_string(),
+                serde_json::json!({ "type": object }),
+            );
+        }
+        parent.insert(link.field.to_string(), value);
+        body.insert(link.relationship.to_string(), Value::Object(parent));
     }
 
     /// The relationship and the parent's external ID field, for a link.

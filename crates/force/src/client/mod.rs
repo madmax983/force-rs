@@ -248,6 +248,46 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         pub fn streaming -> crate::api::streaming::StreamingHandler<A>
     }
 
+    /// Saves any number of records of a derived struct, and reports on each one.
+    ///
+    /// A record with an `Id` is updated, and one without is created. `None` leaves a
+    /// field alone. Up to 2,000 records go through sObject Collections, 200 for each
+    /// request, and more go through Bulk API 2.0. Records that fail because a row is
+    /// locked are sent again.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     id: Option<String>,
+    ///     name: String,
+    ///     #[serde(rename = "Erp_Id__c")]
+    ///     erp_id: String,
+    /// }
+    ///
+    /// let accounts = [Account { id: None, name: "Acme".into(), erp_id: "A-1".into() }];
+    /// let report = client.save(&accounts).await?;
+    /// for failure in report.failed() {
+    ///     eprintln!("{}: {}", failure.record.name, failure.message);
+    /// }
+    ///
+    /// // Match by an external ID instead:
+    /// client.save(&accounts).upsert_by("Erp_Id__c").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "bulk")]
+    pub fn save<'r, T>(&self, records: &'r [T]) -> crate::api::save::Save<'r, T, A>
+    where
+        T: crate::api::SObject + serde::Serialize + Sync,
+    {
+        crate::api::save::Save::new(self.bulk(), records)
+    }
+
     /// Creates a Data Cloud API handler for this client.
     ///
     /// The Data Cloud handler provides access to the Salesforce Data Cloud

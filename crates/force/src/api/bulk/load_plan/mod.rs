@@ -24,6 +24,7 @@ use crate::types::SalesforceId;
 use decide::Fields;
 
 pub use apply::LoadReport;
+pub use cell::canonical_number;
 pub use undo::{UndoLog, UndoOutcome};
 
 /// The field that matches an input row to a record in the org.

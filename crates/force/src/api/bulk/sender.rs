@@ -124,7 +124,8 @@ pub struct Sender<'a, A: Authenticator> {
     object: &'a str,
     policy: BulkPollPolicy,
     pub max_upload_bytes: usize,
-    stopped: Option<String>,
+    /// Why nothing more is sent.
+    pub stopped: Option<String>,
 }
 
 /// Why a job did not complete.

@@ -4,13 +4,15 @@
 //! Salesforce Bulk API 2.0 from async streams.
 
 use super::BulkHandler;
+use crate::api::SObject;
 use crate::api::bulk::BulkPollPolicy;
 use crate::api::bulk::csv;
 use crate::api::bulk::poll::wait_until_complete;
+use crate::api::bulk::record_rows::Columns;
 use crate::api::bulk::types::{
     CreateJobRequest, JobInfo, JobOperation, JobState, UpdateJobRequest,
 };
-use crate::error::Result;
+use crate::error::{ForceError, Result};
 use crate::types::SalesforceId;
 use futures::{Stream, StreamExt};
 use serde::Serialize;
@@ -63,6 +65,50 @@ impl SmartIngestResult {
     }
 }
 
+/// A load that stopped after Salesforce had accepted at least one job.
+///
+/// The records in those jobs are saved, or may be. Check them before you run the
+/// stream again.
+#[derive(Debug, thiserror::Error)]
+#[error("{source}{context}", context = self.context())]
+#[non_exhaustive]
+pub struct SmartIngestError {
+    /// The jobs that finished before the load stopped.
+    pub finished: Vec<JobInfo>,
+    /// The job that was handed to Salesforce but did not finish, if there is one. Some of
+    /// its records may be saved, and it may still be running.
+    pub unfinished: Option<SalesforceId>,
+    /// Why the load stopped.
+    pub source: Box<ForceError>,
+}
+
+impl SmartIngestError {
+    fn context(&self) -> String {
+        let count = self.finished.len();
+        let jobs = if count == 1 { "job" } else { "jobs" };
+        let unfinished = self
+            .unfinished
+            .as_ref()
+            .map(|id| format!("; job {id} did not finish"));
+        format!(
+            " ({count} {jobs} finished{})",
+            unfinished.unwrap_or_default()
+        )
+    }
+}
+
+/// How far a load has come.
+#[derive(Debug, Default)]
+struct Progress {
+    finished: Vec<JobInfo>,
+    /// The job that takes records. Nothing of it is saved yet.
+    open: Option<SalesforceId>,
+    /// The upload for `open`.
+    csv: Vec<u8>,
+    /// The job that Salesforce is working on.
+    submitted: Option<SalesforceId>,
+}
+
 /// A high-level, streaming ingestion utility for Salesforce Bulk API 2.0.
 ///
 /// `SmartIngest` orchestrates the lifecycle of one or more bulk ingest jobs:
@@ -80,6 +126,7 @@ pub struct SmartIngest<'a, A: crate::auth::Authenticator> {
     external_id_field: Option<String>,
     batch_size: usize,
     max_upload_bytes: usize,
+    poll_policy: BulkPollPolicy,
 }
 
 impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
@@ -103,6 +150,7 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
             external_id_field: None,
             batch_size: 10_000,
             max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
+            poll_policy: BulkPollPolicy::default(),
         }
     }
 
@@ -132,6 +180,65 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         self
     }
 
+    /// How long to wait for each job.
+    #[must_use]
+    pub fn poll_policy(mut self, policy: BulkPollPolicy) -> Self {
+        self.poll_policy = policy;
+        self
+    }
+
+    /// Loads a stream of [`SObject`] structs.
+    ///
+    /// Unlike [`execute_stream`](Self::execute_stream), it knows which fields can be
+    /// written: `read_only` fields and parents stay out of the CSV, lookups become
+    /// `Account.Erp_Id__c` columns, and updates leave out `create_only` fields. Every row
+    /// has the same columns. A `None` leaves the org's value alone.
+    ///
+    /// For a slice of records, [`ForceClient::save`](crate::client::ForceClient::save)
+    /// also reports which records failed.
+    ///
+    /// ```no_run
+    /// # use force::api::SObject;
+    /// # use force::api::bulk::JobOperation;
+    /// # async fn example<A: force::auth::Authenticator, Account>(
+    /// #     client: &force::client::ForceClient<A>,
+    /// #     accounts: Vec<Account>,
+    /// # ) -> force::error::Result<()>
+    /// # where Account: SObject + serde::Serialize + Send + Sync {
+    /// let bulk = client.bulk();
+    /// let result = bulk
+    ///     .smart_ingest("Account", JobOperation::Upsert)
+    ///     .external_id_field("Erp_Id__c")
+    ///     .execute_records(futures::stream::iter(accounts))
+    ///     .await?;
+    /// println!("{} failed", result.total_records_failed());
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The same as [`execute_stream`](Self::execute_stream). It also returns
+    /// [`ForceError::InvalidInput`] if the struct is for another object, cannot write the
+    /// external ID field, or holds a value that a CSV file cannot carry.
+    pub async fn execute_records<S, T>(self, stream: S) -> Result<SmartIngestResult>
+    where
+        S: Stream<Item = T> + Unpin + Send,
+        T: SObject + Serialize + Send + Sync,
+    {
+        self.validate()?;
+        if !self.object.eq_ignore_ascii_case(T::NAME) {
+            return Err(ForceError::InvalidInput(format!(
+                "the records are {} records, but the load is for {}",
+                T::NAME,
+                self.object
+            )));
+        }
+        let columns = Columns::new::<T>(self.operation, self.external_id_field.as_deref())?;
+        self.process_stream(stream.map(|record| columns.row(&record)))
+            .await
+    }
+
     /// Executes ingest using the provided stream of records.
     ///
     /// This method consumes the stream, buffers records into CSV, and creates
@@ -148,17 +255,24 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
     ///
     /// # Errors
     ///
-    /// Returns [`ForceError::InvalidInput`](crate::error::ForceError::InvalidInput)
+    /// Returns [`ForceError::InvalidInput`]
     /// for `JobOperation::Refresh`, because a split refresh loses data.
+    /// Returns [`ForceError::SmartIngest`] if it stops after Salesforce accepted a job:
+    /// the error holds the finished jobs.
     pub async fn execute_stream<S, T>(self, stream: S) -> Result<SmartIngestResult>
     where
         S: Stream<Item = T> + Unpin + Send,
         T: Serialize + Send + Sync,
     {
+        self.validate()?;
+        self.process_stream(stream.map(Ok)).await
+    }
+
+    fn validate(&self) -> Result<()> {
         // SmartIngest can split the input into many jobs. Each refresh job
         // replaces the whole data set, so only the last chunk would stay.
         if self.operation == JobOperation::Refresh {
-            return Err(crate::error::ForceError::InvalidInput(
+            return Err(ForceError::InvalidInput(
                 "SmartIngest does not support refresh: each job replaces the data set. \
                  Use one IngestJob instead"
                     .to_string(),
@@ -166,18 +280,17 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         }
 
         if self.batch_size == 0 {
-            return Err(crate::error::ForceError::InvalidInput(
+            return Err(ForceError::InvalidInput(
                 "Batch size must be greater than 0".to_string(),
             ));
         }
 
         if self.max_upload_bytes == 0 {
-            return Err(crate::error::ForceError::InvalidInput(
+            return Err(ForceError::InvalidInput(
                 "Max upload bytes must be greater than 0".to_string(),
             ));
         }
-
-        self.process_stream(stream).await
+        Ok(())
     }
 
     async fn create_job_internal(&self) -> Result<SalesforceId> {
@@ -194,142 +307,75 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok(job_info.id)
     }
 
-    async fn process_stream<S, T>(&self, mut stream: S) -> Result<SmartIngestResult>
+    async fn process_stream<S, T>(&self, stream: S) -> Result<SmartIngestResult>
     where
-        S: Stream<Item = T> + Unpin + Send,
+        S: Stream<Item = Result<T>> + Unpin + Send,
+        T: Serialize + Send + Sync,
+    {
+        let mut progress = Progress::default();
+        let Err(source) = self.run(stream, &mut progress).await else {
+            return Ok(SmartIngestResult {
+                jobs: progress.finished,
+            });
+        };
+        if let Some(job_id) = &progress.open {
+            self.abort_job_best_effort(job_id).await;
+        }
+        if progress.finished.is_empty() && progress.submitted.is_none() {
+            return Err(source);
+        }
+        Err(ForceError::SmartIngest(SmartIngestError {
+            finished: progress.finished,
+            unfinished: progress.submitted,
+            source: Box::new(source),
+        }))
+    }
+
+    async fn run<S, T>(&self, mut stream: S, progress: &mut Progress) -> Result<()>
+    where
+        S: Stream<Item = Result<T>> + Unpin + Send,
         T: Serialize + Send + Sync,
     {
         // Cap initial allocation to avoid panic/OOM on huge batch_size
         let capacity = std::cmp::min(self.batch_size, 10_000);
         let mut buffer = Vec::with_capacity(capacity);
-        let mut csv_data = Vec::new();
-        let mut current_job_id = None;
-        let mut jobs = Vec::new();
-        // The CSV header is identical for every record of type T; computing
-        // it once (instead of on every record, only to discard it for all
-        // but the first record of each job) is what append_records relies on.
-        let mut cached_header: Option<Vec<u8>> = None;
-
         while let Some(record) = stream.next().await {
-            buffer.push(record);
-
+            buffer.push(record?);
             if buffer.len() >= self.batch_size {
-                if let Err(error) = self
-                    .append_records(
-                        &buffer,
-                        &mut current_job_id,
-                        &mut csv_data,
-                        &mut jobs,
-                        &mut cached_header,
-                    )
-                    .await
-                {
-                    if let Some(job_id) = current_job_id.as_ref() {
-                        self.abort_job_best_effort(job_id).await;
-                    }
-                    return Err(error);
-                }
+                self.append_records(&buffer, progress).await?;
                 buffer.clear();
             }
         }
-
-        if !buffer.is_empty() {
-            if let Err(error) = self
-                .append_records(
-                    &buffer,
-                    &mut current_job_id,
-                    &mut csv_data,
-                    &mut jobs,
-                    &mut cached_header,
-                )
-                .await
-            {
-                if let Some(job_id) = current_job_id.as_ref() {
-                    self.abort_job_best_effort(job_id).await;
-                }
-                return Err(error);
-            }
+        self.append_records(&buffer, progress).await?;
+        if progress.open.is_none() {
+            progress.open = Some(self.create_job_internal().await?);
         }
-
-        if let Some(job_id) = current_job_id {
-            jobs.push(self.finish_job(job_id, csv_data).await?);
-        } else {
-            let job_id = self.create_job_internal().await?;
-            jobs.push(self.finish_job(job_id, Vec::new()).await?);
-        }
-
-        Ok(SmartIngestResult { jobs })
+        self.finish_job(progress).await
     }
 
-    async fn append_records<T>(
-        &self,
-        records: &[T],
-        current_job_id: &mut Option<SalesforceId>,
-        csv_data: &mut Vec<u8>,
-        jobs: &mut Vec<JobInfo>,
-        cached_header: &mut Option<Vec<u8>>,
-    ) -> Result<()>
+    async fn append_records<T>(&self, records: &[T], progress: &mut Progress) -> Result<()>
     where
         T: Serialize + Sync,
     {
         for record in records {
-            // Only the first record of each job needs a full header+row
-            // serialization; every other record in that job reuses the
-            // cached header and serializes just its row. The header is
-            // recomputed whenever a new job starts (below) rather than
-            // reused across job boundaries: T's Serialize impl can
-            // legitimately emit a different column set per value (e.g.
-            // #[serde(skip_serializing_if = "Option::is_none")]), so a
-            // header cached from an earlier record could silently
-            // misalign columns for a differently-shaped record starting
-            // a new job.
-            let row = if cached_header.is_some() {
-                csv::serialize_row_only(record)?
-            } else {
-                let (header, row) = Self::serialize_record_parts(record)?;
-                *cached_header = Some(header);
-                row
-            };
-            let Some(header) = cached_header.as_ref() else {
-                return Err(crate::error::ForceError::InvalidInput(
-                    "SmartIngest CSV header cache was not populated".to_string(),
-                ));
-            };
-            let minimum_payload_size = header.len() + row.len();
-
-            if minimum_payload_size > self.max_upload_bytes {
-                return Err(crate::error::ForceError::InvalidInput(format!(
-                    "Serialized record is {minimum_payload_size} bytes with CSV headers, exceeding max_upload_bytes ({})",
-                    self.max_upload_bytes
-                )));
+            // The header is written once for each job, not cached across jobs: T's
+            // Serialize impl can emit other columns for another value (for example with
+            // #[serde(skip_serializing_if = "Option::is_none")]).
+            if progress.open.is_some() {
+                let row = csv::serialize_row_only(record)?;
+                if progress.csv.len() + row.len() <= self.max_upload_bytes {
+                    progress.csv.extend_from_slice(&row);
+                    continue;
+                }
             }
-
-            if current_job_id.is_none() {
-                *current_job_id = Some(self.create_job_internal().await?);
-                csv_data.extend_from_slice(header);
+            // This record starts a job. Check that it fits before the previous job runs.
+            let first = self.serialize_first_record(record)?;
+            if progress.open.is_some() {
+                self.finish_job(progress).await?;
             }
-
-            if csv_data.len() + row.len() > self.max_upload_bytes {
-                let Some(job_id) = current_job_id.take() else {
-                    return Err(crate::error::ForceError::InvalidInput(
-                        "Cannot finish SmartIngest job because no active job exists".to_string(),
-                    ));
-                };
-                let payload = std::mem::take(csv_data);
-                jobs.push(self.finish_job(job_id, payload).await?);
-
-                *current_job_id = Some(self.create_job_internal().await?);
-                // Recompute the header from this record rather than reuse
-                // `header`: it may have a different shape than whichever
-                // earlier record populated the cache (see comment above).
-                let (fresh_header, _) = Self::serialize_record_parts(record)?;
-                csv_data.extend_from_slice(&fresh_header);
-                *cached_header = Some(fresh_header);
-            }
-
-            csv_data.extend_from_slice(&row);
+            progress.open = Some(self.create_job_internal().await?);
+            progress.csv = first;
         }
-
         Ok(())
     }
 
@@ -341,37 +387,39 @@ impl<'a, A: crate::auth::Authenticator> SmartIngest<'a, A> {
         Ok(())
     }
 
-    fn serialize_record_parts<T>(record: &T) -> Result<(Vec<u8>, Vec<u8>)>
+    /// The header and the row of a job's first record.
+    fn serialize_first_record<T>(&self, record: &T) -> Result<Vec<u8>>
     where
         T: Serialize + Sync,
     {
         let mut bytes = Vec::new();
         csv::serialize_to_csv_with_options(std::slice::from_ref(record), &mut bytes, true)?;
-
-        let header_end = bytes
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .ok_or_else(|| {
-                crate::error::ForceError::InvalidInput(
-                    "Serialized CSV record did not include a header row".to_string(),
-                )
-            })?
-            + 1;
-
-        let row = bytes.split_off(header_end);
-        Ok((bytes, row))
+        if bytes.len() > self.max_upload_bytes {
+            return Err(ForceError::InvalidInput(format!(
+                "Serialized record is {} bytes with CSV headers, exceeding max_upload_bytes ({})",
+                bytes.len(),
+                self.max_upload_bytes
+            )));
+        }
+        Ok(bytes)
     }
 
-    async fn finish_job(&self, job_id: SalesforceId, csv_data: Vec<u8>) -> Result<JobInfo> {
-        if !csv_data.is_empty()
-            && let Err(error) = self.upload_csv(&job_id, csv_data).await
-        {
-            self.abort_job_best_effort(&job_id).await;
-            return Err(error);
+    /// Uploads and closes the open job, and waits for its result.
+    async fn finish_job(&self, progress: &mut Progress) -> Result<()> {
+        let Some(job_id) = progress.open.clone() else {
+            return Ok(());
+        };
+        let csv_data = std::mem::take(&mut progress.csv);
+        if !csv_data.is_empty() {
+            self.upload_csv(&job_id, csv_data).await?;
         }
-
+        // From here on Salesforce may process the job, so it is not aborted.
+        progress.submitted = progress.open.take();
         self.close_job_internal(&job_id).await?;
-        wait_until_complete(BulkPollPolicy::default(), || self.handler.get_job(&job_id)).await
+        let job = wait_until_complete(self.poll_policy, || self.handler.get_job(&job_id)).await?;
+        progress.submitted = None;
+        progress.finished.push(job);
+        Ok(())
     }
 
     async fn abort_job_best_effort(&self, job_id: &SalesforceId) {
@@ -417,8 +465,10 @@ mod tests {
     use super::SmartIngest;
     use crate::api::bulk::types::{JobOperation, JobState};
     use crate::client::{ForceClient, builder};
+    use crate::error::ForceError;
     use crate::test_utils::mock_auth::MockAuthenticator;
     use crate::test_utils::must::{Must, MustMsg};
+    use crate::types::SalesforceId;
     use serde::Serialize;
     use wiremock::matchers::{body_string, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -587,10 +637,7 @@ mod tests {
             .execute_stream(futures::stream::iter(records))
             .await;
 
-        assert!(matches!(
-            result,
-            Err(crate::error::ForceError::InvalidInput(_))
-        ));
+        assert!(matches!(result, Err(ForceError::InvalidInput(_))));
         assert_eq!(mock_server.received_requests().await.must().len(), 0);
     }
 
@@ -886,7 +933,7 @@ mod tests {
             .execute_stream(stream)
             .await;
 
-        let Err(crate::error::ForceError::InvalidInput(message)) = result else {
+        let Err(ForceError::InvalidInput(message)) = result else {
             panic!("Expected InvalidInput, got {:?}", result);
         };
         assert!(message.contains("exceeding max_upload_bytes"));
@@ -922,7 +969,7 @@ mod tests {
             .execute_stream(stream)
             .await;
 
-        let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
+        let Err(ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
         })) = result
@@ -996,7 +1043,7 @@ mod tests {
             .execute_stream(stream)
             .await;
 
-        let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
+        let Err(ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
         })) = result
@@ -1066,12 +1113,20 @@ mod tests {
             .execute_stream(stream)
             .await;
 
-        let Err(crate::error::ForceError::Http(crate::error::HttpError::StatusError {
+        // Salesforce may have closed the job, so the error names it.
+        let Err(ForceError::SmartIngest(error)) = result else {
+            panic!("Expected a SmartIngest error, got {result:?}");
+        };
+        assert_eq!(
+            error.unfinished.as_ref().map(SalesforceId::as_str),
+            Some("750000000000001")
+        );
+        let ForceError::Http(crate::error::HttpError::StatusError {
             status_code,
             message,
-        })) = result
+        }) = *error.source
         else {
-            panic!("Expected StatusError, got {:?}", result);
+            panic!("Expected StatusError, got {:?}", error.source);
         };
         assert_eq!(status_code, 500);
         assert!(

@@ -133,7 +133,7 @@ pub(super) fn canonical(type_: &FieldType, text: &str) -> Option<String> {
 }
 
 /// Plain decimal digits, without an exponent, leading zeros or trailing zeros.
-fn canonical_number(text: &str) -> Option<String> {
+pub fn canonical_number(text: &str) -> Option<String> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
