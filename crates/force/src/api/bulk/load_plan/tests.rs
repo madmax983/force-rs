@@ -964,6 +964,8 @@ struct WithParent {
     name: &'static str,
     #[serde(rename = "Parent__c")]
     parent: &'static str,
+    #[serde(rename = "Rating")]
+    rating: Option<&'static str>,
 }
 
 impl SObject for WithParent {
@@ -975,6 +977,7 @@ impl SObject for WithParent {
         out.push(WritableField::new("Erp_Id__c", "Erp_Id__c"));
         out.push(WritableField::create_only("Name", "Name"));
         out.push(WritableField::create_only("Parent__c", "Parent__c"));
+        out.push(WritableField::create_only("Rating", "Rating"));
     }
 }
 
@@ -988,6 +991,7 @@ async fn create_only_fields_are_sent_for_new_records_alone() {
         name: "Other",
         // Describe says that this field cannot be updated.
         parent: GLOBEX,
+        rating: None,
     };
     let plan = bulk
         .load_plan("Account", erp())
@@ -1000,4 +1004,30 @@ async fn create_only_fields_are_sent_for_new_records_alone() {
     };
     assert_eq!(values["Name"].as_deref(), Some("Other"));
     assert_eq!(values["Parent__c"].as_deref(), Some(GLOBEX));
+}
+
+#[tokio::test]
+async fn a_bad_create_only_value_stops_new_records_alone() {
+    let (_server, client) = two_accounts().client().await;
+    let bulk = client.bulk();
+    let record = |erp_id| WithParent {
+        erp_id,
+        name: "Other",
+        parent: GLOBEX,
+        // No longer in the picklist.
+        rating: Some("Warm"),
+    };
+    let plan = bulk
+        .load_plan("Account", erp())
+        .compare_records(&[record("A-1"), record("A-3")])
+        .await
+        .must();
+    assert_eq!(plan.rows()[0], RowPlan::Unchanged { id: id(ACME) });
+    assert_eq!(
+        plan.rows()[1],
+        RowPlan::Invalid(vec![RowProblem::NotInPicklist {
+            field: "Rating".to_string(),
+            value: "Warm".to_string(),
+        }])
+    );
 }

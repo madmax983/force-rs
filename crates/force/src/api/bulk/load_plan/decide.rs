@@ -27,6 +27,8 @@ pub(super) struct InputRow<'a> {
     /// `None` clears the field.
     values: Vec<(&'a FieldDescribe, Option<String>)>,
     problems: Vec<RowProblem>,
+    /// Problems of fields that an update leaves alone.
+    create_problems: Vec<RowProblem>,
 }
 
 impl<'a> Fields<'a> {
@@ -90,6 +92,7 @@ impl<'a> Fields<'a> {
             key: None,
             values: Vec::new(),
             problems: Vec::new(),
+            create_problems: Vec::new(),
         };
         let mut seen = HashSet::new();
         for (name, value) in row {
@@ -97,9 +100,14 @@ impl<'a> Fields<'a> {
                 read.problems.push(RowProblem::UnknownField(name));
                 continue;
             };
+            let name = field.name.as_str();
+            let problems = if self.create_only.contains(name) && name != self.key.name {
+                &mut read.create_problems
+            } else {
+                &mut read.problems
+            };
             if !seen.insert(&field.name) {
-                read.problems
-                    .push(RowProblem::RepeatedField(field.name.clone()));
+                problems.push(RowProblem::RepeatedField(field.name.clone()));
                 continue;
             }
             let clears = self.clear.contains(field.name.as_str());
@@ -107,12 +115,11 @@ impl<'a> Fields<'a> {
                 continue;
             }
             if !is_loadable(field) {
-                read.problems
-                    .push(RowProblem::UnsupportedField(field.name.clone()));
+                problems.push(RowProblem::UnsupportedField(field.name.clone()));
                 continue;
             }
             match to_cell(field, &value) {
-                Err(problem) => read.problems.push(problem),
+                Err(problem) => problems.push(problem),
                 Ok(Some(cell)) => {
                     if field.name == self.key.name {
                         read.key = key_form(field, &cell);
@@ -121,8 +128,7 @@ impl<'a> Fields<'a> {
                 }
                 Ok(None) if clears => {
                     if !field.nillable {
-                        read.problems
-                            .push(RowProblem::CannotClear(field.name.clone()));
+                        problems.push(RowProblem::CannotClear(field.name.clone()));
                     }
                     read.values.push((field, None));
                 }
@@ -173,7 +179,10 @@ impl<'a> Fields<'a> {
                         problems.push(RowProblem::RecordNotFound);
                         None
                     }
-                    [] => Some(self.create(row, &mut problems)),
+                    [] => {
+                        problems.append(&mut row.create_problems);
+                        Some(self.create(row, &mut problems))
+                    }
                     [record] => Some(self.update(row, record, &mut problems)),
                     several => {
                         problems.push(RowProblem::AmbiguousKey(several.len()));
