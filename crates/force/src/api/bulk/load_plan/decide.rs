@@ -17,6 +17,8 @@ pub(super) struct Fields<'a> {
     describe: &'a SObjectDescribe,
     key: &'a FieldDescribe,
     clear: HashSet<&'a str>,
+    /// Fields that an update leaves alone.
+    create_only: HashSet<&'a str>,
 }
 
 /// An input row whose values were read as their field types.
@@ -32,6 +34,7 @@ impl<'a> Fields<'a> {
         describe: &'a SObjectDescribe,
         key: &LoadKey,
         clear: &[String],
+        create_only: &[&str],
     ) -> Result<Self> {
         let by_name: HashMap<_, _> = describe
             .fields
@@ -57,6 +60,12 @@ impl<'a> Fields<'a> {
             .iter()
             .map(|name| find(name).map(|field| field.name.as_str()))
             .collect::<Result<HashSet<_>>>()?;
+        let create_only = create_only
+            .iter()
+            // An unknown field is a problem of each row that has it.
+            .filter_map(|name| by_name.get(&name.to_ascii_lowercase()))
+            .map(|field| field.name.as_str())
+            .collect();
         if clear.contains(key.name.as_str()) {
             return Err(ForceError::InvalidInput(format!(
                 "`{}` is the key, so it cannot be cleared",
@@ -68,6 +77,7 @@ impl<'a> Fields<'a> {
             describe,
             key,
             clear,
+            create_only,
         })
     }
 
@@ -164,7 +174,7 @@ impl<'a> Fields<'a> {
                         None
                     }
                     [] => Some(self.create(row, &mut problems)),
-                    [record] => Some(update(row, record, &mut problems)),
+                    [record] => Some(self.update(row, record, &mut problems)),
                     several => {
                         problems.push(RowProblem::AmbiguousKey(several.len()));
                         None
@@ -212,6 +222,42 @@ impl<'a> Fields<'a> {
             values,
         }
     }
+
+    fn update(
+        &self,
+        row: InputRow<'a>,
+        record: &Record,
+        problems: &mut Vec<RowProblem>,
+    ) -> RowPlan {
+        let mut changes = Vec::new();
+        for (field, new) in row.values {
+            if self.create_only.contains(field.name.as_str()) {
+                continue;
+            }
+            let old = if field.type_ == FieldType::Id {
+                Some(record.id.as_str())
+            } else {
+                record.values.get(&field.name).map(String::as_str)
+            };
+            if same(field, old, new.as_deref()) {
+                continue;
+            }
+            if !field.updateable {
+                problems.push(RowProblem::NotUpdateable(field.name.clone()));
+            }
+            changes.push(FieldChange {
+                field: field.name.clone(),
+                old: old.map(str::to_string),
+                new,
+            });
+        }
+        let id: SalesforceId = record.id.clone();
+        if changes.is_empty() {
+            RowPlan::Unchanged { id }
+        } else {
+            RowPlan::Update { id, changes }
+        }
+    }
 }
 
 fn names(problem: &RowProblem, name: &str) -> bool {
@@ -223,34 +269,6 @@ fn names(problem: &RowProblem, name: &str) -> bool {
         | RowProblem::RepeatedField(field)
         | RowProblem::CannotClear(field) => field == name,
         _ => false,
-    }
-}
-
-fn update(row: InputRow<'_>, record: &Record, problems: &mut Vec<RowProblem>) -> RowPlan {
-    let mut changes = Vec::new();
-    for (field, new) in row.values {
-        let old = if field.type_ == FieldType::Id {
-            Some(record.id.as_str())
-        } else {
-            record.values.get(&field.name).map(String::as_str)
-        };
-        if same(field, old, new.as_deref()) {
-            continue;
-        }
-        if !field.updateable {
-            problems.push(RowProblem::NotUpdateable(field.name.clone()));
-        }
-        changes.push(FieldChange {
-            field: field.name.clone(),
-            old: old.map(str::to_string),
-            new,
-        });
-    }
-    let id: SalesforceId = record.id.clone();
-    if changes.is_empty() {
-        RowPlan::Unchanged { id }
-    } else {
-        RowPlan::Update { id, changes }
     }
 }
 

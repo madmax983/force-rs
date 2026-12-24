@@ -428,6 +428,12 @@ impl WritableField {
         self.name
     }
 
+    /// Whether an update must leave the field out.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn is_create_only(&self) -> bool {
+        self.create_only
+    }
+
     /// The key that serde writes.
     #[cfg(feature = "bulk")]
     pub(crate) const fn key(&self) -> &'static str {
