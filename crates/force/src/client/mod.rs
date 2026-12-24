@@ -57,6 +57,17 @@ macro_rules! handler_accessor {
 }
 
 impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
+    /// A client on a session that another client shares, for example the one in
+    /// `force-pubsub`. It has no Data Cloud session.
+    #[must_use]
+    pub const fn from_session(session: Arc<Session<A>>) -> Self {
+        Self {
+            inner: session,
+            #[cfg(feature = "data_cloud")]
+            dc_session: None,
+        }
+    }
+
     /// Returns the client configuration.
     #[must_use]
     pub fn config(&self) -> &ClientConfig {

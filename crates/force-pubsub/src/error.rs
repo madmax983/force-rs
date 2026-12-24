@@ -49,6 +49,10 @@ pub enum PubSubError {
     /// change type, or a field bitmap that does not fit the event schema.
     #[error("change event error: {0}")]
     ChangeEvent(String),
+
+    /// The record of a change could not be read, or does not fit the struct.
+    #[error("reading a changed record failed: {0}")]
+    Record(#[source] force::error::ForceError),
 }
 
 /// Convenience Result alias for Pub/Sub operations.
