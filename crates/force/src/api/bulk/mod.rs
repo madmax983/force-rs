@@ -15,6 +15,9 @@ pub(crate) mod types;
 pub(crate) mod csv;
 
 #[cfg(feature = "bulk")]
+mod load_plan;
+
+#[cfg(feature = "bulk")]
 mod rows;
 
 #[cfg(feature = "bulk")]
@@ -32,6 +35,12 @@ pub use types::{
 #[cfg(feature = "bulk")]
 pub use csv::{
     deserialize_from_csv, process_csv_batches, serialize_to_csv, serialize_to_csv_with_options,
+};
+
+#[cfg(feature = "bulk")]
+pub use load_plan::{
+    FieldChange, LoadKey, LoadPlan, LoadPlanBuilder, LoadReport, RowOutcome, RowPlan, RowProblem,
+    UndoLog, UndoOutcome,
 };
 
 #[cfg(feature = "bulk")]

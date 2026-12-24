@@ -366,6 +366,14 @@ impl<A: crate::auth::Authenticator> super::BulkHandler<A> {
                 "Bulk query turns off automatic PK chunking; a large extract may run slowly or time out"
             );
         }
+        self.start_query_job(request).await
+    }
+
+    /// Creates a query job without the check for PK chunking.
+    pub(super) async fn start_query_job(
+        &self,
+        request: BulkQueryRequest,
+    ) -> Result<BulkQueryJobInfo> {
         let url = self.query_base_url().await?;
         let inner = &*self.inner;
         let request = inner

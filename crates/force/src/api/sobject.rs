@@ -413,6 +413,18 @@ impl WritableField {
         }
     }
 
+    /// The Salesforce name.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The key that serde writes.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn key(&self) -> &'static str {
+        self.key
+    }
+
     /// The same, for a field that cannot change after the record is created.
     #[must_use]
     pub const fn create_only(name: &'static str, key: &'static str) -> Self {

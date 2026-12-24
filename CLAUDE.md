@@ -95,7 +95,7 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `rest` (default) - REST API
 - `files` - Files/ContentVersion helpers (depends on `rest`)
 - `tooling` - Tooling API (independent of `rest`)
-- `bulk` - Bulk API 2.0
+- `bulk` - Bulk API 2.0 (ingest, query, and load plans: preview, apply and undo)
 - `composite` - Composite API (batch, sObject Tree nested inserts, query batch, SOQL mass ops)
 - `composite_graph` - Composite Graph API (depends on `composite`)
 - `data_utility` - Data utility helpers (depends on `composite`)
@@ -249,7 +249,7 @@ crates/force/src/
 ├── data/                  # Data tooling (faker, masker, seeder, validator, profiler, archiver)
 └── api/
     ├── rest/              # Feature: rest (default)
-    ├── bulk/              # Feature: bulk
+    ├── bulk/              # Feature: bulk (load_plan/: preview, apply, undo a load)
     ├── composite/         # Feature: composite
     ├── tooling/           # Feature: tooling
     ├── ui/                # Feature: ui
@@ -714,6 +714,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-052](docs/adr/052-typed-ids-and-api-version.md) - Typed IDs in URLs, a typed API version, and typed force-sync row IDs
 - [ADR-053](docs/adr/053-force-macros-crate.md) - A `force-macros` crate for `#[derive(SObject)]` and `soql!`
 - [ADR-054](docs/adr/054-sobject-writes-and-children.md) - Safe writes and child records in `#[derive(SObject)]`
+- [ADR-055](docs/adr/055-bulk-load-plans.md) - Load plans: preview, apply and undo a Bulk load
 
 ## Contributing
 

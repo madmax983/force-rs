@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data, with read-only and create-only fields marked.
 
 #### `force`
+- Load plans in the `bulk` feature, see [ADR-055](docs/adr/055-bulk-load-plans.md). `client.bulk().load_plan("Account", LoadKey::external_id("Erp_Id__c")).compare(&rows)` checks rows against describe and compares them with the org. Print the plan to review it, `apply` it to send only what differs and get an outcome for each row, and `undo_load` to put the records back. `max_creates` and `max_updates` refuse a plan that is too big, and `null` leaves a field alone unless it is in `clear_when_null`.
 - `SoqlQueryBuilder::select_children` / `try_select_children` add a child subquery with its own `WHERE`, `ORDER BY` and `LIMIT`.
 - `ApiVersion::V69` (Spring '27). The default stays v68.0 until production orgs have the release.
 - `api_catalog`: REST APIs in API Catalog (`/api-catalog/rest-apis`, v69.0+). List, inspect and delete REST APIs and versions, list operations, and manage MuleSoft connections, with typed `RestApiId`, `RestApiVersionId` and `RestApiConnectionId`. Set `api_version` to v69.0 or `latest`; the default does not have these endpoints.
