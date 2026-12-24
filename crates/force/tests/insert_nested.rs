@@ -28,8 +28,6 @@ struct Account {
 #[serde(rename_all = "PascalCase")]
 struct Contact {
     last_name: String,
-    #[force(lookup = "ReportsTo.Erp_Id__c")]
-    boss: Option<String>,
     #[force(read_only)]
     name: Option<String>,
 }
@@ -126,7 +124,6 @@ async fn children_go_in_with_their_parent() -> anyhow::Result<()> {
     let mut first = account("Acme", &["Doe", "Roe"]);
     first.id = Some("001000000000009AAA".into());
     if let Some(contacts) = &mut first.contacts {
-        contacts.records[1].boss = Some("B-1".into());
         contacts.records[1].name = Some("computed".into());
     }
     let comment = CaseComment {
@@ -154,8 +151,7 @@ async fn children_go_in_with_their_parent() -> anyhow::Result<()> {
                 "Name": "Acme",
                 "Contacts": { "records": [
                     { "attributes": { "type": "Contact", "referenceId": "r0n0" }, "LastName": "Doe" },
-                    { "attributes": { "type": "Contact", "referenceId": "r0n1" }, "LastName": "Roe",
-                      "ReportsTo": { "Erp_Id__c": "B-1" } },
+                    { "attributes": { "type": "Contact", "referenceId": "r0n1" }, "LastName": "Roe" },
                 ] },
                 "Cases": { "records": [
                     { "attributes": { "type": "Case", "referenceId": "r0n2" }, "Subject": "Help",

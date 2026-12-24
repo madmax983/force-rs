@@ -3,6 +3,8 @@
 #[cfg(feature = "bulk")]
 mod collections;
 #[cfg(feature = "composite")]
+mod links;
+#[cfg(feature = "composite")]
 mod nested;
 mod outcome;
 #[cfg(feature = "bulk")]

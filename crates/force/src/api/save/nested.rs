@@ -5,21 +5,24 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::links::{Links, Wanted};
 use super::outcome::may_have_run;
 use super::{RowOutcome, SaveReport};
 use crate::api::SObject;
 use crate::api::composite::{
     CompositeHandler, MAX_TREE_DEPTH, MAX_TREE_RECORDS, MAX_TREE_TYPES, SObjectTree, TreeResponse,
 };
+use crate::api::rest::RestHandler;
 use crate::api::sobject::{ChildField, WritableField, take_fields, to_object, writable};
 use crate::auth::Authenticator;
 use crate::error::{ApiError, Result};
 
 /// See [`ForceClient::insert_nested`](crate::client::ForceClient::insert_nested).
-pub async fn insert_nested<T, A>(
+pub async fn insert_nested<'r, T, A>(
     handler: CompositeHandler<A>,
-    records: &[T],
-) -> Result<SaveReport<'_, T>>
+    rest: &RestHandler<A>,
+    records: &'r [T],
+) -> Result<SaveReport<'r, T>>
 where
     T: SObject + Serialize + Sync,
     A: Authenticator,
@@ -32,10 +35,17 @@ where
     }
     let level = Level::of::<T>();
     let mut outcomes = vec![RowOutcome::NotProcessed("not sent".to_string()); records.len()];
-    let mut ready = Vec::new();
-    for (index, record) in records.iter().enumerate() {
+    let mut bodies = Vec::with_capacity(records.len());
+    let mut wanted = Wanted::default();
+    for record in records {
         let record = to_object(record, T::NAME)?;
-        match Root::new(index, &level, record) {
+        level.links(&record, &mut wanted);
+        bodies.push(record);
+    }
+    let links = wanted.find(rest).await?;
+    let mut ready = Vec::new();
+    for (index, record) in bodies.into_iter().enumerate() {
+        match Root::new(index, &level, &links, record) {
             Ok(root) => ready.push(root),
             Err(why) => outcomes[index] = RowOutcome::NotProcessed(why),
         }
@@ -203,6 +213,19 @@ impl Level {
             children: children.collect(),
         }
     }
+
+    /// Collects the parents that `record` and everything below it name by external ID.
+    fn links(&self, record: &Map<String, Value>, wanted: &mut Wanted) {
+        wanted.add(self.object, &self.fields, record);
+        for (field, below) in &self.children {
+            let list = record.get(field.key).and_then(|list| list.get("records"));
+            for child in list.and_then(Value::as_array).into_iter().flatten() {
+                if let Value::Object(child) = child {
+                    below.links(child, wanted);
+                }
+            }
+        }
+    }
 }
 
 /// A record with everything below it.
@@ -222,6 +245,7 @@ impl Root {
     fn new(
         index: usize,
         level: &Level,
+        links: &Links,
         record: Map<String, Value>,
     ) -> std::result::Result<Self, String> {
         let tree = SObjectTree::new(level.object, format!("r{index}"));
@@ -231,7 +255,7 @@ impl Root {
             children: Vec::new(),
             types: BTreeSet::from([level.object]),
         };
-        root.tree = root.fill(tree, level, record, "")?;
+        root.tree = root.fill(tree, level, links, record, "")?;
         let count = root.children.len() + 1;
         if count > MAX_TREE_RECORDS {
             return Err(format!(
@@ -253,10 +277,19 @@ impl Root {
         &mut self,
         tree: SObjectTree,
         level: &Level,
+        links: &Links,
         mut record: Map<String, Value>,
         path: &str,
     ) -> std::result::Result<SObjectTree, String> {
         let mut filled = tree;
+        for field in level.fields.iter().filter(|field| field.link().is_some()) {
+            let value = record.remove(field.key()).unwrap_or_default();
+            if !value.is_null() {
+                let parent = links.id(level.object, field, &value);
+                let (name, id) = parent.map_err(|why| format!("{path}{why}"))?;
+                filled = filled.field(name, id);
+            }
+        }
         for (name, value) in take_fields(&mut record, &level.fields) {
             filled = filled.field(name, value);
         }
@@ -272,7 +305,7 @@ impl Root {
                 self.children.push((reference.clone(), path.clone()));
                 self.types.insert(below.object);
                 let tree = SObjectTree::new(below.object, reference);
-                let tree = self.fill(tree, below, child, &format!("{path}."))?;
+                let tree = self.fill(tree, below, links, child, &format!("{path}."))?;
                 filled = filled.child(relationship, tree);
             }
         }

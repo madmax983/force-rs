@@ -308,6 +308,10 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     /// Salesforce creates at most 200 records, 5 levels and 5 types together, so a record
     /// with more below it is reported as not processed.
     ///
+    /// This API cannot link a parent by external ID, so the IDs for `#[force(lookup)]`
+    /// fields are read first: a describe of both objects and a query. A record whose
+    /// parent is not found, or found twice, is reported as not processed.
+    ///
     /// ```no_run
     /// # #[cfg(feature = "macros")]
     /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
@@ -343,8 +347,8 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     ///
     /// # Errors
     ///
-    /// Returns an error, and sends nothing, if a record does not serialize to a JSON
-    /// object. A record that Salesforce refuses is not an error: see
+    /// Returns an error, and creates nothing, if a record does not serialize to a JSON
+    /// object, if a lookup does not fit the org, or if its parents cannot be read. A record that Salesforce refuses is not an error: see
     /// [`SaveReport::failed`](crate::api::save::SaveReport::failed).
     #[cfg(feature = "composite")]
     pub async fn insert_nested<'r, T>(
@@ -354,7 +358,7 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
     where
         T: crate::api::SObject + serde::Serialize + Sync,
     {
-        crate::api::save::insert_nested(self.composite(), records).await
+        crate::api::save::insert_nested(self.composite(), &self.rest(), records).await
     }
 
     /// Compares a derived struct with the org, and lists what will not work.

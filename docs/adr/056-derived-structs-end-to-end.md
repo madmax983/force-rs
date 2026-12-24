@@ -42,6 +42,8 @@ The rules behind them:
   keep the order. Equal rows can swap results, which changes nothing.
 - **Nested inserts resend without the refused records.** A tree request is all or nothing, so
   one bad record would stop up to 199 good ones.
+- **Nested inserts turn lookups into record IDs first.** The tree API refuses a parent named by
+  external ID. A describe gives the ID field, and a query gives the IDs.
 - **Changes read the record again.** An event carries only the changed fields, no parents or
   formulas, and dates as numbers, so it cannot fill a `T`. Changes that arrive together share
   one query.

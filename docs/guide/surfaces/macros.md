@@ -225,6 +225,8 @@ for (path, id) in report.child_ids(0) {
 - A record and its children are created together or not at all. A refused one does not stop the
   others, and its message names the child: `Contacts[1]: ...`.
 - Every record is new. IDs in the structs are ignored.
+- Parents named with `#[force(lookup)]` are looked up first, because this API takes only record
+  IDs. A record whose parent is missing or not unique is `NotProcessed`.
 - One record can have at most 200 records, 5 levels and 5 types, itself included.
 
 ### Check a struct against your org
