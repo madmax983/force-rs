@@ -61,15 +61,34 @@ impl MappedSchema {
 /// Delegates the type mapping to [`force::schema::generate_iceberg_schema`] and
 /// deserializes the resulting JSON document into an Iceberg schema.
 ///
+/// A field that a Bulk query cannot read (compound, `base64` or hidden) is
+/// always optional, because a snapshot leaves its column null.
+///
 /// # Errors
 ///
 /// Returns [`crate::error::LakeError::Serde`] if the generated schema document
 /// cannot be deserialized into an [`iceberg::spec::Schema`] (which would signal
 /// an incompatibility between the generator and the pinned iceberg-rust version).
 pub fn iceberg_schema_from_describe(describe: &SObjectDescribe) -> Result<IcebergSchema> {
-    let document = force::schema::generate_iceberg_schema(describe);
+    let mut document = force::schema::generate_iceberg_schema(describe);
+    let readable = bulk_field_names(describe);
+    for field in document["fields"].as_array_mut().into_iter().flatten() {
+        if !field["name"]
+            .as_str()
+            .is_some_and(|n| readable.contains(&n))
+        {
+            field["required"] = false.into();
+        }
+    }
     let schema = serde_json::from_value::<IcebergSchema>(document)?;
     Ok(schema)
+}
+
+/// The fields that a Bulk query can read, `Id` first.
+///
+/// Bulk API 2.0 refuses compound (`address`, `location`) and `base64` fields.
+pub(crate) fn bulk_field_names(describe: &SObjectDescribe) -> Vec<&str> {
+    force::schema::soql_field_names(describe, force::schema::SoqlSelectOptions::default())
 }
 
 /// Derives an Arrow [`SchemaRef`] from an [`iceberg::spec::Schema`].

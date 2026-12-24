@@ -131,7 +131,7 @@ Salesforce `FieldType` → Iceberg primitive (then Iceberg → Arrow via iceberg
 | Salesforce `FieldType` | Iceberg type | Arrow type |
 |---|---|---|
 | String, Picklist, Multipicklist, Combobox, Reference, Textarea, Phone, Id, Url, Email, Encryptedstring, Datacategorygroupreference, Location, Address, AnyType | `string` | `Utf8` |
-| Base64 | `binary` | `Binary` |
+| Base64 | `binary` | `LargeBinary` |
 | Int | `int` | `Int32` |
 | Currency, Percent, Double (precision 1–38, scale ≥ 0) | `decimal(p,s)` | `Decimal128(p,s)` |
 | Currency, Percent, Double (otherwise) | `double` | `Float64` |
@@ -142,7 +142,17 @@ Salesforce `FieldType` → Iceberg primitive (then Iceberg → Arrow via iceberg
 
 Note: Salesforce `Long` is not a distinct `FieldType` variant, so the widest
 integer variant (`Int`) maps to Iceberg `int` / Arrow `Int32`. Field ids are
-assigned monotonically from 1 in a stable `Id`-first order; `required = !nillable`.
+assigned monotonically from 1 in a stable `Id`-first order; `required = !nillable`,
+except for fields a Bulk query cannot read, which are always optional.
+
+### Reading Bulk rows (December 2026)
+
+- Bulk results are CSV, so each cell is read as text and converted by its column type.
+  Reading rows as JSON values loses columns or guesses types (`02139` becomes `2139`).
+- The query leaves out compound, `base64` and hidden fields. Their columns stay in the
+  table and are null, so CDC can still fill the compound ones.
+- Rows are encoded batch by batch. The finished Parquet file is still held in memory,
+  because `LakeCatalog::commit_snapshot` takes it whole.
 
 ## Consequences
 

@@ -106,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ClientConfig { api_version: "68.0" }` (no `v`) was accepted and sent every request to a bad URL. The typed version cannot hold it.
 - `files().upload` and `link_to_record` return an error when a success response has no ID, not an empty string.
 
+#### `force-lake`
+- `SnapshotSink::snapshot_object` works. It kept only the first column of each Bulk row, so every snapshot of an object with records failed with `Column 'Id' is declared as non-nullable but contains null values`. Cells are now read as text and converted by the field's described type: a postal code of `02139` or an account named `NaN` stays text, and an empty cell is null.
+- It no longer selects compound (`address`, `location`) and `base64` fields, which Bulk API 2.0 refuses. Their columns stay in the table, are null in a snapshot, and are always optional.
+- Rows are encoded to Parquet as they arrive. Every record used to be held in memory first.
+- `build_record_batch` reads decimals with an exponent (`1.39E8`) and supports the `LargeBinary` column that `base64` fields map to.
+
 #### `force-marketingcloud`
 - `TokenManager`: `invalidate()` now wins over an authentication already in flight, so a 401 no longer gets undone by a token being cached a moment later. In the soft-expiry window one caller re-authenticates while the rest keep using the still-valid token, and a failed re-auth falls back to that token instead of returning the error. The per-MID lock map no longer grows forever ([#1512](https://github.com/madmax983/force-rs/issues/1512)).
 

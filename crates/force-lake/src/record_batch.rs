@@ -20,13 +20,15 @@
 //!   events on the Pub/Sub API use: epoch milliseconds for a datetime,
 //!   milliseconds past midnight for a time, and for a date either days since
 //!   the epoch (under one million) or epoch milliseconds.
-//! * `Binary` stores the raw UTF-8 bytes of the (base64) string value.
+//! * `Binary` / `LargeBinary` store the raw UTF-8 bytes of the (base64) string value.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use arrow_array::builder::{
     BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder, Float64Builder, Int32Builder,
-    Int64Builder, StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
+    Int64Builder, LargeBinaryBuilder, StringBuilder, Time64MicrosecondBuilder,
+    TimestampMicrosecondBuilder,
 };
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{DataType, SchemaRef, TimeUnit};
@@ -62,6 +64,42 @@ pub fn build_record_batch(schema: &SchemaRef, records: &[Value]) -> Result<Recor
     }
 
     RecordBatch::try_new(Arc::clone(schema), columns).map_err(LakeError::from)
+}
+
+/// Turns one Bulk API CSV row into the JSON record [`build_record_batch`] takes.
+///
+/// CSV has no types, so each cell is read as its column's type and never guessed:
+/// a postal code of `02139` stays text. An empty cell is null.
+pub(crate) fn record_from_csv_row(
+    schema: &SchemaRef,
+    mut row: HashMap<String, String>,
+) -> Result<Value> {
+    let mut record = serde_json::Map::with_capacity(row.len());
+    for field in schema.fields() {
+        let name = field.name();
+        let Some(cell) = row.remove(name).filter(|cell| !cell.is_empty()) else {
+            continue;
+        };
+        record.insert(name.clone(), typed_cell(name, field.data_type(), cell)?);
+    }
+    Ok(Value::Object(record))
+}
+
+fn typed_cell(name: &str, data_type: &DataType, cell: String) -> Result<Value> {
+    let typed = match data_type {
+        DataType::Int32 | DataType::Int64 => cell.parse::<i64>().ok().map(Value::from),
+        DataType::Float64 => cell
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number),
+        DataType::Boolean => cell.parse::<bool>().ok().map(Value::Bool),
+        // The other columns are built from text.
+        _ => return Ok(Value::String(cell)),
+    };
+    typed.ok_or_else(|| {
+        LakeError::record_mapping(name, format!("expected {data_type}, got `{cell}`"))
+    })
 }
 
 /// Cheap per-row byte estimate for variable-length string/binary buffers.
@@ -194,6 +232,18 @@ where
             }
             Ok(Arc::new(builder.finish()))
         }
+        // iceberg-rust maps the Iceberg `binary` type to this one.
+        DataType::LargeBinary => {
+            let mut builder = LargeBinaryBuilder::with_capacity(rows, rows * AVG_VALUE_LEN);
+            for cell in cells {
+                match non_null(cell) {
+                    None => builder.append_null(),
+                    Some(Value::String(s)) => builder.append_value(s.as_bytes()),
+                    Some(other) => builder.append_value(other.to_string().as_bytes()),
+                }
+            }
+            Ok(Arc::new(builder.finish()))
+        }
         other => Err(LakeError::record_mapping(
             name,
             format!("unsupported Arrow type `{other}` for Salesforce snapshot"),
@@ -245,35 +295,47 @@ fn parse_decimal(name: &str, value: &Value, scale: i32) -> Result<i128> {
         .ok_or_else(|| LakeError::record_mapping(name, format!("invalid decimal `{text}`")))
 }
 
+/// The most powers of ten an exponent can move a value that fits `Decimal128`.
+const MAX_EXPONENT: i32 = 76;
+
+/// Parses `[+-]digits[.digits][E[+-]digits]` into an unscaled `i128`. Digits past
+/// `scale` are cut off. Bulk API CSV writes large numbers as `1.39E8`.
 fn parse_decimal_str(text: &str, scale: i32) -> Option<i128> {
-    let scale = usize::try_from(scale).ok()?;
-    let (negative, digits) = match text.strip_prefix('-') {
+    let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
     };
-    let (int_part, frac_part) = match digits.split_once('.') {
-        Some((i, f)) => (i, f),
-        None => (digits, ""),
+    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().ok()?),
+        None => (unsigned, 0),
     };
+    let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     if int_part.is_empty() && frac_part.is_empty() {
         return None;
     }
-    if !int_part.chars().all(|c| c.is_ascii_digit())
-        || !frac_part.chars().all(|c| c.is_ascii_digit())
-    {
+    let mut digits = format!("{int_part}{frac_part}");
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if digits.bytes().all(|b| b == b'0') {
+        return Some(0);
+    }
+    if exponent.abs() > MAX_EXPONENT {
         return None;
     }
 
-    let mut scaled_frac = String::with_capacity(scale);
-    for i in 0..scale {
-        scaled_frac.push(frac_part.as_bytes().get(i).map_or('0', |b| *b as char));
+    // Move the decimal point right by `scale` and by the exponent.
+    let end = i32::try_from(int_part.len()).ok()? + exponent + scale;
+    let end = usize::try_from(end).unwrap_or(0);
+    if end == 0 {
+        return Some(0);
     }
-    let combined = format!("{int_part}{scaled_frac}");
-    let mut magnitude: i128 = combined.parse().ok()?;
-    if negative {
-        magnitude = -magnitude;
+    while digits.len() < end {
+        digits.push('0');
     }
-    Some(magnitude)
+    digits.truncate(end);
+    let magnitude: i128 = digits.parse().ok()?;
+    Some(if negative { -magnitude } else { magnitude })
 }
 
 /// Parses a Salesforce date (`YYYY-MM-DD`) into days since the Unix epoch.
@@ -589,6 +651,19 @@ mod tests {
     }
 
     #[test]
+    fn decimal_with_an_exponent_parses() {
+        assert_eq!(parse_decimal_str("1.39E8", 2), Some(13_900_000_000));
+        assert_eq!(parse_decimal_str("-1.5e+3", 2), Some(-150_000));
+        assert_eq!(parse_decimal_str("12.5E-1", 2), Some(125));
+        assert_eq!(parse_decimal_str("1.23456E2", 2), Some(12_345));
+        assert_eq!(parse_decimal_str("5E-4", 2), Some(0));
+        assert_eq!(parse_decimal_str("0E400", 2), Some(0));
+        for bad in ["E5", "1E", "1E+-5", "1E5.0", "1E400", "1E2147483647"] {
+            assert_eq!(parse_decimal_str(bad, 2), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn parse_ymd_fast_rejects_malformed_shapes() {
         // Wrong length.
         assert_eq!(parse_ymd_fast(b"2024-01-1"), None);
@@ -707,6 +782,25 @@ mod tests {
         );
         assert!(parse_timestamp_micros("TS", &json!(i64::MAX)).is_err());
         assert!(parse_timestamp_micros("TS", &json!(1.5)).is_err());
+    }
+
+    #[test]
+    fn builds_the_binary_column_iceberg_maps_to() {
+        use arrow_array::LargeBinaryArray;
+
+        let schema: SchemaRef = Arc::new(Schema::new(vec![Field::new(
+            "Body",
+            DataType::LargeBinary,
+            true,
+        )]));
+        let batch = build_record_batch(&schema, &[json!({"Body": "aGk="}), json!({})]).unwrap();
+        let col = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<LargeBinaryArray>()
+            .unwrap();
+        assert_eq!(col.value(0), b"aGk=");
+        assert!(col.is_null(1));
     }
 
     #[test]

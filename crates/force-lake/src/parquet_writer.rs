@@ -5,13 +5,15 @@
 //! [`parquet::arrow::ArrowWriter`] to encode a set of [`RecordBatch`] values that
 //! all share one Arrow [`SchemaRef`] into a single `Vec<u8>`.
 
+use std::sync::Arc;
+
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 
-use crate::error::{LakeError, Result};
+use crate::error::Result;
 
 /// Encodes record batches into a single in-memory Parquet file.
 ///
@@ -22,24 +24,40 @@ use crate::error::{LakeError, Result};
 /// Returns [`LakeError::Parquet`] if a batch does not match `schema` or if
 /// encoding fails.
 pub fn write_parquet(schema: &SchemaRef, batches: &[RecordBatch]) -> Result<Vec<u8>> {
-    let mut buffer: Vec<u8> = Vec::new();
-    let properties = WriterProperties::builder()
-        .set_compression(Compression::SNAPPY)
-        .build();
-
-    let mut writer = ArrowWriter::try_new(&mut buffer, schema.clone(), Some(properties))
-        .map_err(LakeError::from)?;
+    let mut encoder = ParquetEncoder::new(schema)?;
     for batch in batches {
-        writer.write(batch).map_err(LakeError::from)?;
+        encoder.write(batch)?;
     }
-    writer.close().map_err(LakeError::from)?;
-    Ok(buffer)
+    encoder.finish()
+}
+
+/// Encodes record batches into an in-memory Parquet file one at a time, so the
+/// caller can drop each batch before it builds the next.
+pub(crate) struct ParquetEncoder {
+    writer: ArrowWriter<Vec<u8>>,
+}
+
+impl ParquetEncoder {
+    pub(crate) fn new(schema: &SchemaRef) -> Result<Self> {
+        let properties = WriterProperties::builder()
+            .set_compression(Compression::SNAPPY)
+            .build();
+        let writer = ArrowWriter::try_new(Vec::new(), Arc::clone(schema), Some(properties))?;
+        Ok(Self { writer })
+    }
+
+    pub(crate) fn write(&mut self, batch: &RecordBatch) -> Result<()> {
+        Ok(self.writer.write(batch)?)
+    }
+
+    pub(crate) fn finish(self) -> Result<Vec<u8>> {
+        Ok(self.writer.into_inner()?)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     use arrow_array::{Int32Array, StringArray};
     use arrow_schema::{DataType, Field, Schema};
