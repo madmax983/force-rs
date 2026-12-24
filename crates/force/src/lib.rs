@@ -47,7 +47,9 @@ pub mod session;
 pub(crate) mod test_utils;
 pub mod types;
 
-pub use api::{ChildRecords, SObject, Soql, SoqlList, ToSoql, WritableField};
+pub use api::{
+    ChildField, ChildRecords, FieldShape, SObject, Soql, SoqlList, ToSoql, ValueKind, WritableField,
+};
 
 /// Derives [`SObject`](trait@SObject): the object name, the SOQL field list
 /// and the fields it may write.
