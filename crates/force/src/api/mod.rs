@@ -15,6 +15,9 @@ pub mod bulk;
 #[cfg(feature = "composite")]
 pub mod composite;
 
+#[cfg(feature = "rest")]
+pub mod check;
+
 #[cfg(any(feature = "bulk", feature = "composite"))]
 pub mod save;
 

@@ -346,6 +346,49 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         crate::api::save::insert_nested(self.composite(), records).await
     }
 
+    /// Compares a derived struct with the org, and lists what will not work.
+    ///
+    /// It finds fields that are missing or that the user cannot see, wrong Rust types,
+    /// fields that need an `Option`, fields that cannot be written, and required fields
+    /// that the struct does not set. Parents, children and lookups are checked too.
+    ///
+    /// Run it in a test against a sandbox, or when your program starts. It reads one
+    /// describe for each object.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    /// use force::api::check::Usage;
+    ///
+    /// #[derive(serde::Deserialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     name: String,
+    ///     annual_revenue: Option<i64>,
+    /// }
+    ///
+    /// let report = client.check::<Account>().await?;
+    /// // Account: 1 problem
+    /// // - AnnualRevenue is a currency field, which an integer cannot read; use `f64` (read)
+    /// println!("{report}");
+    /// // A struct that is only for queries need not be writable:
+    /// assert_eq!(report.affecting(Usage::Read).count(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a describe request fails, for example because the object does
+    /// not exist or the user cannot see it.
+    #[cfg(feature = "rest")]
+    pub async fn check<T: crate::api::SObject>(
+        &self,
+    ) -> crate::error::Result<crate::api::check::StructReport> {
+        crate::api::check::check::<T, A>(&self.rest()).await
+    }
+
     /// Creates a Data Cloud API handler for this client.
     ///
     /// The Data Cloud handler provides access to the Salesforce Data Cloud

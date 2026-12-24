@@ -489,6 +489,7 @@ pub struct ChildField {
     pub(crate) key: &'static str,
     /// The child object.
     pub(crate) object: &'static str,
+    pub(crate) shape: fn(&str, &mut Vec<FieldShape>),
     pub(crate) writable: fn(&mut Vec<WritableField>),
     pub(crate) children: fn(&mut Vec<Self>),
 }
@@ -501,6 +502,7 @@ impl ChildField {
             relationship,
             key,
             object: C::Record::NAME,
+            shape: C::Record::push_shape,
             writable: C::Record::push_writable,
             children: C::Record::push_child_fields,
         }
@@ -549,10 +551,10 @@ impl FieldShape {
 
 /// A parent record named by its external ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Link {
-    object: Option<&'static str>,
-    relationship: &'static str,
-    field: &'static str,
+pub struct Link {
+    pub(crate) object: Option<&'static str>,
+    pub(crate) relationship: &'static str,
+    pub(crate) field: &'static str,
 }
 
 /// A field that a create or update may send.
@@ -617,12 +619,9 @@ impl WritableField {
         body.insert(link.relationship.to_string(), Value::Object(parent));
     }
 
-    /// The relationship and the parent's external ID field, for a link.
-    pub(crate) const fn link(&self) -> Option<(&'static str, &'static str)> {
-        match self.link {
-            Some(link) => Some((link.relationship, link.field)),
-            None => None,
-        }
+    /// The parent record, for a link.
+    pub(crate) const fn link(&self) -> Option<Link> {
+        self.link
     }
 
     /// Whether the field cannot change after the record is created.

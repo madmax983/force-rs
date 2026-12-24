@@ -803,7 +803,7 @@ async fn one_unreadable_result_file_does_not_hide_the_other() {
     let report = apply_with(&org).await;
     assert_eq!(
         report.outcomes()[0],
-        RowOutcome::Failed("VALIDATION:no".to_string())
+        RowOutcome::Failed(crate::error::ApiError::new("no", "VALIDATION"))
     );
     assert!(matches!(&report.outcomes()[1], RowOutcome::Unknown(_)));
 }
