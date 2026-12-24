@@ -80,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 #### `force`
-- `ToolingHandler::execute_anonymous` sends the Apex code in a `POST` body when `api_version` is v69.0 or later, so it stays out of access logs and has no URL length limit. Salesforce may remove the `GET` form. Earlier versions and the `latest` alias still use `GET`. Unlike the `GET`, a `POST` is not retried after a 5xx by default, so the Apex does not run twice.
+- `ToolingHandler::execute_anonymous` sends the Apex code in a `POST` body when `api_version` is v69.0 or later, so it stays out of access logs and has no URL length limit. Salesforce may remove the `GET` form. Earlier versions and the `latest` alias still use `GET`.
 
 #### Docs and CI
 - CI runs on `cargo xtask`: every workflow step calls a task in the new `xtask` crate (scripted with `smop`), so `cargo xtask ci` reproduces the Fast Gates job locally. Command lines are unchanged and pinned by tests ([ADR-051](docs/adr/051-ci-on-xtask-smop.md)).
@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- `ToolingHandler::execute_anonymous` never sends the Apex again after a 503, a timeout or a network error. On versions before v69.0 and on `latest` it goes out as a `GET`, which the client retried up to `max_retries` times, so the Apex could run more than once.
+- Bulk: a required parent record inside a `#[serde(flatten)]` struct is read when all of its columns are empty, as it is without the `flatten`. The row used to fail with `invalid type: unit value` ([#1535](https://github.com/madmax983/force-rs/issues/1535)).
 - Bulk: a failed job reports Salesforce's own message (`Job failed: InvalidBatch : ...`) from `insert`, `update`, `delete`, `IngestJob::poll` and `poll_until_complete`, and from Bulk queries when Salesforce sends one. Only `SmartIngest` did before; the others said "failed during processing", which is now used only when there is no message.
 - Bulk query results and `deserialize_from_csv` read a dotted column (`Owner.Name`) into a nested struct field. An `Option` parent used to read back as `None` with no error. Flat fields renamed to `Owner.Name` still work. A flattened `HashMap<String, Value>` now also gets a nested `Owner` entry.
 - Reading Bulk CSV with a header row that is not valid UTF-8 is an error. The rows used to be read by position.

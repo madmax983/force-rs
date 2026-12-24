@@ -218,10 +218,9 @@ fn merge_object_payload(
         return MergeOutcome::Conflict { fields: conflicts };
     }
 
-    merged.map_or_else(
-        || MergeOutcome::Noop,
-        |merged| MergeOutcome::Merged(Value::Object(merged)),
-    )
+    merged.map_or(MergeOutcome::Noop, |merged| {
+        MergeOutcome::Merged(Value::Object(merged))
+    })
 }
 
 /// Writes `members` into `compound`, recursing into nested objects.

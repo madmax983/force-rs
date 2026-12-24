@@ -98,6 +98,10 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
     /// `latest` alias also uses `GET`: it can resolve to v68.0, and every
     /// version still accepts `GET`.
     ///
+    /// The client does not send the code again after a server error, a timeout or
+    /// a network error, because Salesforce may already have run it. Check the org
+    /// before you retry such an error.
+    ///
     /// # Arguments
     ///
     /// * `code` - The Apex source code to compile and execute.
@@ -153,7 +157,7 @@ impl<A: crate::auth::Authenticator> super::ToolingHandler<A> {
         let request = request.build().map_err(crate::error::HttpError::from)?;
 
         self.session()
-            .send_request_and_decode(request, "Execute anonymous Apex failed")
+            .send_mutation_and_decode(request, "Execute anonymous Apex failed")
             .await
     }
 }
@@ -491,25 +495,83 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn test_execute_anonymous_post_is_not_retried_on_server_error() {
-        // The Apex may have run before the 5xx, so a resend could run it twice.
+    /// The Apex may have run before the failure, so a resend could run it twice.
+    async fn assert_sent_once(version: &str, http_method: &str, response: ResponseTemplate) {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/services/data/v69.0/tooling/executeAnonymous"))
-            .respond_with(ResponseTemplate::new(503))
+        Mock::given(method(http_method))
+            .and(path(format!(
+                "/services/data/{version}/tooling/executeAnonymous"
+            )))
+            .respond_with(response)
             .expect(1)
             .mount(&server)
             .await;
 
-        let client = versioned_client(&server, "v69.0").await;
-        assert!(
-            client
-                .tooling()
-                .execute_anonymous("insert new Account(Name = 'x');")
-                .await
-                .is_err()
-        );
+        let config = crate::config::ClientConfig {
+            api_version: version.parse().must(),
+            timeout: std::time::Duration::from_millis(250),
+            ..Default::default()
+        };
+        let client = builder()
+            .config(config)
+            .authenticate(MockAuthenticator::new("test_token", &server.uri()))
+            .build()
+            .await
+            .must();
+        let result = client
+            .tooling()
+            .execute_anonymous("insert new Account(Name = 'x');")
+            .await;
+        assert!(result.is_err(), "{version}");
+        server.verify().await;
+    }
+
+    const VERSIONS: [(&str, &str); 4] = [
+        ("v55.0", "GET"),
+        ("v68.0", "GET"),
+        ("latest", "GET"),
+        ("v69.0", "POST"),
+    ];
+
+    #[tokio::test]
+    async fn test_execute_anonymous_is_not_retried_on_server_error() {
+        for (version, http_method) in VERSIONS {
+            assert_sent_once(version, http_method, ResponseTemplate::new(503)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_anonymous_is_not_retried_on_timeout() {
+        for (version, http_method) in VERSIONS {
+            let slow = ResponseTemplate::new(200)
+                .set_body_json(success_body())
+                .set_delay(std::time::Duration::from_secs(5));
+            assert_sent_once(version, http_method, slow).await;
+        }
+    }
+
+    /// Salesforce answers 401 before it runs any Apex, so this resend is safe.
+    #[tokio::test]
+    async fn test_execute_anonymous_refreshes_an_expired_token() {
+        let server = MockServer::start().await;
+        let endpoint = "/services/data/v68.0/tooling/executeAnonymous";
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(401))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(success_body()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = versioned_client(&server, "v68.0").await;
+        let result = client.tooling().execute_anonymous("Integer i = 1;").await;
+        assert!(result.must().is_success());
     }
 
     #[tokio::test]

@@ -74,6 +74,8 @@ remained:
 - serde buffers the fields of a `#[serde(flatten)]` struct before it knows their types. The
   reader guesses, for example that `0041` is a number, and reads the row again with a
   corrected guess when serde refuses one. Such rows are slower to read.
+- In such a struct, an empty parent is read as null first, then as a record with empty
+  values if the struct requires it.
 - A flattened map that takes any value, such as `HashMap<String, Value>`, now gets a nested
   `Owner` entry next to `Owner.Name`. A map of strings keeps only the columns.
 - Bulk ingest still takes plain serde structs. An empty CSV value does not blank a

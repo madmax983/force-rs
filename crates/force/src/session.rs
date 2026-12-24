@@ -146,7 +146,31 @@ impl<A: crate::auth::authenticator::Authenticator> Session<A> {
         let response = self
             .execute_and_check_success(request, fallback_error_message)
             .await?;
+        Self::decode(response).await
+    }
 
+    /// Like [`send_request_and_decode`](Self::send_request_and_decode), for a request
+    /// that must not run twice, whatever its HTTP method.
+    ///
+    /// A `GET` is otherwise sent again after a 503, a timeout or a network error.
+    #[cfg(feature = "tooling")]
+    pub(crate) async fn send_mutation_and_decode<T: DeserializeOwned>(
+        &self,
+        request: reqwest::Request,
+        fallback_error_message: &str,
+    ) -> crate::error::Result<T> {
+        let response = self
+            .execute_request_with_retry_class(request, RequestRetryClass::Mutation)
+            .await?;
+        if !response.status().is_success() {
+            return Err(
+                crate::http::response_to_force_error(response, fallback_error_message).await,
+            );
+        }
+        Self::decode(response).await
+    }
+
+    async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> crate::error::Result<T> {
         let bytes = crate::http::error::read_capped_body_bytes(response, 100 * 1024 * 1024).await?;
         serde_json::from_slice::<T>(&bytes)
             .map_err(crate::error::SerializationError::from)

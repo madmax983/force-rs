@@ -307,9 +307,9 @@ pub struct Account {
             .field(hidden)
             .build();
 
-        assert_eq!(
-            generate_sobject_struct(&describe),
-            include_str!("../../tests/fixtures/generated_sobject.rs")
-        );
+        // Git on Windows checks the fixture out with CRLF line endings.
+        let expected =
+            include_str!("../../tests/fixtures/generated_sobject.rs").replace("\r\n", "\n");
+        assert_eq!(generate_sobject_struct(&describe), expected);
     }
 }

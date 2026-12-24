@@ -73,26 +73,40 @@ impl<R: Read, T: for<'de> Deserialize<'de>> Iterator for CsvRows<R, T> {
 /// serde buffers the fields of a `#[serde(flatten)]` struct before it knows their
 /// types, so [`CellValue::deserialize_any`] has to guess whether `123` is a number.
 /// When serde refuses a guess, this finds the column, corrects it and reads the row
-/// again. Each round corrects one more column, so this ends.
+/// again.
+///
+/// An empty parent is first buffered as null, for an `Option`. If that is refused it is
+/// filled: buffered as a record with empty values. If that is refused too, or its
+/// values cannot be read, it is hidden. A hidden parent stays hidden and no step goes
+/// back to an earlier guess for a visible one, so this ends.
 fn read_nested<T: for<'de> Deserialize<'de>>(
     headers: &StringRecord,
     row: &StringRecord,
 ) -> Option<Result<T, csv::Error>> {
     let mut guesses = Guesses::default();
-    let mut first_error = None;
+    let mut first_error: Option<RowError> = None;
     loop {
         let error = match read_guessed::<T>(headers, row, &guesses)? {
             Ok(record) => return Some(Ok(record)),
             Err(error) => error,
         };
         let refused = find_refused::<T>(&error, headers, row, &mut guesses);
-        let first = first_error.get_or_insert(error);
+        let was_null = error.found == Some(Found::Empty);
+        // Most refused nulls read fine once corrected, so do not report them.
+        if refused.is_none() || !was_null {
+            first_error.get_or_insert(error);
+        }
         match refused {
             Some(Source::Cell(column)) => guesses.text.push(column),
+            Some(Source::Parent(parent)) if was_null => guesses.fill(parent),
             Some(Source::Parent(parent)) => guesses.hidden.push(parent),
+            None if guesses.hide_last_filled() => {}
             None => {
                 let line = row.position().map_or(0, csv::Position::line);
-                let message = format!("CSV deserialize error: line {line}: {first}");
+                let reason = first_error
+                    .as_ref()
+                    .map_or("", |error| error.message.as_str());
+                let message = format!("CSV deserialize error: line {line}: {reason}");
                 let error = std::io::Error::new(std::io::ErrorKind::InvalidData, message);
                 return Some(Err(error.into()));
             }
@@ -163,6 +177,9 @@ enum Source {
 struct Guesses {
     /// Columns that keep their text.
     text: Vec<String>,
+    /// Empty parents to buffer as a record, not as null, because a struct requires
+    /// them. Each has the length of `text` from before it was filled.
+    filled: Vec<(String, usize)>,
     /// Parents that a flattened map does not take, as in `HashMap<String, String>`.
     hidden: Vec<String>,
     /// See [`find_refused`].
@@ -170,6 +187,26 @@ struct Guesses {
 }
 
 impl Guesses {
+    fn fill(&mut self, parent: String) {
+        self.filled.push((parent, self.text.len()));
+    }
+
+    fn is_filled(&self, parent: &str) -> bool {
+        self.filled.iter().any(|(filled, _)| filled == parent)
+    }
+
+    /// Hides the parent that was filled last, and forgets what was guessed since. serde
+    /// reads the row in order, so a value that cannot be corrected is in that parent or
+    /// after it. Returns `false` if there is no such parent.
+    fn hide_last_filled(&mut self) -> bool {
+        let Some((parent, texts)) = self.filled.pop() else {
+            return false;
+        };
+        self.text.truncate(texts);
+        self.hidden.push(parent);
+        true
+    }
+
     /// Everything that [`CellValue`] or [`ParentRecord`] would buffer as `found`.
     fn sources(
         &self,
@@ -344,7 +381,7 @@ impl<'de> Columns<'de, '_> {
     fn push_parents(&self, found: &Found, out: &mut Vec<Source>) {
         for name in self.parents() {
             let parent = self.parent(name);
-            let buffered = if parent.is_empty() {
+            let buffered = if parent.is_null() {
                 Found::Empty
             } else {
                 Found::Parent
@@ -359,6 +396,12 @@ impl<'de> Columns<'de, '_> {
     /// Salesforce leaves every column empty when a record has no parent.
     fn is_empty(&self) -> bool {
         self.cells.iter().all(|(_, value)| value.is_empty())
+    }
+
+    /// Whether a buffered parent is null.
+    fn is_null(&self) -> bool {
+        let path = self.path.strip_suffix('.').unwrap_or_default();
+        self.is_empty() && !self.guesses.is_filled(path)
     }
 
     /// Visits the entries for a struct that lists its fields.
@@ -483,7 +526,7 @@ impl<'de> Deserializer<'de> for ParentRecord<'de, '_> {
         {
             return visitor.visit_byte_buf(mark);
         }
-        if self.columns.is_empty() {
+        if self.columns.is_null() {
             return visitor.visit_unit();
         }
         self.columns.visit_tree(visitor)

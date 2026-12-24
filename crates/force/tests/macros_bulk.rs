@@ -133,6 +133,126 @@ fn a_required_parent_is_read_even_when_its_columns_are_empty() -> anyhow::Result
     Ok(())
 }
 
+/// serde buffers a flattened parent, so the reader has to find out that it is required.
+#[test]
+fn a_required_parent_in_a_flattened_struct_is_read_even_when_empty() -> anyhow::Result<()> {
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Row {
+        #[serde(flatten)]
+        links: Links,
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Links {
+        parent: Option<Manager>,
+        owner: Owner,
+        backup: Owner,
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Owner {
+        name: String,
+        age: Option<u32>,
+        manager: Manager,
+    }
+    let csv = "Id,Parent.Email,Owner.Name,Owner.Age,Owner.Manager.Email,\
+               Backup.Name,Backup.Age,Backup.Manager.Email\n\
+               1,,,,,,,\n2,,,,,Jo,41,m@example.com\n";
+    let owner = |name: &str, age, email: &str| Owner {
+        name: name.into(),
+        age,
+        manager: Manager {
+            email: email.into(),
+        },
+    };
+    let row = |backup| Links {
+        parent: None,
+        owner: owner("", None, ""),
+        backup,
+    };
+    let expected = [
+        row(owner("", None, "")),
+        row(owner("Jo", Some(41), "m@example.com")),
+    ];
+    let flattened: Vec<Row> = deserialize_from_csv(csv.as_bytes())?;
+    let flattened: Vec<_> = flattened.into_iter().map(|row| row.links).collect();
+    assert_eq!(flattened, expected);
+    assert_eq!(
+        deserialize_from_csv::<Links, _>(csv.as_bytes())?,
+        expected,
+        "without the flatten"
+    );
+    Ok(())
+}
+
+/// An empty parent that cannot be read, but has a default, still gets it.
+#[test]
+fn an_empty_flattened_parent_can_fall_back_to_its_default() -> anyhow::Result<()> {
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(flatten)]
+        links: Links,
+        #[serde(flatten)]
+        rest: HashMap<String, serde_json::Value>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Links {
+        parent: Manager,
+        #[serde(default)]
+        owner: Owner,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Owner {
+        name: String,
+        age: u32,
+    }
+    let csv = "Parent.Email,Owner.Name,Owner.Age\n,,\n";
+    let rows: Vec<Row> = deserialize_from_csv(csv.as_bytes())?;
+    assert_eq!(rows[0].links.parent.email, "");
+    assert_eq!(
+        (rows[0].links.owner.name.as_str(), rows[0].links.owner.age),
+        ("", 0)
+    );
+    assert_eq!(rows[0].rest["Owner.Name"], serde_json::Value::Null);
+    Ok(())
+}
+
+/// The error is about the bad value, not about the empty parent that read fine.
+#[test]
+fn an_error_next_to_an_empty_flattened_parent_names_the_bad_value() {
+    #[derive(Debug, Deserialize)]
+    struct Row {
+        #[serde(flatten)]
+        _links: Links,
+    }
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Links {
+        #[serde(rename = "Owner")]
+        _owner: Manager,
+        #[serde(rename = "Parent")]
+        _parent: Number,
+    }
+    #[derive(Debug, Deserialize)]
+    struct Number {
+        #[serde(rename = "Age")]
+        _age: u32,
+    }
+    for (age, expected) in [("old", "\"old\""), ("", "expected u32")] {
+        let csv = format!("Owner.Email,Parent.Age\n,{age}\n");
+        let error = match deserialize_from_csv::<Row, _>(csv.as_bytes()) {
+            Ok(rows) => panic!("expected an error, got {rows:?}"),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            error.contains("line 2") && error.contains(expected),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn a_bad_parent_value_is_an_error_that_names_the_column() {
     let csv = "Id,Amount,Owner.Name,Owner.Age\n001,,Jo,41\n002,,Jo,old\n";
