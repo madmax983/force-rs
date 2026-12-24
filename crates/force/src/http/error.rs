@@ -158,6 +158,11 @@ const MAX_EAGER_PREALLOC_BYTES: usize = 1024 * 1024;
 /// This prevents memory exhaustion (DoS) attacks from maliciously large error responses.
 ///
 /// It strictly caps the internal allocation and reads chunk by chunk.
+///
+/// # Errors
+///
+/// Returns an error if the body is over the limit, or if the connection breaks
+/// before all of it arrives.
 pub async fn read_capped_body_bytes(
     response: Response,
     limit_bytes: usize,
@@ -184,22 +189,20 @@ pub async fn read_capped_body_bytes(
     let mut bytes = Vec::with_capacity(init_cap);
 
     while let Some(chunk) = stream.next().await {
-        if let Ok(chunk_bytes) = chunk {
-            // Check remaining capacity before extending
-            let remaining = limit_bytes.saturating_sub(bytes.len());
+        // What arrived before the connection broke can look complete, as CSV does.
+        let chunk_bytes = chunk?;
+        // Check remaining capacity before extending
+        let remaining = limit_bytes.saturating_sub(bytes.len());
 
-            if remaining == 0 {
-                return Err(HttpError::PayloadTooLarge { limit_bytes });
-            }
-
-            if chunk_bytes.len() > remaining {
-                // Return payload too large if we read more than the limit
-                return Err(HttpError::PayloadTooLarge { limit_bytes });
-            }
-            bytes.extend_from_slice(&chunk_bytes);
-        } else {
-            break;
+        if remaining == 0 {
+            return Err(HttpError::PayloadTooLarge { limit_bytes });
         }
+
+        if chunk_bytes.len() > remaining {
+            // Return payload too large if we read more than the limit
+            return Err(HttpError::PayloadTooLarge { limit_bytes });
+        }
+        bytes.extend_from_slice(&chunk_bytes);
     }
 
     Ok(bytes)
@@ -235,6 +238,8 @@ pub async fn response_to_force_error(
 
     let body = match read_capped_body(response, 1024 * 1024).await {
         Ok(body) => body,
+        // The status says more than the broken connection does.
+        Err(HttpError::RequestFailed(_)) => String::new(),
         Err(e) => return crate::error::ForceError::Http(e),
     };
 
@@ -648,6 +653,56 @@ mod integration_tests {
         assert_eq!(
             error.to_string(),
             format!("HTTP request failed: HTTP 400: {}", medium_body)
+        );
+    }
+
+    /// Answers one request with `response`, then closes the connection.
+    async fn get_raw(response: &'static str) -> Response {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.must();
+        let url = format!("http://{}", listener.local_addr().must());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.must();
+            let _ = socket.read(&mut [0; 1024]).await;
+            socket.write_all(response.as_bytes()).await.must();
+        });
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .must()
+            .get(url)
+            .send()
+            .await
+            .must()
+    }
+
+    #[tokio::test]
+    async fn a_body_that_is_cut_off_is_an_error() {
+        // Half a CSV file is still a CSV file, so the caller could not tell.
+        for cut in [
+            "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nId\n001\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\nId\n001\n\r\n",
+        ] {
+            let result = read_capped_body_bytes(get_raw(cut).await, 4096).await;
+            assert!(
+                matches!(result, Err(HttpError::RequestFailed(_))),
+                "{result:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_error_response_that_is_cut_off_keeps_its_status() {
+        let cut = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\n\r\nbusy";
+        let error = response_to_force_error(get_raw(cut).await, "query failed").await;
+        assert!(
+            matches!(
+                &error,
+                crate::error::ForceError::Http(HttpError::StatusError { status_code: 503, message })
+                    if message == "query failed"
+            ),
+            "{error:?}"
         );
     }
 

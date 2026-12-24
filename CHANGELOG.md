@@ -96,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- A response whose connection breaks partway is an error. What had arrived was used as if it were complete, so a cut-off Bulk query page lost its remaining records and reported success.
 - `ToolingHandler::execute_anonymous` never sends the Apex again after a 503, a timeout or a network error. On versions before v69.0 and on `latest` it goes out as a `GET`, which the client retried up to `max_retries` times, so the Apex could run more than once.
 - Bulk: a required parent record inside a `#[serde(flatten)]` struct is read when all of its columns are empty, as it is without the `flatten`. The row used to fail with `invalid type: unit value` ([#1535](https://github.com/madmax983/force-rs/issues/1535)).
 - Bulk: a failed job reports Salesforce's own message (`Job failed: InvalidBatch : ...`) from `insert`, `update`, `delete`, `IngestJob::poll` and `poll_until_complete`, and from Bulk queries when Salesforce sends one. Only `SmartIngest` did before; the others said "failed during processing", which is now used only when there is no message.
