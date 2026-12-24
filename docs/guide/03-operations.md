@@ -62,6 +62,7 @@ uses `RetryPolicy::new(max_retries, 0)`. So by default:
 
 - **Reads** retry up to `config.max_retries` (default 3).
 - **Mutations** retry **0** times, so a write never runs twice by accident.
+  `execute_anonymous` counts as a mutation even where it is a `GET` (below v69.0).
 - `idempotent_mutation_max_retries` defaults to `read_max_retries`. To retry a POST,
   mark it idempotent with `RetryPolicy::with_idempotent_mutation_retries` and send
   it through `execute_response_with_retry_class`.

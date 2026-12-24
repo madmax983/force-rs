@@ -34,7 +34,8 @@ tooling.create("ApexClass", &json!({ "Body": "public class Foo {}" })).await?;
 ```rust
 use force::api::tooling::{CompletionsType, RunTestsRequest, TestItem};
 
-// Execute anonymous Apex (POST body from v69.0, GET query parameter before)
+// Execute anonymous Apex (POST body from v69.0, GET query parameter before).
+// Not retried after a 503 or timeout, because the Apex may already have run.
 let exec = tooling.execute_anonymous("System.debug('hi');").await?;
 if exec.is_success() { /* ... */ }
 // else: exec.is_compile_error() / exec.is_runtime_error()
