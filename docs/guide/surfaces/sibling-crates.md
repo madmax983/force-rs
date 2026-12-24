@@ -54,7 +54,8 @@ Design: [ADR-026](../../adr/026-force-sync-crate.md).
 Tables. Data flows Salesforce → lake only; the lake never writes back. The pipeline is
 `describe → Iceberg schema → Arrow schema → Bulk query → RecordBatch → Parquet bytes →
 LakeCatalog::commit_snapshot`. Types map through `force::schema::generate_iceberg_schema`
-(feature `schema`). Snapshots **append**: iceberg-rust has no row-level deletes. MSRV 1.92.
+(feature `schema`). Compound and `base64` columns are null in a snapshot, because Bulk API
+2.0 cannot read them. Snapshots **append**: iceberg-rust has no row-level deletes. MSRV 1.92.
 
 **Entry point:** `SnapshotSink::new(client, config, catalog)` then `snapshot_object("Account")`.
 Config via `LakeConfig::builder()`; catalog is `MockCatalog` (in-memory test double) or

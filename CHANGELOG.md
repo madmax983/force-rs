@@ -96,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 #### `force`
+- A response whose connection breaks partway is an error. What had arrived was used as if it were complete, so a cut-off Bulk query page lost its remaining records and reported success.
 - `ToolingHandler::execute_anonymous` never sends the Apex again after a 503, a timeout or a network error. On versions before v69.0 and on `latest` it goes out as a `GET`, which the client retried up to `max_retries` times, so the Apex could run more than once.
 - Bulk: a required parent record inside a `#[serde(flatten)]` struct is read when all of its columns are empty, as it is without the `flatten`. The row used to fail with `invalid type: unit value` ([#1535](https://github.com/madmax983/force-rs/issues/1535)).
 - Bulk: a failed job reports Salesforce's own message (`Job failed: InvalidBatch : ...`) from `insert`, `update`, `delete`, `IngestJob::poll` and `poll_until_complete`, and from Bulk queries when Salesforce sends one. Only `SmartIngest` did before; the others said "failed during processing", which is now used only when there is no message.
@@ -105,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ID string with `../` in it could send a request to another endpoint: `bulk().delete_job("../../sobjects/Account/001...")` deleted the Account. About 39 Bulk, analytics, Account Engagement, UI favorites, files and consent methods put IDs in the URL unchecked. Their ID types now reject such input.
 - `ClientConfig { api_version: "68.0" }` (no `v`) was accepted and sent every request to a bad URL. The typed version cannot hold it.
 - `files().upload` and `link_to_record` return an error when a success response has no ID, not an empty string.
+
+#### `force-lake`
+- `SnapshotSink::snapshot_object` works. It kept only the first column of each Bulk row, so every snapshot of an object with records failed with `Column 'Id' is declared as non-nullable but contains null values`. Cells are now read as text and converted by the field's described type: a postal code of `02139` or an account named `NaN` stays text, and an empty cell is null.
+- It no longer selects compound (`address`, `location`) and `base64` fields, which Bulk API 2.0 refuses. Their columns stay in the table, are null in a snapshot, and are always optional.
+- Rows are encoded to Parquet as they arrive. Every record used to be held in memory first.
+- `build_record_batch` reads decimals with an exponent (`1.39E8`) and supports the `LargeBinary` column that `base64` fields map to.
 
 #### `force-marketingcloud`
 - `TokenManager`: `invalidate()` now wins over an authentication already in flight, so a 401 no longer gets undone by a token being cached a moment later. In the soft-expiry window one caller re-authenticates while the rest keep using the still-valid token, and a failed re-auth falls back to that token instead of returning the error. The per-MID lock map no longer grows forever ([#1512](https://github.com/madmax983/force-rs/issues/1512)).

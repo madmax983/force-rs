@@ -25,7 +25,12 @@ describe → Iceberg schema → Arrow schema → Bulk query → RecordBatch
 ```
 
 The Salesforce → Iceberg type mapping is `force::schema::generate_iceberg_schema`
-(feature `schema`); `force-lake` adds Arrow, Parquet and the catalog.
+(feature `schema`); `force-lake` adds Arrow, Parquet and the catalog. Each Bulk CSV cell
+is converted by its field's described type, never by how it looks (`02139` stays text), and
+an empty cell is null. Rows are encoded as they arrive.
+
+Bulk API 2.0 cannot read compound (`BillingAddress`) or `base64` fields. Their columns are
+null in a snapshot; the parts (`BillingCity`) have columns of their own.
 
 ## Quick example
 
