@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### `force`, `force-macros`
 - Macros (`macros` feature, in `full`), from the new `force-macros` crate, see [ADR-053](docs/adr/053-force-macros-crate.md). `#[derive(force::SObject)]` builds a query's field list from a struct's serde names, with nested parent records, so a field cannot be left out of the `SELECT` and read back as `None`: `Account::select().limit(10).build()`. `force::soql!` binds escaped values into a SOQL template, checks placeholder positions, quotes and parentheses at compile time, and returns a `Soql`. New traits `SObject`, `ToSoql` and `SoqlList`, and `SoqlQueryBuilder::where_soql` for `OR`, numbers, dates and comparisons.
 - `#[derive(SObject)]` writes and reads child records, see [ADR-054](docs/adr/054-sobject-writes-and-children.md). `to_insert()`, `to_update()` and `to_upsert("Key__c")` build a request body without `None`, `Id`, parents, children, system fields and `#[force(read_only)]` / `#[force(create_only)]` fields, so writing a struct back does not blank what it did not read. `to_update_clearing(&["Rating"])` blanks a field on purpose. `#[force(children)]` on a `QueryResult<T>` field selects `(SELECT .. FROM Contacts)`.
+- `SObject::id_key` gives the name that serde writes for `Id`.
 - `force::schema::generate_sobject_struct` writes a struct that derives `SObject` from describe data, with read-only and create-only fields marked.
 
 #### `force`

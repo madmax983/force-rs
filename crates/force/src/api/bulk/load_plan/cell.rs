@@ -13,7 +13,7 @@ use crate::types::describe::{FieldDescribe, FieldType};
 pub(super) const NULL_CELL: &str = "#N/A";
 
 /// More than any Salesforce number needs, so `1E999999` cannot fill memory.
-const MAX_EXPONENT: i32 = 100;
+const MAX_EXPONENT: u32 = 100;
 
 /// The CSV text to send for `value`, or `None` for null and blank values.
 ///
@@ -152,7 +152,7 @@ fn canonical_number(text: &str) -> Option<String> {
     if digits.bytes().all(|b| b == b'0') {
         return Some("0".to_string());
     }
-    if exponent.abs() > MAX_EXPONENT {
+    if exponent.unsigned_abs() > MAX_EXPONENT {
         return None;
     }
 
@@ -239,6 +239,13 @@ mod tests {
         }
         for bad in ["", ".", "-", "1e", "E5", "1,000", "NaN", "inf", "1E101"] {
             assert_eq!(canonical_number(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_huge_exponent_is_refused() {
+        for text in ["1e101", "1e-101", "1e2147483647", "1e-2147483648"] {
+            assert_eq!(canonical(&FieldType::Double, text), None, "{text}");
         }
     }
 

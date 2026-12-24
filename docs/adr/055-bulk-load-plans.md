@@ -21,7 +21,8 @@ org and returns a `LoadPlan`. `Display` shows it, `apply` sends it, and
   one, and the diff is a map lookup.
 - **Blank means "leave it alone".** Bulk API 2.0 ignores an empty cell and clears a field for
   `#N/A`. A `None` that clears a field by accident loses data, so only fields named in
-  `clear_when_null` are cleared. The literal text `#N/A` is refused.
+  `clear_when_null` are cleared. That includes new records, where the field may have a
+  default. The literal text `#N/A` is refused.
 - **Values are compared as their field type.** `1.50` equals `1.5`, a 15-character ID equals
   its 18-character form, and `2026-01-01T01:00:00+01:00` equals `2026-01-01T00:00:00Z`.
 - **Creates use `insert`, not `upsert`.** If someone creates the same key between the plan and

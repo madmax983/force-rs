@@ -33,7 +33,7 @@ struct UpdatedRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct CreatedRecord {
     id: SalesforceId,
-    values: BTreeMap<String, String>,
+    values: BTreeMap<String, Option<String>>,
 }
 
 impl UndoLog {
@@ -49,7 +49,7 @@ impl UndoLog {
         self.updated.push(UpdatedRecord { id, changes });
     }
 
-    pub(super) fn created(&mut self, id: SalesforceId, values: BTreeMap<String, String>) {
+    pub(super) fn created(&mut self, id: SalesforceId, values: BTreeMap<String, Option<String>>) {
         self.created.push(CreatedRecord { id, values });
     }
 
@@ -168,7 +168,11 @@ impl<A: Authenticator> BulkHandler<A> {
                     .values
                     .iter()
                     .filter(|(name, value)| {
-                        !same(fields[name.as_str()], value_of(record, name), Some(value))
+                        !same(
+                            fields[name.as_str()],
+                            value_of(record, name),
+                            value.as_deref(),
+                        )
                     })
                     .map(|(name, _)| name.clone())
                     .collect();

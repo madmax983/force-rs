@@ -131,8 +131,8 @@ pub enum RowPlan {
     Create {
         /// The key value.
         key: String,
-        /// Field names and values.
-        values: BTreeMap<String, String>,
+        /// Field names and values. `None` keeps a field blank that has a default.
+        values: BTreeMap<String, Option<String>>,
     },
     /// The record exists and differs.
     Update {
@@ -292,10 +292,8 @@ impl<'a, A: Authenticator> LoadPlanBuilder<'a, A> {
                 let mut values = to_map(record)?;
                 let mut row = Map::new();
                 // `Id` is not writable, but it can be the key.
-                let id = values.keys().find(|key| key.eq_ignore_ascii_case("id"));
                 if self.key.0.eq_ignore_ascii_case("id")
-                    && let Some(id) = id.cloned()
-                    && let Some(value) = values.remove(&id)
+                    && let Some(value) = values.remove(T::id_key().unwrap_or("Id"))
                 {
                     row.insert("Id".to_string(), value);
                 }

@@ -111,6 +111,7 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
     }
 
     let children = body.children(krate);
+    let id_key = body.id_key();
     let Body {
         selects, writes, ..
     } = &body;
@@ -135,6 +136,8 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                 #(#writes)*
             }
 
+            #id_key
+
             #children
         }
     })
@@ -146,6 +149,8 @@ struct Body {
     selects: Vec<TokenStream>,
     writes: Vec<TokenStream>,
     children: Vec<TokenStream>,
+    /// Where the serde key of `Id` can come from, each as an `Option`.
+    id_keys: Vec<TokenStream>,
     /// How many levels of child records each entry in `children` adds.
     levels: Vec<TokenStream>,
 }
@@ -158,6 +163,10 @@ impl Body {
                 self.selects.push(quote! {
                     out.push(::std::format!("{prefix}{}", #name));
                 });
+                if name.eq_ignore_ascii_case("Id") {
+                    self.id_keys
+                        .push(quote!(::core::option::Option::Some(#key)));
+                }
                 let constructor = match access {
                     Access::Write => quote!(new),
                     Access::CreateOnly => quote!(create_only),
@@ -194,6 +203,8 @@ impl Body {
                 self.writes.push(quote_spanned! {ty.span()=>
                     <#ty as #krate::SObject>::push_writable(out);
                 });
+                self.id_keys
+                    .push(quote_spanned!(ty.span()=> <#ty as #krate::SObject>::id_key()));
                 self.levels
                     .push(quote_spanned!(ty.span()=> <#ty as #krate::SObject>::CHILD_LEVELS));
                 self.children.push(quote_spanned! {ty.span()=>
@@ -201,6 +212,16 @@ impl Body {
                 });
             }
         }
+    }
+
+    /// The `id_key` method. Without an `Id`, the trait default does.
+    fn id_key(&self) -> Option<TokenStream> {
+        let (first, rest) = self.id_keys.split_first()?;
+        Some(quote! {
+            fn id_key() -> ::core::option::Option<&'static str> {
+                #first #(.or(#rest))*
+            }
+        })
     }
 
     /// The trait items for child records. Without any, the trait defaults do.

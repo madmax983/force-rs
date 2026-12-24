@@ -35,6 +35,8 @@ struct Org {
     fail_operation: Option<&'static str>,
     /// Answers 400 to requests whose method and path contain these.
     break_request: Option<(&'static str, &'static str)>,
+    /// The value that a new record gets for a missing `Rating`.
+    default_rating: Option<&'static str>,
     next_id: usize,
 }
 
@@ -281,6 +283,11 @@ impl Org {
             } else {
                 let record = self.records.entry(id.clone()).or_default();
                 record.insert("Id".to_string(), id.clone());
+                if job.operation == "insert"
+                    && let Some(rating) = self.default_rating
+                {
+                    record.insert("Rating".to_string(), rating.to_string());
+                }
                 for (field, value) in row {
                     match value.as_str() {
                         "" => {}
@@ -426,6 +433,25 @@ async fn apply_sends_only_the_changes_and_reports_each_row() {
             ),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_new_record_with_a_default_can_be_blank() {
+    let org = two_accounts();
+    org.lock().default_rating = Some("Hot");
+    let (_server, client) = org.client().await;
+    let bulk = client.bulk();
+    let plan = || bulk.load_plan("Account", erp()).clear_when_null(["Rating"]);
+    let rows = [json!({ "Erp_Id__c": "A-3", "Name": "Initech", "Rating": null })];
+    let report = plan().compare(&rows).await.must().apply().await.must();
+    let RowOutcome::Created(new) = &report.outcomes()[0] else {
+        panic!("{:?}", report.outcomes());
+    };
+    assert_eq!(org.value(new.as_str(), "Rating"), None);
+    assert_eq!(plan().compare(&rows).await.must().unchanged(), 1);
+
+    let undone = bulk.undo_load(&report.undo_log()).await.must();
+    assert_eq!(undone[0].1, UndoOutcome::Deleted);
 }
 
 #[tokio::test]
@@ -846,6 +872,7 @@ async fn no_rows_make_an_empty_plan() {
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Account {
+    #[serde(rename = "record_id")]
     id: Option<String>,
     #[serde(rename = "Erp_Id__c")]
     erp_id: String,
@@ -865,6 +892,10 @@ impl SObject for Account {
         out.push(WritableField::new("Erp_Id__c", "Erp_Id__c"));
         out.push(WritableField::new("Name", "Name"));
         out.push(WritableField::new("Rating", "Rating"));
+    }
+
+    fn id_key() -> Option<&'static str> {
+        Some("record_id")
     }
 }
 

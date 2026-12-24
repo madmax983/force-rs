@@ -181,9 +181,11 @@ impl<'a> Fields<'a> {
     fn create(&self, row: InputRow<'a>, problems: &mut Vec<RowProblem>) -> RowPlan {
         let mut values = BTreeMap::new();
         for (field, value) in row.values {
-            // A new record is blank already.
-            let Some(value) = value else { continue };
             if !field.createable {
+                // A field that cannot be set needs no clearing.
+                if value.is_none() {
+                    continue;
+                }
                 problems.push(RowProblem::NotCreateable(field.name.clone()));
             }
             values.insert(field.name.clone(), value);
@@ -202,7 +204,11 @@ impl<'a> Fields<'a> {
             }
         }
         RowPlan::Create {
-            key: values.get(&self.key.name).cloned().unwrap_or_default(),
+            key: values
+                .get(&self.key.name)
+                .cloned()
+                .flatten()
+                .unwrap_or_default(),
             values,
         }
     }

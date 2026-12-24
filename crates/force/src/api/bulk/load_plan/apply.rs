@@ -141,7 +141,7 @@ impl<A: Authenticator> LoadPlan<'_, A> {
                     key,
                     values
                         .iter()
-                        .map(|(field, value)| (field.as_str(), Some(value.as_str()))),
+                        .map(|(field, value)| (field.as_str(), value.as_deref())),
                 ),
                 RowPlan::Unchanged { .. } | RowPlan::Invalid(_) => {}
             }
