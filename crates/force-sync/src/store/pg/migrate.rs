@@ -46,17 +46,14 @@ pub async fn migrate(pool: &Pool) -> Result<(), ForceSyncError> {
         .get(0);
 
     for &(version, sql) in MIGRATIONS {
-        let already_applied = if migration_table_exists {
-            transaction
+        let already_applied = migration_table_exists
+            && transaction
                 .query_opt(
                     "select 1 from force_sync_schema_migrations where version = $1",
                     &[&version],
                 )
                 .await?
-                .is_some()
-        } else {
-            false
-        };
+                .is_some();
 
         if already_applied {
             continue;
