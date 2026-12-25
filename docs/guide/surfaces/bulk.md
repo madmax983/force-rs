@@ -34,6 +34,66 @@ A failed job is a `StatusError` with Salesforce's own message, such as
 `Job failed: InvalidBatch : ...`. Rows that fail inside a job that completes are not an
 error: check `number_records_failed`.
 
+### Preview, apply and undo a load
+
+A load plan checks your rows against the object's describe, compares them with the org, and
+sends only what differs. Nothing is written until `apply`.
+
+```rust
+use force::api::bulk::LoadKey;
+use serde_json::json;
+
+let rows = [
+    json!({ "Erp_Id__c": "A-1", "Name": "Acme", "Rating": null }),
+    json!({ "Erp_Id__c": "A-2", "Name": "Globex", "Rating": "Hot" }),
+];
+
+let bulk = client.bulk();
+let plan = bulk
+    .load_plan("Account", LoadKey::external_id("Erp_Id__c")) // or LoadKey::id()
+    .clear_when_null(["Rating"]) // elsewhere, null means "leave it alone"
+    .max_updates(500)            // `apply` refuses a bigger plan
+    .compare(&rows)
+    .await?;
+println!("{plan}");
+
+let report = plan.apply().await?;
+for (row, why) in report.failed() {
+    eprintln!("row {row}: {why}");
+}
+
+let undo = report.undo_log(); // serde data: save it to undo later
+bulk.undo_load(&undo).await?;
+```
+
+The plan prints like this:
+
+```text
+Account: 1 to create, 1 to update, 0 unchanged, 0 invalid
+  ~ row 0: 001000000000001AAA
+      Rating: "Cold" -> (blank)
+  + row 1: Erp_Id__c=A-2
+```
+
+- Rows are anything that serializes to a flat object. For structs that derive `SObject`,
+  `compare_records` leaves out parents, children and read-only fields.
+- One invalid row stops the whole load, unless you call `skip_invalid`. `plan.invalid()`
+  says what is wrong with each.
+- `report.outcomes()` has one entry for each input row. `Unknown` means that Salesforce did not
+  say what happened, for example after a lost connection. Plan the same rows again to see.
+- Undo leaves a record alone if a loaded field changed after the load.
+
+Limits:
+
+- A plan cannot predict validation rules, triggers, flows or duplicate rules, and the org can
+  change before `apply`.
+- Undo does not reverse what automation did. It deletes a created record even if someone has
+  edited its other fields.
+- All rows are held in memory, and every few thousand keys cost one Bulk query job. For bigger
+  loads, use `SmartIngest`.
+
+Design: [ADR-055](../../adr/055-bulk-load-plans.md).
+
 ### Winter '27 (v68.0) operations
 
 `JobOperation::Refresh` replaces all data in a marketing object data set.

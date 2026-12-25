@@ -178,6 +178,15 @@ pub trait SObject {
     /// Appends each field that a create or update may send to `out`.
     fn push_writable(out: &mut Vec<WritableField>);
 
+    /// The key that serde writes for the `Id` field, or `None` without one.
+    ///
+    /// The derive sets it. A hand-written impl needs it only if serde writes `Id`
+    /// under another name.
+    #[must_use]
+    fn id_key() -> Option<&'static str> {
+        None
+    }
+
     /// The field paths to select, in declaration order.
     #[must_use]
     fn fields() -> Vec<String> {
@@ -411,6 +420,24 @@ impl WritableField {
             key,
             create_only: false,
         }
+    }
+
+    /// The Salesforce name.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Whether an update must leave the field out.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn is_create_only(&self) -> bool {
+        self.create_only
+    }
+
+    /// The key that serde writes.
+    #[cfg(feature = "bulk")]
+    pub(crate) const fn key(&self) -> &'static str {
+        self.key
     }
 
     /// The same, for a field that cannot change after the record is created.

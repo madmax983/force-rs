@@ -451,3 +451,33 @@ proptest! {
         prop_assert!(bound.contains(&escape_soql(&value)));
     }
 }
+
+#[test]
+fn id_key_is_the_name_that_serde_writes() {
+    #[derive(Serialize, SObject)]
+    #[force(object = "Account")]
+    struct Renamed {
+        #[serde(rename(serialize = "record_id", deserialize = "Id"))]
+        id: String,
+    }
+
+    #[derive(Serialize, SObject)]
+    #[force(object = "Account")]
+    struct Flattened {
+        #[serde(rename = "Name")]
+        name: String,
+        #[serde(flatten)]
+        rest: Renamed,
+    }
+
+    #[derive(Serialize, SObject)]
+    #[force(object = "Account")]
+    struct WithoutId {
+        #[serde(rename = "Name")]
+        name: String,
+    }
+
+    assert_eq!(Renamed::id_key(), Some("record_id"));
+    assert_eq!(Flattened::id_key(), Some("record_id"));
+    assert_eq!(WithoutId::id_key(), None);
+}

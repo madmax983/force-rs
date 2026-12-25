@@ -45,6 +45,19 @@ let mut stream = std::pin::pin!(stream);
 while let Some(row) = stream.next().await {
     let row = row?;
 }
+
+// Preview a load, send only what differs, and undo it.
+use force::api::bulk::LoadKey;
+let bulk = client.bulk();
+let plan = bulk
+    .load_plan("Account", LoadKey::external_id("Erp_Id__c"))
+    .max_updates(500)
+    .compare(&[json!({ "Erp_Id__c": "A-1", "Name": "Acme" })])
+    .await?;
+println!("{plan}");
+let report = plan.apply().await?;
+for (row, why) in report.failed() { eprintln!("row {row}: {why}"); }
+bulk.undo_load(&report.undo_log()).await?;
 ```
 
 ## Composite (`composite`, `composite_graph`)

@@ -107,7 +107,7 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | REST | `rest` | `client.rest()` | Import `RestOperation`. |
 | Files | `files` | `client.files()` | Upload returns a ContentVersion id. Link the ContentDocument id. |
 | Tooling | `tooling` | `client.tooling()` | Same `RestOperation` methods, under `/tooling/`. Independent of `rest`. |
-| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. Big queries: avoid `ORDER BY`/`LIMIT` (see `chunking_blockers`). |
+| Bulk 2.0 | `bulk` | `client.bulk()` | Ingest drives the job to the end. Check `number_records_failed`. Big queries: avoid `ORDER BY`/`LIMIT` (see `chunking_blockers`). To preview, limit or undo a load, use `client.bulk().load_plan(..)`; it treats `null` as "leave alone" unless the field is in `clear_when_null`. |
 | Composite | `composite` | `client.composite()` | Batch max 25. Builder calls return `Result`. Check `has_errors`. |
 | sObject Tree | `composite` | `client.composite().tree("Account")` | Max 200 records, 5 levels, 5 types. Roots match the URL type. 400 per-record errors come back as `has_errors`; `.into_ids()?` to fail. |
 | Composite Graph | `composite_graph` | `client.composite().graph()` | Max 500 nodes. sObject nodes only, no `/query`. |

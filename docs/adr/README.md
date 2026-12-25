@@ -64,6 +64,7 @@ Title (number and name), **Status**, **Date**, **Deciders**, **Context**, **Deci
 | [052](052-typed-ids-and-api-version.md) | Typed IDs in URLs, a typed API version, and typed force-sync row IDs | Accepted | 2026-12-22 |
 | [053](053-force-macros-crate.md) | A `force-macros` crate for `#[derive(SObject)]` and `soql!` | Accepted | 2026-12-22 |
 | [054](054-sobject-writes-and-children.md) | Safe writes and child records in `#[derive(SObject)]` | Accepted | 2026-12-23 |
+| [055](055-bulk-load-plans.md) | Load plans: preview, apply and undo a Bulk load | Accepted | 2026-12-24 |
 
 ## Relationships Between ADRs
 
