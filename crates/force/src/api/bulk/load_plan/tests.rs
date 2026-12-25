@@ -1090,3 +1090,25 @@ async fn a_value_of_the_wrong_type_is_a_problem_for_a_blank_field_too() {
         .must();
     assert_eq!(plan.invalid().count(), 1);
 }
+
+#[tokio::test]
+async fn an_unsupported_field_is_not_read_from_the_org() {
+    let (server, client) = two_accounts().client().await;
+    let rows = [
+        json!({ "Erp_Id__c": "A-1", "Address": "1 Main St" }),
+        json!({ "Erp_Id__c": "A-2", "Name": "Globex 2" }),
+    ];
+    let bulk = client.bulk();
+    let plan = bulk.load_plan("Account", erp()).compare(&rows).await.must();
+    assert!(matches!(plan.rows()[1], RowPlan::Update { .. }));
+    let problems: Vec<_> = plan.invalid().map(|(_, problems)| problems).collect();
+    assert_eq!(
+        problems,
+        [&[RowProblem::UnsupportedField("Address".to_string())]]
+    );
+    // Bulk API 2.0 refuses a query for a compound field.
+    for request in server.received_requests().await.must() {
+        let body = String::from_utf8_lossy(&request.body);
+        assert!(!body.contains("Address"), "{body}");
+    }
+}

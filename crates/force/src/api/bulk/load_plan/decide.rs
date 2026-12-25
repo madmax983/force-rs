@@ -131,11 +131,13 @@ impl<'a> Fields<'a> {
         read
     }
 
-    /// The fields to read from the org, without `Id` and the key.
+    /// The fields to read from the org, without `Id` and the key. A field with no
+    /// readable value is left out: Bulk API 2.0 refuses to query some of them.
     pub(super) fn columns(&self, rows: &[InputRow<'a>]) -> Vec<&'a FieldDescribe> {
         let used: BTreeSet<&str> = rows
             .iter()
             .flat_map(|row| &row.values)
+            .filter(|(_, cell)| cell.is_ok())
             .map(|(field, _)| field.name.as_str())
             .collect();
         self.describe

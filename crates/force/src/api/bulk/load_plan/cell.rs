@@ -72,8 +72,10 @@ pub(super) fn check_cell(field: &FieldDescribe, cell: Option<&str>) -> Result<()
     if !is_text(&field.type_) {
         return Ok(());
     }
-    // Salesforce trims text.
-    let text = text.trim();
+    // Check the text that Salesforce stores.
+    let Some(text) = canonical(&field.type_, text) else {
+        return Ok(());
+    };
     if text == NULL_CELL {
         return Err(RowProblem::ReservedText(field.name.clone()));
     }
@@ -350,6 +352,8 @@ mod tests {
             .build();
         assert_eq!(check_cell(&short, Some(" äöü ")), Ok(()));
         assert_eq!(check_cell(&short, None), Ok(()));
+        // Salesforce stores one character for a CRLF.
+        assert_eq!(check_cell(&short, Some("a\r\nb")), Ok(()));
         assert!(matches!(
             check_cell(&short, Some("four")),
             Err(RowProblem::TooLong {
