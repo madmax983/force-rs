@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
-use super::cell::{canonical, same, to_cell};
+use super::cell::{canonical, check_cell, same, to_cell};
 use super::org::{Current, Record};
 use super::{FieldChange, LoadKey, RowPlan, RowProblem};
 use crate::error::{ForceError, Result};
@@ -24,11 +24,13 @@ pub(super) struct Fields<'a> {
 /// An input row whose values were read as their field types.
 pub(super) struct InputRow<'a> {
     pub(super) key: Option<String>,
-    /// `None` clears the field.
-    values: Vec<(&'a FieldDescribe, Option<String>)>,
+    /// The value of each field, or why it cannot be read. `None` clears the field.
+    values: Vec<(
+        &'a FieldDescribe,
+        std::result::Result<Option<String>, RowProblem>,
+    )>,
+    /// Problems that stop the row whether or not a field is sent.
     problems: Vec<RowProblem>,
-    /// Problems of fields that an update leaves alone.
-    create_problems: Vec<RowProblem>,
 }
 
 impl<'a> Fields<'a> {
@@ -92,7 +94,6 @@ impl<'a> Fields<'a> {
             key: None,
             values: Vec::new(),
             problems: Vec::new(),
-            create_problems: Vec::new(),
         };
         let mut seen = HashSet::new();
         for (name, value) in row {
@@ -100,39 +101,28 @@ impl<'a> Fields<'a> {
                 read.problems.push(RowProblem::UnknownField(name));
                 continue;
             };
-            let name = field.name.as_str();
-            let problems = if self.create_only.contains(name) && name != self.key.name {
-                &mut read.create_problems
-            } else {
-                &mut read.problems
-            };
             if !seen.insert(&field.name) {
-                problems.push(RowProblem::RepeatedField(field.name.clone()));
+                read.problems
+                    .push(RowProblem::RepeatedField(field.name.clone()));
                 continue;
             }
             let clears = self.clear.contains(field.name.as_str());
             if value.is_null() && !clears {
                 continue;
             }
-            if !is_loadable(field) {
-                problems.push(RowProblem::UnsupportedField(field.name.clone()));
-                continue;
+            let cell = if is_loadable(field) {
+                to_cell(field, &value)
+            } else {
+                Err(RowProblem::UnsupportedField(field.name.clone()))
+            };
+            if field.name == self.key.name
+                && let Ok(Some(key)) = &cell
+            {
+                read.key = key_form(field, key);
             }
-            match to_cell(field, &value) {
-                Err(problem) => problems.push(problem),
-                Ok(Some(cell)) => {
-                    if field.name == self.key.name {
-                        read.key = key_form(field, &cell);
-                    }
-                    read.values.push((field, Some(cell)));
-                }
-                Ok(None) if clears => {
-                    if !field.nillable {
-                        problems.push(RowProblem::CannotClear(field.name.clone()));
-                    }
-                    read.values.push((field, None));
-                }
-                Ok(None) => {}
+            // Blank text means the same as null.
+            if clears || !matches!(cell, Ok(None)) {
+                read.values.push((field, cell));
             }
         }
         if read.key.is_none() {
@@ -141,11 +131,13 @@ impl<'a> Fields<'a> {
         read
     }
 
-    /// The fields to read from the org, without `Id` and the key.
+    /// The fields to read from the org, without `Id` and the key. A field with no
+    /// readable value is left out: Bulk API 2.0 refuses to query some of them.
     pub(super) fn columns(&self, rows: &[InputRow<'a>]) -> Vec<&'a FieldDescribe> {
         let used: BTreeSet<&str> = rows
             .iter()
             .flat_map(|row| &row.values)
+            .filter(|(_, cell)| cell.is_ok())
             .map(|(field, _)| field.name.as_str())
             .collect();
         self.describe
@@ -174,15 +166,15 @@ impl<'a> Fields<'a> {
                     .and_then(|key| current.get(key))
                     .map_or(&[][..], Vec::as_slice);
                 let plan = match matches {
-                    [] if key.is_none() => None,
+                    [] if key.is_none() => {
+                        problems.extend(row.values.into_iter().filter_map(|(_, cell)| cell.err()));
+                        None
+                    }
                     [] if self.key.type_ == FieldType::Id => {
                         problems.push(RowProblem::RecordNotFound);
                         None
                     }
-                    [] => {
-                        problems.append(&mut row.create_problems);
-                        Some(self.create(row, &mut problems))
-                    }
+                    [] => Some(self.create(row, &mut problems)),
                     [record] => Some(self.update(row, record, &mut problems)),
                     several => {
                         problems.push(RowProblem::AmbiguousKey(several.len()));
@@ -200,12 +192,21 @@ impl<'a> Fields<'a> {
     fn create(&self, row: InputRow<'a>, problems: &mut Vec<RowProblem>) -> RowPlan {
         let mut values = BTreeMap::new();
         for (field, value) in row.values {
+            let value = match value {
+                Ok(value) => value,
+                Err(problem) => {
+                    problems.push(problem);
+                    continue;
+                }
+            };
             if !field.createable {
                 // A field that cannot be set needs no clearing.
                 if value.is_none() {
                     continue;
                 }
                 problems.push(RowProblem::NotCreateable(field.name.clone()));
+            } else if let Err(problem) = check_cell(field, value.as_deref()) {
+                problems.push(problem);
             }
             values.insert(field.name.clone(), value);
         }
@@ -243,6 +244,13 @@ impl<'a> Fields<'a> {
             if self.create_only.contains(field.name.as_str()) {
                 continue;
             }
+            let new = match new {
+                Ok(new) => new,
+                Err(problem) => {
+                    problems.push(problem);
+                    continue;
+                }
+            };
             let old = if field.type_ == FieldType::Id {
                 Some(record.id.as_str())
             } else {
@@ -253,6 +261,8 @@ impl<'a> Fields<'a> {
             }
             if !field.updateable {
                 problems.push(RowProblem::NotUpdateable(field.name.clone()));
+            } else if let Err(problem) = check_cell(field, new.as_deref()) {
+                problems.push(problem);
             }
             changes.push(FieldChange {
                 field: field.name.clone(),
@@ -272,11 +282,8 @@ impl<'a> Fields<'a> {
 fn names(problem: &RowProblem, name: &str) -> bool {
     match problem {
         RowProblem::WrongValue { field, .. }
-        | RowProblem::TooLong { field, .. }
-        | RowProblem::NotInPicklist { field, .. }
-        | RowProblem::ReservedText(field)
         | RowProblem::RepeatedField(field)
-        | RowProblem::CannotClear(field) => field == name,
+        | RowProblem::UnsupportedField(field) => field == name,
         _ => false,
     }
 }

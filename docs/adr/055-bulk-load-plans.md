@@ -25,6 +25,8 @@ org and returns a `LoadPlan`. `Display` shows it, `apply` sends it, and
   default. The literal text `#N/A` is refused.
 - **Values are compared as their field type.** `1.50` equals `1.5`, a 15-character ID equals
   its 18-character form, and `2026-01-01T01:00:00+01:00` equals `2026-01-01T00:00:00Z`.
+- **Limits apply to values that are sent.** A record can hold a value that Salesforce no longer
+  accepts, such as a retired picklist entry. A row that repeats it is still valid.
 - **Creates use `insert`, not `upsert`.** If someone creates the same key between the plan and
   `apply`, the row fails if the key field is unique. An upsert would overwrite a record that
   the plan did not show.

@@ -15,7 +15,7 @@ use crate::types::describe::{FieldDescribe, FieldType};
 ///
 /// # Errors
 ///
-/// Returns why `field` cannot hold the value.
+/// Returns an error if the value is not of the field's type.
 pub(super) fn to_cell(field: &FieldDescribe, value: &Value) -> Result<Option<String>, RowProblem> {
     let wrong = || RowProblem::WrongValue {
         field: field.name.clone(),
@@ -34,11 +34,11 @@ pub(super) fn to_cell(field: &FieldDescribe, value: &Value) -> Result<Option<Str
         return Ok(None);
     }
     let canonical = canonical(&field.type_, &text).ok_or_else(wrong)?;
-    if is_text(&field.type_) {
-        check_text(field, &canonical)?;
-        return Ok(Some(text));
-    }
-    Ok(Some(canonical))
+    Ok(Some(if is_text(&field.type_) {
+        text
+    } else {
+        canonical
+    }))
 }
 
 /// Whether two cells hold the same value. `None` and an empty cell are both null.
@@ -51,7 +51,27 @@ pub(super) fn same(field: &FieldDescribe, a: Option<&str>, b: Option<&str>) -> b
     read(a) == read(b)
 }
 
-fn check_text(field: &FieldDescribe, text: &str) -> Result<(), RowProblem> {
+/// Checks a cell that will be sent. A value that the record already has can break
+/// these rules, for example when it was removed from the picklist.
+///
+/// # Errors
+///
+/// Returns why Salesforce would refuse the cell or misread it.
+pub(super) fn check_cell(field: &FieldDescribe, cell: Option<&str>) -> Result<(), RowProblem> {
+    let Some(text) = cell else {
+        return if field.nillable {
+            Ok(())
+        } else {
+            Err(RowProblem::CannotClear(field.name.clone()))
+        };
+    };
+    if !is_text(&field.type_) {
+        return Ok(());
+    }
+    // Check the text that Salesforce stores.
+    let Some(text) = canonical(&field.type_, text) else {
+        return Ok(());
+    };
     if text == NULL_CELL {
         return Err(RowProblem::ReservedText(field.name.clone()));
     }
@@ -254,9 +274,12 @@ mod tests {
         let short = MockFieldDescribeBuilder::new("F__c", FieldType::String)
             .length(3)
             .build();
-        assert_eq!(to_cell(&short, &json!("äöü")), Ok(Some("äöü".into())));
+        assert_eq!(check_cell(&short, Some(" äöü ")), Ok(()));
+        assert_eq!(check_cell(&short, None), Ok(()));
+        // Salesforce stores one character for a CRLF.
+        assert_eq!(check_cell(&short, Some("a\r\nb")), Ok(()));
         assert!(matches!(
-            to_cell(&short, &json!("four")),
+            check_cell(&short, Some("four")),
             Err(RowProblem::TooLong {
                 length: 4,
                 max: 3,
@@ -264,7 +287,7 @@ mod tests {
             })
         ));
         assert!(matches!(
-            to_cell(&field(FieldType::String), &json!("#N/A")),
+            check_cell(&field(FieldType::String), Some("#N/A")),
             Err(RowProblem::ReservedText(_))
         ));
     }
@@ -281,13 +304,13 @@ mod tests {
         let mut picklist = MockFieldDescribeBuilder::new("F__c", FieldType::Multipicklist)
             .picklist_values(vec![entry("Hot", true), entry("Old", false)])
             .build();
-        assert!(to_cell(&picklist, &json!("Anything")).is_ok());
+        assert!(check_cell(&picklist, Some("Anything")).is_ok());
         picklist.restricted_picklist = true;
-        assert!(to_cell(&picklist, &json!("hot")).is_ok());
+        assert!(check_cell(&picklist, Some("hot")).is_ok());
         for value in ["Old", "Hot;Cold"] {
             assert!(
                 matches!(
-                    to_cell(&picklist, &json!(value)),
+                    check_cell(&picklist, Some(value)),
                     Err(RowProblem::NotInPicklist { .. })
                 ),
                 "{value}"
