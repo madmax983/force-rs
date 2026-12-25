@@ -1031,3 +1031,62 @@ async fn a_bad_create_only_value_stops_new_records_alone() {
         }])
     );
 }
+
+#[tokio::test]
+async fn a_value_that_the_record_already_has_is_not_checked() {
+    let org = FakeOrg::with(&[
+        (
+            ACME,
+            &[
+                ("Erp_Id__c", "A-1"),
+                ("Name", "#N/A"),
+                ("Rating", "Retired"),
+            ],
+        ),
+        (GLOBEX, &[("Erp_Id__c", "A-2"), ("Name", "Globex")]),
+    ]);
+    let (_server, client) = org.client().await;
+    let rows = [
+        json!({ "Erp_Id__c": "A-1", "Name": "#N/A", "Rating": "Retired", "Revenue": 5 }),
+        json!({ "Erp_Id__c": "A-2", "Name": "#N/A", "Rating": "Retired" }),
+        json!({ "Erp_Id__c": "A-2x", "Name": "New", "Rating": "Retired" }),
+        json!({ "Erp_Id__c": "lots", "Name": "New", "Revenue": "lots" }),
+    ];
+    let bulk = client.bulk();
+    let plan = bulk.load_plan("Account", erp()).compare(&rows).await.must();
+    assert_eq!(
+        plan.rows()[0],
+        RowPlan::Update {
+            id: id(ACME),
+            changes: vec![change("Revenue", None, Some("5"))],
+        }
+    );
+    let retired = || RowProblem::NotInPicklist {
+        field: "Rating".to_string(),
+        value: "Retired".to_string(),
+    };
+    let problems: Vec<_> = plan.invalid().map(|(_, problems)| problems).collect();
+    assert_eq!(
+        problems,
+        [
+            &[RowProblem::ReservedText("Name".to_string()), retired()][..],
+            &[retired()],
+            &[RowProblem::WrongValue {
+                field: "Revenue".to_string(),
+                expected: "a number",
+            }],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_value_of_the_wrong_type_is_a_problem_for_a_blank_field_too() {
+    let (_server, client) = two_accounts().client().await;
+    let bulk = client.bulk();
+    let plan = bulk
+        .load_plan("Account", erp())
+        .compare(&[json!({ "Erp_Id__c": "A-2", "Parent__c": "nobody" })])
+        .await
+        .must();
+    assert_eq!(plan.invalid().count(), 1);
+}
