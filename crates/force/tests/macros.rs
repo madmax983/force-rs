@@ -481,3 +481,40 @@ fn id_key_is_the_name_that_serde_writes() {
     assert_eq!(Flattened::id_key(), Some("record_id"));
     assert_eq!(WithoutId::id_key(), None);
 }
+
+#[derive(Debug, Default, Serialize, Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Task {
+    subject: String,
+    #[force(lookup = "Contact:Who.Erp_Id__c")]
+    who_key: Option<String>,
+    #[force(lookup = "Project__r.Number__c", create_only)]
+    project_number: Option<u32>,
+}
+
+#[test]
+fn a_lookup_links_a_parent_by_its_external_id() -> anyhow::Result<()> {
+    assert_eq!(Task::select().build(), "SELECT Subject FROM Task");
+    let task = Task {
+        subject: "Call".into(),
+        who_key: Some("C-1".into()),
+        project_number: Some(7),
+    };
+    let mut expected = json!({
+        "Subject": "Call",
+        "Who": { "attributes": { "type": "Contact" }, "Erp_Id__c": "C-1" },
+        "Project__r": { "Number__c": 7 },
+    });
+    assert_eq!(task.to_insert()?, expected);
+    if let Some(fields) = expected.as_object_mut() {
+        fields.remove("Project__r");
+    }
+    assert_eq!(task.to_update()?, expected);
+    assert_eq!(Task::default().to_update()?, json!({ "Subject": "" }));
+    assert!(task.to_update_clearing(&["Contact:Who.Erp_Id__c"]).is_err());
+
+    // A query does not return it, and reading the record still works.
+    let read: Task = serde_json::from_value(json!({ "Subject": "Call" }))?;
+    assert!(read.who_key.is_none());
+    Ok(())
+}

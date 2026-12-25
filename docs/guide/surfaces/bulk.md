@@ -34,6 +34,46 @@ A failed job is a `StatusError` with Salesforce's own message, such as
 `Job failed: InvalidBatch : ...`. Rows that fail inside a job that completes are not an
 error: check `number_records_failed`.
 
+For structs that derive `SObject`, `client.save(&accounts)` sends only writable fields, picks
+sObject Collections or Bulk by size, and says which records failed. See
+[Macros](macros.md#save-any-number-of-records).
+
+### Stream a load of any size
+
+`SmartIngest` uploads an async stream and starts another job when one is full. If a job fails,
+`ForceError::SmartIngest` holds the jobs that finished before it.
+
+```rust
+use force::SObject;
+use force::api::bulk::JobOperation;
+use force::error::ForceError;
+
+#[derive(serde::Serialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Contact {
+    last_name: String,
+    #[force(lookup = "Account.Erp_Id__c")]
+    account_erp_id: Option<String>,
+}
+
+let contacts = futures::stream::iter((0..500_000).map(|n| Contact {
+    last_name: format!("Doe {n}"),
+    account_erp_id: Some("A-1".into()),
+}));
+let bulk = client.bulk();
+let load = bulk.smart_ingest("Contact", JobOperation::Insert);
+match load.execute_records(contacts).await {
+    Ok(result) => println!("{} failed", result.total_records_failed()),
+    Err(ForceError::SmartIngest(error)) => {
+        println!("stopped after {} jobs: {}", error.finished.len(), error.source);
+    }
+    Err(error) => return Err(error.into()),
+}
+```
+
+`execute_records` needs `#[derive(SObject)]`. `execute_stream` takes anything that serializes,
+and writes every field of it into the CSV.
+
 ### Preview, apply and undo a load
 
 A load plan checks your rows against the object's describe, compares them with the org, and

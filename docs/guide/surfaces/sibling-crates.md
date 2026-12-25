@@ -27,9 +27,36 @@ while let Some(item) = stream.next().await {
 }
 ```
 
+`changes` follows one object and returns each changed record as a struct that derives `SObject`:
+
+```rust
+use force::SObject;
+use force_pubsub::{PubSubConfig, PubSubHandler, ReplayPreset};
+
+#[derive(Debug, serde::Deserialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    name: String,
+}
+
+let pubsub = PubSubHandler::connect(force_client.session(), PubSubConfig::default()).await?;
+let mut changes = pubsub.changes::<Account>(ReplayPreset::Latest).await?;
+while let Some(change) = changes.next().await {
+    let change = change?;
+    if change.changed("Name") {
+        println!("{:?}: {:?}", change.record_id, change.record);
+    }
+    // Store changes.position() now, and start from it with ReplayPreset::Custom.
+}
+```
+
+The record is read again from the org, so parents and formulas work, and it can be newer than
+the change. After a restart you may see a change twice, but never miss one.
+
 See [`crates/force-pubsub/README.md`](../../../crates/force-pubsub/README.md) and
 [`examples/subscribe_events.rs`](../../../crates/force-pubsub/examples/subscribe_events.rs).
-Design: [ADR-018](../../adr/018-force-pubsub-crate.md).
+Design: [ADR-018](../../adr/018-force-pubsub-crate.md),
+[ADR-056](../../adr/056-derived-structs-end-to-end.md).
 
 ## force-sync — Salesforce ↔ Postgres sync
 

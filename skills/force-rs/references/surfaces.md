@@ -298,6 +298,41 @@ for mut account in page.records {
 }
 ```
 
+Save, nest and check derived structs (features `bulk`, `composite` and `rest`):
+
+```rust
+use force::SObject;
+use force::types::QueryResult;
+
+#[derive(serde::Deserialize, serde::Serialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Contact {
+    last_name: String,
+    #[force(lookup = "ReportsTo.Erp_Id__c")] // parent by external ID; written, not selected
+    boss_erp_id: Option<String>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    id: Option<String>,
+    name: String,
+    #[force(children)]
+    contacts: Option<QueryResult<Contact>>,
+}
+
+println!("{}", client.check::<Account>().await?); // what does not fit the org
+
+let contacts = vec![Contact { last_name: "Doe".into(), boss_erp_id: None }];
+let accounts = [Account { id: None, name: "Acme".into(), contacts: Some(contacts.into()) }];
+let report = client.insert_nested(&accounts).await?; // accounts with their contacts
+for failure in report.failed() { eprintln!("{}: {}", failure.record.name, failure.message); }
+
+// Any number of records: updates those with an Id, creates the others. Children are left out.
+let report = client.save(&accounts).await?;
+for failure in report.failed() { eprintln!("{}: {}", failure.record.name, failure.message); }
+```
+
 `force::schema::generate_sobject_struct(&describe)` writes such a struct from an org.
 
 ## Data utility (`data_utility`)
@@ -323,5 +358,25 @@ while let Some(item) = stream.next().await {
     if let Ok(PubSubEvent::Event(msg)) = item {
         println!("{}", msg.event_id);
     }
+}
+```
+
+Changes to one object, as a derived struct:
+
+```rust
+use force_pubsub::{PubSubConfig, PubSubHandler, ReplayPreset};
+
+#[derive(Debug, serde::Deserialize, force::SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    name: String,
+}
+
+let handler = PubSubHandler::connect(client.session(), PubSubConfig::default()).await?;
+let mut changes = handler.changes::<Account>(ReplayPreset::Latest).await?;
+while let Some(change) = changes.next().await {
+    let change = change?; // `record` is read from the org; `None` if deleted
+    if change.changed("Name") { println!("{:?}", change.record); }
+    // Store changes.position() to resume with ReplayPreset::Custom.
 }
 ```

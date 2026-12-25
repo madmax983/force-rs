@@ -148,7 +148,38 @@ use crate::types::QueryResult;
 /// | `#[force(children)]` | field | Selects child records (`(SELECT .. FROM Contacts)`). The field type is a [`QueryResult`], or an `Option` of one. |
 /// | `#[force(read_only)]` | field | Selected, but never written. For formulas, roll-ups and auto-numbers. |
 /// | `#[force(create_only)]` | field | Written by `to_insert` and `to_upsert`, not by `to_update`. For a master-detail parent that cannot change. |
+/// | `#[force(lookup = "Account.Erp_Id__c")]` | field | Written as a link to the parent record with this external ID. Not selected. |
 /// | `#[force(skip)]` | field | Deserialized, but not selected or written. |
+///
+/// # Links by external ID
+///
+/// `lookup` names the relationship and an external ID field of the parent, so you do
+/// not need the parent's record ID. Put the object in front (`Contact:Who.Erp_Id__c`)
+/// if the relationship can lead to several objects. It is only for writes: a query does
+/// not select it, so make the field an `Option`. `lookup` also goes with `create_only`.
+///
+/// ```
+/// # #[cfg(feature = "macros")] {
+/// use force::SObject;
+/// use serde::Serialize;
+/// use serde_json::json;
+///
+/// #[derive(Serialize, SObject)]
+/// #[serde(rename_all = "PascalCase")]
+/// struct Contact {
+///     last_name: String,
+///     #[force(lookup = "Account.Erp_Id__c")]
+///     account_erp_id: Option<String>,
+/// }
+///
+/// let contact = Contact { last_name: "Doe".into(), account_erp_id: Some("A-1".into()) };
+/// assert_eq!(
+///     contact.to_insert()?,
+///     json!({ "LastName": "Doe", "Account": { "Erp_Id__c": "A-1" } })
+/// );
+/// # }
+/// # Ok::<(), force::error::ForceError>(())
+/// ```
 ///
 /// The derive refuses names that Salesforce cannot answer to. It cannot check that
 /// a field exists in your org, or that you may write it.
@@ -173,6 +204,23 @@ pub trait SObject {
     /// Appends the relationship name and query of each child subquery to `out`.
     fn push_children(out: &mut Vec<(String, SoqlQueryBuilder)>) {
         let _ = out;
+    }
+
+    /// Appends each child relationship to `out`, for nested inserts.
+    fn push_child_fields(out: &mut Vec<ChildField>) {
+        let _ = out;
+    }
+
+    /// Appends what the struct can read for each field to `out`, with `prefix` in
+    /// front of its path. Parent records are listed too.
+    fn push_shape(prefix: &str, out: &mut Vec<FieldShape>) {
+        let mut fields = Vec::new();
+        Self::push_fields(prefix, &mut fields);
+        out.extend(
+            fields
+                .into_iter()
+                .map(|path| FieldShape::new(path, ValueKind::Any, true)),
+        );
     }
 
     /// Appends each field that a create or update may send to `out`.
@@ -315,7 +363,10 @@ pub trait SObject {
         let fields = writable::<Self>(|field| !field.create_only);
         let mut body = write_body(self, &fields)?;
         for name in clear {
-            if !fields.iter().any(|field| field.name == *name) {
+            if !fields
+                .iter()
+                .any(|field| field.link.is_none() && field.name == *name)
+            {
                 return Err(ForceError::InvalidInput(format!(
                     "`{name}` is not a field that this {} struct can update",
                     Self::NAME
@@ -327,7 +378,7 @@ pub trait SObject {
     }
 }
 
-fn writable<T: SObject>(keep: impl Fn(&WritableField) -> bool) -> Vec<WritableField> {
+pub fn writable<T: SObject>(keep: impl Fn(&WritableField) -> bool) -> Vec<WritableField> {
     let mut fields = Vec::new();
     T::push_writable(&mut fields);
     fields.retain(keep);
@@ -336,23 +387,33 @@ fn writable<T: SObject>(keep: impl Fn(&WritableField) -> bool) -> Vec<WritableFi
 
 /// Serializes `record` and keeps the `fields` that have a value.
 fn write_body<T: SObject + Serialize>(record: &T, fields: &[WritableField]) -> Result<Value> {
-    let Value::Object(mut values) =
-        serde_json::to_value(record).map_err(SerializationError::from)?
-    else {
-        return Err(ForceError::InvalidInput(format!(
-            "a {} must serialize to a JSON object",
-            T::NAME
-        )));
-    };
+    let mut values = to_object(record, T::NAME)?;
+    Ok(Value::Object(take_fields(&mut values, fields)))
+}
+
+/// The JSON object that serde makes of `record`.
+pub fn to_object<T: Serialize>(record: &T, name: &str) -> Result<Map<String, Value>> {
+    match serde_json::to_value(record).map_err(SerializationError::from)? {
+        Value::Object(values) => Ok(values),
+        _ => Err(ForceError::InvalidInput(format!(
+            "a {name} must serialize to a JSON object"
+        ))),
+    }
+}
+
+/// Moves the `fields` that have a value out of `values`, under their Salesforce names.
+pub fn take_fields(
+    values: &mut Map<String, Value>,
+    fields: &[WritableField],
+) -> Map<String, Value> {
     let mut body = Map::new();
     for field in fields {
-        if let Some(value) = values.remove(field.key)
-            && !value.is_null()
-        {
-            body.insert(field.name.to_string(), value);
-        }
+        let Some(value) = values.remove(field.key).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        field.insert(&mut body, value);
     }
-    Ok(Value::Object(body))
+    body
 }
 
 /// Lets a parent record be optional.
@@ -368,8 +429,20 @@ impl<T: SObject> SObject for Option<T> {
         T::push_children(out);
     }
 
+    fn push_child_fields(out: &mut Vec<ChildField>) {
+        T::push_child_fields(out);
+    }
+
+    fn push_shape(prefix: &str, out: &mut Vec<FieldShape>) {
+        T::push_shape(prefix, out);
+    }
+
     fn push_writable(out: &mut Vec<WritableField>) {
         T::push_writable(out);
+    }
+
+    fn id_key() -> Option<&'static str> {
+        T::id_key()
     }
 }
 
@@ -383,12 +456,16 @@ pub trait ChildRecords {
     /// How many levels of child records this adds.
     const LEVELS: usize;
 
+    /// The child object.
+    type Record: SObject;
+
     /// The subquery for one level, without its relationship name.
     fn select() -> SoqlQueryBuilder;
 }
 
 impl<T: SObject> ChildRecords for QueryResult<T> {
     const LEVELS: usize = T::CHILD_LEVELS + 1;
+    type Record = T;
 
     fn select() -> SoqlQueryBuilder {
         T::select()
@@ -397,10 +474,87 @@ impl<T: SObject> ChildRecords for QueryResult<T> {
 
 impl<C: ChildRecords> ChildRecords for Option<C> {
     const LEVELS: usize = C::LEVELS;
+    type Record = C::Record;
 
     fn select() -> SoqlQueryBuilder {
         C::select()
     }
+}
+
+/// A `#[force(children)]` field.
+#[derive(Debug, Clone, Copy)]
+pub struct ChildField {
+    pub(crate) relationship: &'static str,
+    /// The key that serde writes.
+    pub(crate) key: &'static str,
+    /// The child object.
+    pub(crate) object: &'static str,
+    pub(crate) shape: fn(&str, &mut Vec<FieldShape>),
+    pub(crate) writable: fn(&mut Vec<WritableField>),
+    pub(crate) children: fn(&mut Vec<Self>),
+}
+
+impl ChildField {
+    /// A field for the child records of `relationship`, which serde writes as `key`.
+    #[must_use]
+    pub fn new<C: ChildRecords>(relationship: &'static str, key: &'static str) -> Self {
+        Self {
+            relationship,
+            key,
+            object: C::Record::NAME,
+            shape: C::Record::push_shape,
+            writable: C::Record::push_writable,
+            children: C::Record::push_child_fields,
+        }
+    }
+}
+
+/// What a struct field can read. The derive knows it from the name of the type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ValueKind {
+    /// `String`.
+    Text,
+    /// `bool`.
+    Boolean,
+    /// An integer type.
+    Integer,
+    /// `f32` or `f64`.
+    Float,
+    /// [`SalesforceId`](crate::types::SalesforceId).
+    Id,
+    /// A parent record.
+    Parent,
+    /// Any other type.
+    Any,
+}
+
+/// One field that a struct reads, for [`ForceClient::check`](crate::client::ForceClient::check).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldShape {
+    pub(crate) path: String,
+    pub(crate) kind: ValueKind,
+    pub(crate) optional: bool,
+}
+
+impl FieldShape {
+    /// The field at `path` (`Owner.Name`). `optional` says whether it reads `null`.
+    #[must_use]
+    pub const fn new(path: String, kind: ValueKind, optional: bool) -> Self {
+        Self {
+            path,
+            kind,
+            optional,
+        }
+    }
+}
+
+/// A parent record named by its external ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Link {
+    pub(crate) object: Option<&'static str>,
+    pub(crate) relationship: &'static str,
+    pub(crate) field: &'static str,
 }
 
 /// A field that a create or update may send.
@@ -409,6 +563,7 @@ pub struct WritableField {
     name: &'static str,
     key: &'static str,
     create_only: bool,
+    link: Option<Link>,
 }
 
 impl WritableField {
@@ -419,23 +574,67 @@ impl WritableField {
             name,
             key,
             create_only: false,
+            link: None,
         }
     }
 
-    /// The Salesforce name.
-    #[cfg(feature = "bulk")]
-    pub(crate) const fn name(&self) -> &'static str {
-        self.name
+    /// A link to the parent record that has the value in its external ID `field`.
+    /// `path` is the Bulk API column name: `Account.Erp_Id__c`, or
+    /// `Contact:Who.Erp_Id__c` with the parent's `object`.
+    #[must_use]
+    pub const fn lookup(
+        path: &'static str,
+        key: &'static str,
+        object: Option<&'static str>,
+        relationship: &'static str,
+        field: &'static str,
+        create_only: bool,
+    ) -> Self {
+        Self {
+            name: path,
+            key,
+            create_only,
+            link: Some(Link {
+                object,
+                relationship,
+                field,
+            }),
+        }
     }
 
-    /// Whether an update must leave the field out.
-    #[cfg(feature = "bulk")]
+    /// Adds this field with `value` to a JSON body.
+    pub(crate) fn insert(&self, body: &mut Map<String, Value>, value: Value) {
+        let Some(link) = self.link else {
+            body.insert(self.name.to_string(), value);
+            return;
+        };
+        let mut parent = Map::new();
+        if let Some(object) = link.object {
+            parent.insert(
+                "attributes".to_string(),
+                serde_json::json!({ "type": object }),
+            );
+        }
+        parent.insert(link.field.to_string(), value);
+        body.insert(link.relationship.to_string(), Value::Object(parent));
+    }
+
+    /// The parent record, for a link.
+    pub(crate) const fn link(&self) -> Option<Link> {
+        self.link
+    }
+
+    /// Whether the field cannot change after the record is created.
     pub(crate) const fn is_create_only(&self) -> bool {
         self.create_only
     }
 
+    /// The Salesforce name. For a link, the Bulk API column name.
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
     /// The key that serde writes.
-    #[cfg(feature = "bulk")]
     pub(crate) const fn key(&self) -> &'static str {
         self.key
     }

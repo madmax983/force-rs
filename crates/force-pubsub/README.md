@@ -14,6 +14,8 @@ Subscribe to and publish Change Data Capture (CDC) events, Platform Events and c
 - **Publish** events with schema-aware Avro encoding and delivery confirmation
 - **Change events**: `cdc::ChangeEvent::decode` parses `ChangeEventHeader` and decodes the
   `changedFields` / `nulledFields` / `diffFields` bitmaps into field names
+- **Typed changes**: `changes::<Account>(replay)` returns each changed record as a struct that
+  derives `force::SObject`, with `changed("Name")` and a position to restart from
 - **Schema caching** in a concurrent `DashMap`
 - **Reconnection** with configurable backoff, replay support, and managed resubscription
 - **Authentication** via the `force` crate's `Session` (Client Credentials, JWT, etc.)
@@ -54,6 +56,33 @@ if let PubSubEvent::Event(message) = event {
     );
 }
 ```
+
+Or follow one object with typed records (feature `macros` of `force`):
+
+```rust
+use force_pubsub::ReplayPreset;
+
+#[derive(Debug, serde::Deserialize, force::SObject)]
+#[serde(rename_all = "PascalCase")]
+struct Account {
+    name: String,
+}
+
+let mut changes = handler.changes::<Account>(ReplayPreset::Latest).await?;
+while let Some(change) = changes.next().await {
+    let change = change?;
+    if change.changed("Name") {
+        println!("{:?}: {:?}", change.record_id, change.record);
+    }
+    // Store `changes.position()` to restart from here with `ReplayPreset::Custom`.
+}
+```
+
+- `record` is read from the org, so it can be newer than the change. It is `None` for a deleted
+  record.
+- `changed` is `true` when the event cannot say, for example for a formula.
+- If `next` fails to read a record, call it again: nothing is lost.
+- `record_id` is `None` for a gap that names no record. Load the object again.
 
 ## Dependencies
 

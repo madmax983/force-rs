@@ -34,14 +34,15 @@ Last reviewed: 2026-12-22, against `trunk-dev` and the Spring '27 release notes 
 | Winter '27 | v68.0 default, `latest` alias, API Catalog MCP registry (`api_catalog`), typed `HttpError::ApiVersionRetired` for HTTP 410 (retired API version) | [035](adr/035-winter-27-v68-adoption.md) |
 | Spring '27 | `ApiVersion::V69`, API Catalog REST APIs (`api_catalog`), sObject symbols and version ranges (`tooling`, Beta), GraphQL label language and GET queries (`graphql`), `executeAnonymous` over `POST`, `RunRelevantTests` deploys | — |
 | Tooling around the client | `force::schema` generators and analyzers, `force::data` faker/seeder/masker/validator/profiler, live-contract test harness | [014](adr/014-query-plan-support.md), [033](adr/033-live-contract-test-harness.md) |
-| Macros | `#[derive(SObject)]` field lists, parent and child records, and create/update bodies; `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md), [054](adr/054-sobject-writes-and-children.md) |
+| Macros | `#[derive(SObject)]` field lists, parent and child records, external ID lookups, and create/update bodies; `soql!` value binding (`macros`, crate `force-macros`) | [053](adr/053-force-macros-crate.md), [054](adr/054-sobject-writes-and-children.md) |
+| Derived structs | `client.save` (picks sObject Collections or Bulk, retries locked rows, reports each record), `client.insert_nested`, `client.check` against describe | [056](adr/056-derived-structs-end-to-end.md) |
 | Dates and times | `jiff` in public APIs, replacing `chrono` | [038](adr/038-jiff-date-time.md) |
 
 ### Sibling crates
 
 | Crate | What shipped | Design |
 |-------|--------------|--------|
-| `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding | [018](adr/018-force-pubsub-crate.md) |
+| `force-pubsub` | gRPC Pub/Sub subscribe and publish, Avro codec, schema cache, keepalive replay IDs, change event header and field bitmap decoding, changes as derived structs (`changes`) | [018](adr/018-force-pubsub-crate.md), [056](adr/056-derived-structs-end-to-end.md) |
 | `force-sync` | Postgres-first bidirectional sync: capture, plan, apply, reconcile, recovery; durable mode on autumn-harvest with CDC streams and multi-shard placement; CDC explicit nulls (decoded field bitmaps) and multi-record fan-out; Composite Graph apply lane that writes a child with its unsynced parents (`ObjectSync::parent`) | [026](adr/026-force-sync-crate.md), [036](adr/036-durable-sync-on-autumn-harvest.md), [037](adr/037-cdc-sparse-change-events.md), [044](adr/044-force-sync-composite-graph-lane.md) |
 | `force-lake` | Salesforce to S3 Tables / Iceberg snapshot sink; CDC ingestion through `force-pubsub` with a change table and idempotent Athena `MERGE` (`cdc`) | [030](adr/030-force-lake-crate.md), [043](adr/043-force-lake-cdc.md) |
 | `force-marketingcloud` | Marketing Cloud Engagement REST: transactional messaging, assets, contacts, data extensions, journeys, automations and Package Manager jobs (some automation routes unconfirmed, see Next); SOAP API (`soap`: retrieve with filters and paging, create, update, upsert, delete, perform, describe) | [034](adr/034-marketing-cloud-engagement-crate.md), [048](adr/048-marketing-cloud-soap.md) |

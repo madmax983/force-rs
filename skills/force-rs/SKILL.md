@@ -129,12 +129,12 @@ client.rest().upsert("Account", "ExternalId__c", "ACME-1", &json!({ "Name": "Acm
 | Invocable Actions | `invocable_actions` | `client.actions()` | One result per input; check each `is_success`. Custom: `invoke_custom("flow", name, &inputs)`. |
 | Streaming | `streaming` | `client.streaming()` | CometD long polling. Loop on `next_event()` until `Ok(None)`; replay and re-handshake are automatic. Prefer `force-pubsub` for new work. |
 | Data utility | `data_utility` | `force::data::*` | Preview. Mock records put fake ids in reference fields. `DataProfiler` reports field fill rates. |
-| Macros | `macros` | `#[derive(force::SObject)]`, `force::soql!` | `T::select()` queries exactly the fields of `T`. Write a struct back with `to_update()`/`to_insert()`, not plain serde, which blanks every `None` field. No quotes around `{name}` in `soql!`; bind lists as `IN {list}`. It returns `Result`. |
+| Macros | `macros` | `#[derive(force::SObject)]`, `force::soql!` | `T::select()` queries exactly the fields of `T`. Write a struct back with `client.save(&records)` (feature `bulk`; check `report.failed()`) or `to_update()`/`to_insert()`, not plain serde, which blanks every `None` field. Records with children: `client.insert_nested(&records)` (`composite`). `client.check::<T>()` compares `T` with the org. Link parents with `#[force(lookup = "Account.Erp_Id__c")]`. No quotes around `{name}` in `soql!`; bind lists as `IN {list}`. It returns `Result`. |
 | Schema | `schema` | `force::schema::*` | Generates Rust/Go/Apex/TS types, SQL DDL and seed `INSERT`s, Iceberg, Avro, dbt, PlantUML and more from a describe. `generate_soql_select` builds all/createable/updateable field lists; `generate_csv_template` writes Bulk ingest headers; `generate_destructive_changes` deletes zombie fields. |
 
 `agentforce` = `models` + `agent_api` + `prompt_templates` + `agent_testing`. One snippet for each surface: [references/surfaces.md](references/surfaces.md).
 
-Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub),
+Sibling crates (separate dependencies, not features): `force-pubsub` (gRPC Pub/Sub; `changes::<T>()` follows an object with typed records),
 `force-sync` (Salesforce and Postgres sync), `force-lake` (Iceberg snapshots; feature `cdc`
 keeps them current from change events with Athena `MERGE`),
 `force-marketingcloud` (Marketing Cloud Engagement; `client.automations()` takes a

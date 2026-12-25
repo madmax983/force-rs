@@ -67,6 +67,10 @@ Limits are checked before sending (`validate()`), so a bad tree costs no API cal
 unique reference ids of letters, digits and underscores. `fields(&impl Serialize)` sets
 fields from a struct. Design: [ADR-050](../../adr/050-sobject-tree-api.md).
 
+For structs that derive `SObject`, `client.insert_nested(&accounts)` builds the trees, splits
+them into requests and resends the good records if one is refused. See
+[Macros](macros.md#insert-records-with-their-children).
+
 ## Graph & mass ops
 
 > **Graph nodes must be sObject record operations.** The Composite Graph API
