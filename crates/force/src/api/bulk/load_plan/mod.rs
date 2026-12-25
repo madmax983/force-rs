@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 
 use super::{BulkHandler, BulkPollPolicy};
 use crate::api::SObject;
+use crate::api::sobject::WritableField;
 use crate::auth::Authenticator;
 use crate::error::{ForceError, Result, SerializationError};
 use crate::types::SalesforceId;
@@ -261,13 +262,14 @@ impl<'a, A: Authenticator> LoadPlanBuilder<'a, A> {
     /// [`RowPlan::Invalid`].
     pub async fn compare<T: Serialize + Sync>(self, rows: &[T]) -> Result<LoadPlan<'a, A>> {
         let rows = rows.iter().map(to_map).collect::<Result<Vec<_>>>()?;
-        self.compare_maps(rows).await
+        self.compare_maps(rows, &[]).await
     }
 
     /// [`compare`](Self::compare) for structs that derive [`SObject`].
     ///
     /// Only the fields the struct may write are loaded, so parents, children and
-    /// `read_only` fields are left out.
+    /// `read_only` fields are left out. `create_only` fields are
+    /// loaded for new records only.
     ///
     /// # Errors
     ///
@@ -319,13 +321,22 @@ impl<'a, A: Authenticator> LoadPlanBuilder<'a, A> {
                 Ok(row)
             })
             .collect::<Result<Vec<_>>>()?;
-        self.compare_maps(rows).await
+        let create_only: Vec<_> = writable
+            .iter()
+            .filter(|field| field.is_create_only())
+            .map(WritableField::name)
+            .collect();
+        self.compare_maps(rows, &create_only).await
     }
 
-    async fn compare_maps(self, rows: Vec<Map<String, Value>>) -> Result<LoadPlan<'a, A>> {
+    async fn compare_maps(
+        self,
+        rows: Vec<Map<String, Value>>,
+        create_only: &[&str],
+    ) -> Result<LoadPlan<'a, A>> {
         crate::types::validator::validate_sobject_name(&self.object)?;
         let describe = org::describe(self.handler, &self.object).await?;
-        let fields = Fields::new(&describe, &self.key, &self.clear)?;
+        let fields = Fields::new(&describe, &self.key, &self.clear, create_only)?;
         let rows: Vec<_> = rows.into_iter().map(|row| fields.read(row)).collect();
 
         let columns = fields.columns(&rows);
