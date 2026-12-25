@@ -154,6 +154,20 @@ impl<T> Default for QueryResult<T> {
     }
 }
 
+/// A complete result with these records, for a `#[force(children)]` field.
+impl<T> From<Vec<T>> for QueryResult<T> {
+    fn from(records: Vec<T>) -> Self {
+        Self::new(records.len(), true, records)
+    }
+}
+
+/// See the `From<Vec<T>>` impl.
+impl<T> FromIterator<T> for QueryResult<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(records: I) -> Self {
+        records.into_iter().collect::<Vec<_>>().into()
+    }
+}
+
 impl<T> IntoIterator for QueryResult<T> {
     type Item = T;
     type IntoIter = std::vec::IntoIter<T>;

@@ -15,6 +15,12 @@ pub mod bulk;
 #[cfg(feature = "composite")]
 pub mod composite;
 
+#[cfg(feature = "rest")]
+pub mod check;
+
+#[cfg(any(feature = "bulk", feature = "composite"))]
+pub mod save;
+
 #[cfg(feature = "tooling")]
 pub mod tooling;
 
@@ -65,6 +71,8 @@ pub mod streaming;
 #[cfg(feature = "metadata")]
 pub mod metadata;
 
+#[cfg(any(feature = "bulk", feature = "composite"))]
+pub(crate) mod decimal;
 pub(crate) mod query_stream;
 pub(crate) mod rest_operation;
 pub(crate) mod sobject;
@@ -72,7 +80,7 @@ pub(crate) mod soql;
 pub(crate) mod soql_bind;
 
 pub use rest_operation::RestOperation;
-pub use sobject::{ChildRecords, SObject, WritableField};
+pub use sobject::{ChildField, ChildRecords, FieldShape, SObject, ValueKind, WritableField};
 pub use soql::{
     ComparisonOperator, FormulaLiteral, FormulaOperator, SoqlQueryBuilder, escape_soql,
 };

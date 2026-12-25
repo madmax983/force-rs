@@ -95,12 +95,12 @@ Only compile what you use. Each API surface is behind a feature flag:
 - `rest` (default) - REST API
 - `files` - Files/ContentVersion helpers (depends on `rest`)
 - `tooling` - Tooling API (independent of `rest`)
-- `bulk` - Bulk API 2.0 (ingest, query, and load plans: preview, apply and undo)
-- `composite` - Composite API (batch, sObject Tree nested inserts, query batch, SOQL mass ops)
+- `bulk` - Bulk API 2.0 (ingest, query, load plans: preview, apply and undo, and `client.save` for derived structs)
+- `composite` - Composite API (batch, sObject Tree nested inserts, query batch, SOQL mass ops, `client.insert_nested` for derived structs)
 - `composite_graph` - Composite Graph API (depends on `composite`)
 - `data_utility` - Data utility helpers (depends on `composite`)
 - `schema` - Iceberg schema generation (`generate_iceberg_schema`, depends on `rest`)
-- `macros` - `#[derive(SObject)]` (SOQL field list, child subqueries and create/update bodies from a struct) and `soql!` (safe value binding), from the `force-macros` crate
+- `macros` - `#[derive(SObject)]` (SOQL field list, child subqueries, external ID lookups and create/update bodies from a struct) and `soql!` (safe value binding), from the `force-macros` crate
 - `ui` - UI API (layout-aware records, metadata, list views, favorites)
 - `graphql` - GraphQL API (queries, mutations, variables)
 - `data_cloud` - Data Cloud REST Connect API (Query Connect SQL with status and row paging, two-step token exchange)
@@ -249,6 +249,8 @@ crates/force/src/
 ├── data/                  # Data tooling (faker, masker, seeder, validator, profiler, archiver)
 └── api/
     ├── rest/              # Feature: rest (default)
+    ├── check.rs           # client.check::<T>(): derived struct vs describe
+    ├── save/              # client.save (Collections or Bulk) and insert_nested, SaveReport, RowOutcome
     ├── bulk/              # Feature: bulk (load_plan/: preview, apply, undo a load)
     ├── composite/         # Feature: composite
     ├── tooling/           # Feature: tooling
@@ -715,6 +717,7 @@ Significant architectural decisions are documented in `docs/adr/` (index: [docs/
 - [ADR-053](docs/adr/053-force-macros-crate.md) - A `force-macros` crate for `#[derive(SObject)]` and `soql!`
 - [ADR-054](docs/adr/054-sobject-writes-and-children.md) - Safe writes and child records in `#[derive(SObject)]`
 - [ADR-055](docs/adr/055-bulk-load-plans.md) - Load plans: preview, apply and undo a Bulk load
+- [ADR-056](docs/adr/056-derived-structs-end-to-end.md) - Save, check and follow structs that derive `SObject`
 
 ## Contributing
 

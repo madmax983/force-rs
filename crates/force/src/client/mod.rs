@@ -57,6 +57,17 @@ macro_rules! handler_accessor {
 }
 
 impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
+    /// A client on a session that another client shares, for example the one in
+    /// `force-pubsub`. It has no Data Cloud session.
+    #[must_use]
+    pub const fn from_session(session: Arc<Session<A>>) -> Self {
+        Self {
+            inner: session,
+            #[cfg(feature = "data_cloud")]
+            dc_session: None,
+        }
+    }
+
     /// Returns the client configuration.
     #[must_use]
     pub fn config(&self) -> &ClientConfig {
@@ -246,6 +257,151 @@ impl<A: crate::auth::authenticator::Authenticator> ForceClient<A> {
         /// over `/cometd/{version}` long polling.
         #[cfg(feature = "streaming")]
         pub fn streaming -> crate::api::streaming::StreamingHandler<A>
+    }
+
+    /// Saves any number of records of a derived struct, and reports on each one.
+    ///
+    /// A record with an `Id` is updated, and one without is created. `None` leaves a
+    /// field alone. Up to 2,000 records go through sObject Collections, 200 for each
+    /// request, and more go through Bulk API 2.0. Records that fail because a row is
+    /// locked are sent again.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     id: Option<String>,
+    ///     name: String,
+    ///     #[serde(rename = "Erp_Id__c")]
+    ///     erp_id: String,
+    /// }
+    ///
+    /// let accounts = [Account { id: None, name: "Acme".into(), erp_id: "A-1".into() }];
+    /// let report = client.save(&accounts).await?;
+    /// for failure in report.failed() {
+    ///     eprintln!("{}: {}", failure.record.name, failure.message);
+    /// }
+    ///
+    /// // Match by an external ID instead:
+    /// client.save(&accounts).upsert_by("Erp_Id__c").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "bulk")]
+    pub fn save<'r, T>(&self, records: &'r [T]) -> crate::api::save::Save<'r, T, A>
+    where
+        T: crate::api::SObject + serde::Serialize + Sync,
+    {
+        crate::api::save::Save::new(self.bulk(), records)
+    }
+
+    /// Creates records together with their `#[force(children)]` records.
+    ///
+    /// Each record and everything below it is created as a whole or not at all, and one
+    /// bad record does not stop the others. The records are sent 200 at a time, children
+    /// included. IDs in the records are ignored: every record is new.
+    ///
+    /// Salesforce creates at most 200 records, 5 levels and 5 types together, so a record
+    /// with more below it is reported as not processed.
+    ///
+    /// This API cannot link a parent by external ID, so the IDs for `#[force(lookup)]`
+    /// fields are read first: a describe of both objects and a query. A record whose
+    /// parent is not found, or found twice, is reported as not processed.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    /// use force::types::QueryResult;
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Contact {
+    ///     last_name: String,
+    /// }
+    ///
+    /// #[derive(serde::Serialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     name: String,
+    ///     #[force(children)]
+    ///     contacts: QueryResult<Contact>,
+    /// }
+    ///
+    /// let contacts = vec![Contact { last_name: "Doe".into() }];
+    /// let accounts = [Account { name: "Acme".into(), contacts: contacts.into() }];
+    /// let report = client.insert_nested(&accounts).await?;
+    /// for (path, id) in report.child_ids(0) {
+    ///     println!("{path} is {id}"); // Contacts[0] is 003...
+    /// }
+    /// for failure in report.failed() {
+    ///     eprintln!("{}: {}", failure.record.name, failure.message);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, and creates nothing, if a record does not serialize to a JSON
+    /// object, if a lookup does not fit the org, or if its parents cannot be read. A record that Salesforce refuses is not an error: see
+    /// [`SaveReport::failed`](crate::api::save::SaveReport::failed).
+    #[cfg(feature = "composite")]
+    pub async fn insert_nested<'r, T>(
+        &self,
+        records: &'r [T],
+    ) -> crate::error::Result<crate::api::save::SaveReport<'r, T>>
+    where
+        T: crate::api::SObject + serde::Serialize + Sync,
+    {
+        crate::api::save::insert_nested(self.composite(), &self.rest(), records).await
+    }
+
+    /// Compares a derived struct with the org, and lists what will not work.
+    ///
+    /// It finds fields that are missing or that the user cannot see, wrong Rust types,
+    /// fields that need an `Option`, fields that cannot be written, and required fields
+    /// that the struct does not set. Parents, children and lookups are checked too.
+    ///
+    /// Run it in a test against a sandbox, or when your program starts. It reads one
+    /// describe for each object.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "macros")]
+    /// # async fn example(client: force::client::ForceClient<force::auth::ClientCredentials>) -> force::error::Result<()> {
+    /// use force::SObject;
+    /// use force::api::check::Usage;
+    ///
+    /// #[derive(serde::Deserialize, SObject)]
+    /// #[serde(rename_all = "PascalCase")]
+    /// struct Account {
+    ///     name: String,
+    ///     annual_revenue: Option<i64>,
+    /// }
+    ///
+    /// let report = client.check::<Account>().await?;
+    /// // Account: 1 problem
+    /// // - AnnualRevenue is a currency field, which an integer cannot read; use `f64` (read)
+    /// println!("{report}");
+    /// // A struct that is only for queries need not be writable:
+    /// assert_eq!(report.affecting(Usage::Read).count(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a describe request fails, for example because the object does
+    /// not exist or the user cannot see it.
+    #[cfg(feature = "rest")]
+    pub async fn check<T: crate::api::SObject>(
+        &self,
+    ) -> crate::error::Result<crate::api::check::StructReport> {
+        crate::api::check::check::<T, A>(&self.rest()).await
     }
 
     /// Creates a Data Cloud API handler for this client.

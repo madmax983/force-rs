@@ -25,6 +25,7 @@ fn ensure_crypto_provider() {
     });
 }
 
+use force::api::SObject;
 use force::auth::Authenticator;
 use force::session::Session;
 use serde::Serialize;
@@ -33,6 +34,7 @@ use serde_json::Value;
 use tokio::sync::OnceCell;
 use tokio_stream::Stream;
 
+use crate::changes::{Changes, change_topic};
 use crate::config::{PubSubConfig, ReplayPreset};
 use crate::error::{PubSubError, Result};
 use crate::interceptor;
@@ -109,7 +111,6 @@ pub struct SchemaInfo {
 ///
 /// Obtained by calling [`PubSubHandler::connect`] with a [`Session`] and [`PubSubConfig`].
 /// The handler is cheaply cloneable — clones share the same gRPC channel and schema cache.
-#[derive(Clone)]
 pub struct PubSubHandler<A: Authenticator> {
     pub(crate) session: Arc<Session<A>>,
     /// Configuration for this handler, used by subscribe/publish operations in later tasks.
@@ -121,6 +122,18 @@ pub struct PubSubHandler<A: Authenticator> {
     ///
     /// Populated on the first call to [`Self::get_tenant_id`] and reused thereafter.
     tenant_id: Arc<OnceCell<String>>,
+}
+
+impl<A: Authenticator> Clone for PubSubHandler<A> {
+    fn clone(&self) -> Self {
+        Self {
+            session: Arc::clone(&self.session),
+            config: self.config.clone(),
+            schema_cache: self.schema_cache.clone(),
+            channel: self.channel.clone(),
+            tenant_id: Arc::clone(&self.tenant_id),
+        }
+    }
 }
 
 impl<A: Authenticator> PubSubHandler<A> {
@@ -346,6 +359,57 @@ impl<A: Authenticator + Send + Sync + 'static> PubSubHandler<A> {
             replay,
             tenant_id,
         ))
+    }
+
+    /// Follows the changes to one object, with each record read into a derived struct.
+    ///
+    /// Turn on Change Data Capture for the object first (Setup, Change Data Capture).
+    /// For a custom channel, use [`changes_on`](Self::changes_on).
+    ///
+    /// ```no_run
+    /// # use force::api::SObject;
+    /// # async fn example<A: force::auth::Authenticator + 'static, Account>(
+    /// #     pubsub: force_pubsub::PubSubHandler<A>,
+    /// #     save: impl Fn(force_pubsub::ReplayId),
+    /// # ) -> force_pubsub::Result<()>
+    /// # where Account: SObject + serde::de::DeserializeOwned + std::fmt::Debug {
+    /// use force_pubsub::ReplayPreset;
+    ///
+    /// let mut changes = pubsub.changes::<Account>(ReplayPreset::Latest).await?;
+    /// while let Some(change) = changes.next().await {
+    ///     let change = change?;
+    ///     if change.changed("Name") {
+    ///         println!("{:?} is now {:?}", change.record_id, change.record);
+    ///     }
+    ///     // Start from here next time, with `ReplayPreset::Custom`:
+    ///     if let Some(position) = changes.position() {
+    ///         save(position.clone());
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the org ID cannot be read.
+    pub async fn changes<T: SObject>(&self, replay: ReplayPreset) -> Result<Changes<T, A>> {
+        self.changes_on(&change_topic(T::NAME), replay).await
+    }
+
+    /// Like [`changes`](Self::changes), for any change event channel, such as
+    /// `/data/ChangeEvents` or a custom one. Changes to other objects are skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the org ID cannot be read.
+    pub async fn changes_on<T: SObject>(
+        &self,
+        topic: &str,
+        replay: ReplayPreset,
+    ) -> Result<Changes<T, A>> {
+        let events = self.subscribe(topic, replay).await?;
+        Ok(Changes::new(self.clone(), events))
     }
 
     /// Open a bidirectional streaming `PublishStream` RPC and return a [`PublishSink`].

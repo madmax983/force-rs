@@ -220,6 +220,23 @@ pub fn decode_field_bitmap(schema: &Schema, entries: &[String]) -> Result<Vec<St
     Ok(out)
 }
 
+/// Every name that a field bitmap for `schema` can decode to.
+pub(crate) fn field_names(schema: &Schema) -> Result<Vec<String>> {
+    let resolved =
+        ResolvedSchema::try_from(schema).map_err(|e| PubSubError::ChangeEvent(e.to_string()))?;
+    let mut out = Vec::new();
+    for field in record_fields(schema)? {
+        out.push(field.name.clone());
+        let nested = nested_fields(&field.schema, resolved.get_names()).unwrap_or_default();
+        out.extend(
+            nested
+                .iter()
+                .map(|child| format!("{}.{}", field.name, child.name)),
+        );
+    }
+    Ok(out)
+}
+
 fn record_fields(schema: &Schema) -> Result<&[RecordField]> {
     match schema {
         Schema::Record(record) => Ok(&record.fields),

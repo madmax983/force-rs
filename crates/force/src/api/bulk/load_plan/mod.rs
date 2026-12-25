@@ -24,7 +24,7 @@ use crate::error::{ForceError, Result, SerializationError};
 use crate::types::SalesforceId;
 use decide::Fields;
 
-pub use apply::{LoadReport, RowOutcome};
+pub use apply::LoadReport;
 pub use undo::{UndoLog, UndoOutcome};
 
 /// The field that matches an input row to a record in the org.
@@ -300,6 +300,15 @@ impl<'a, A: Authenticator> LoadPlanBuilder<'a, A> {
                     row.insert("Id".to_string(), value);
                 }
                 for field in &writable {
+                    if field.link().is_some()
+                        && values.get(field.key()).is_some_and(|v| !v.is_null())
+                    {
+                        return Err(ForceError::InvalidInput(format!(
+                            "a load plan cannot link by external ID (`{}`); use the parent's \
+                             record ID, or `ForceClient::save`",
+                            field.name()
+                        )));
+                    }
                     let clears = || {
                         let name = |clear: &String| clear.eq_ignore_ascii_case(field.name());
                         self.clear.iter().any(name).then_some(Value::Null)

@@ -12,6 +12,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod cdc;
+pub(crate) mod changes;
 pub(crate) mod codec;
 pub(crate) mod config;
 pub(crate) mod error;
@@ -24,6 +25,7 @@ pub(crate) mod publisher;
 pub(crate) mod schema_cache;
 pub(crate) mod subscriber;
 
+pub use changes::{Change, Changes};
 pub use config::{BackoffConfig, PubSubConfig, ReconnectPolicy, ReplayPreset};
 pub use error::{PubSubError, Result};
 pub use handler::{PubSubHandler, SchemaInfo, TopicInfo};

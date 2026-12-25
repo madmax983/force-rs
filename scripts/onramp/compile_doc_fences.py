@@ -57,6 +57,8 @@ PAGES: dict[str, dict[int, str]] = {
         "force_pubsub::PubSubConfig::default()).await?; "
         "let event: force_pubsub::PubSubEvent<serde_json::Value> = "
         "force_pubsub::PubSubEvent::KeepAlive { latest_replay_id: None };",
+        3: "let handler = force_pubsub::PubSubHandler::connect(client.session(), "
+        "force_pubsub::PubSubConfig::default()).await?;",
     },
     "crates/force-sync/README.md": {
         0: "let engine: force_sync::SyncEngine<force::auth::ClientCredentials> = todo!(); "

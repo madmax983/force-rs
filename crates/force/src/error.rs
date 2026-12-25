@@ -50,6 +50,11 @@ pub enum ForceError {
     #[error("GraphQL error: {0}")]
     GraphQL(#[from] crate::api::graphql::GraphqlErrorResponse),
 
+    /// A `SmartIngest` load that stopped after some of its jobs had finished.
+    #[cfg(feature = "bulk")]
+    #[error("Bulk load stopped: {0}")]
+    SmartIngest(#[from] crate::api::bulk::SmartIngestError),
+
     /// CPQ API errors (feature-gated).
     #[cfg(feature = "cpq")]
     #[error("CPQ error: {0}")]
